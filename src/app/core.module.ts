@@ -13,6 +13,7 @@ import { HealthModule } from '@platform/health';
 import { HttpModule } from '@platform/http';
 import { LoggingModule } from '@platform/observability/logging';
 import { OutboxRelayScheduler } from './outbox-relay.scheduler';
+import { PlatformOrchestrationModule } from '@platform/orchestration';
 
 /**
  * Composes the shared platform modules used by the Core application.
@@ -28,6 +29,10 @@ import { OutboxRelayScheduler } from './outbox-relay.scheduler';
     PlatformEventsModule.register({
       imports: [AuditModule],
       consumers: [AuditEventConsumer],
+    }),
+    PlatformOrchestrationModule.register({
+      imports: [],
+      handlers: [],
     }),
     HealthModule,
     LoggingModule,
