@@ -1,0 +1,9 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!test/
+!test/integration/
+!test/integration/fleet-durability/
+!test/integration/fleet-durability/**
