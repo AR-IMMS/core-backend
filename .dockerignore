@@ -5,6 +5,8 @@
 .code-review-graph
 .husky
 .scratch
+.temp
+.tmp
 .superpowers
 docs/shared
 .env
@@ -21,3 +23,4 @@ test
 *.crt
 *.p12
 *.pfx
+shared/infra/
