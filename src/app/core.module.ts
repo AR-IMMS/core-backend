@@ -5,6 +5,11 @@ import { AuditEventConsumer } from '@modules/audit/application/audit-event.consu
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
+import { FleetOperationSubmissionService } from '@modules/agent-management/presentation/restate/fleet-operation-submission.service';
+import {
+  EnrollmentEventHandler,
+  EnrollmentEventIngress,
+} from '@modules/agent-management/presentation/restate/enrollment-event.handler';
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';
 import { IamModule } from '@modules/iam/iam.module';
 import { PlatformConfigModule } from '@platform/config';
@@ -33,7 +38,12 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     }),
     PlatformOrchestrationModule.register({
       imports: [AgentManagementModule],
-      handlers: [AgentUnlinkWorkflow],
+      handlers: [
+        AgentUnlinkWorkflow,
+        EnrollmentEventHandler,
+        EnrollmentEventIngress,
+        FleetOperationSubmissionService,
+      ],
     }),
     HealthModule,
     LoggingModule,

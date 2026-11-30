@@ -41,6 +41,10 @@ export interface AssetReference {
   readonly currentPlacement: AssetCurrentPlacement | null;
 }
 
+export interface AssetTopologyBatchQueries {
+  getAssets(ids: readonly AssetId[]): Promise<readonly AssetReference[]>;
+}
+
 /** Independently provided Asset lookup for consumers that do not need topology. */
 export interface AssetTopologyAssetQueries {
   getAsset(assetId: AssetId): Promise<AssetReference | null>;

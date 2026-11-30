@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { EnrollmentCompletedEvent } from './enrollment-completed.event';
 import type {
   AuditFactV2,
   OutboxWriterPort,
@@ -48,9 +49,53 @@ export class SynchronizeFleetEnrollmentUseCase {
     private readonly generateId: () => string = randomUUID,
   ) {}
 
+  /** Synchronize only the authenticated immutable event generation. */
+  async executeEvent(
+    event: EnrollmentCompletedEvent,
+  ): Promise<{ outcome: 'BOUND' | 'HISTORICAL' }> {
+    const target = event.data;
+    const operation = await this.operations.findByInvitationId(
+      target.invitation_id,
+    );
+    if (!operation)
+      throw new FleetOperationPendingError(
+        target.operation_id,
+        'CORE_INVITATION_PENDING',
+      );
+    if (
+      operation.operationId !== target.operation_id ||
+      operation.nodeId !== target.node_id ||
+      (operation.installationId !== undefined &&
+        operation.installationId !== target.installation_id) ||
+      (operation.fleetBindingId !== undefined &&
+        operation.fleetBindingId !== target.fleet_binding_id)
+    ) {
+      throw new FleetConflictError('FLEET_EVENT_IDENTITY_MISMATCH');
+    }
+    if (
+      operation.status === 'REVOKED' &&
+      operation.installationId === target.installation_id &&
+      operation.fleetBindingId === target.fleet_binding_id
+    ) {
+      return { outcome: 'HISTORICAL' };
+    }
+    const result = await this.execute({
+      invitationId: target.invitation_id,
+      actor: { actorId: 'fleet-enrollment', requestId: event.event_id },
+      event,
+    });
+    if (result.status !== 'BOUND')
+      throw new FleetOperationPendingError(
+        target.operation_id,
+        'FLEET_EVENT_NOT_BOUND',
+      );
+    return { outcome: 'BOUND' };
+  }
+
   async execute(input: {
     readonly invitationId: string;
     readonly actor: FleetActorContext;
+    readonly event?: EnrollmentCompletedEvent;
   }): Promise<FleetEnrollmentSyncResponse> {
     const operation = await this.operations.findByInvitationId(
       input.invitationId,
@@ -115,6 +160,15 @@ export class SynchronizeFleetEnrollmentUseCase {
     if (!invitation.installationId || !invitation.fleetBindingId)
       throw new FleetProtocolError();
 
+    if (
+      input.event &&
+      (input.event.data.installation_id !== invitation.installationId ||
+        input.event.data.fleet_binding_id !== invitation.fleetBindingId ||
+        input.event.data.operation_id !== invitation.operationId ||
+        input.event.data.node_id !== invitation.nodeId)
+    ) {
+      throw new FleetConflictError('FLEET_EVENT_IDENTITY_MISMATCH');
+    }
     const installation = await this.installations.findById({
       installationId: invitation.installationId,
       actor: input.actor,
@@ -198,6 +252,7 @@ export class SynchronizeFleetEnrollmentUseCase {
               operation.nodeId,
               invitation,
               installation.installationId,
+              input.event !== undefined,
             ),
             context,
           );
@@ -265,6 +320,7 @@ export class SynchronizeFleetEnrollmentUseCase {
     nodeId: string,
     invitation: FleetInvitationView,
     installationId: string,
+    systemActor = false,
   ): AuditFactV2 {
     return {
       event_id: this.generateId(),
@@ -278,7 +334,7 @@ export class SynchronizeFleetEnrollmentUseCase {
         sequence: 1,
       },
       payload: {
-        actor: { type: 'user', id: actor.actorId },
+        actor: { type: systemActor ? 'service' : 'user', id: actor.actorId },
         action: 'agent_management.fleet_enrollment.synchronized',
         changes: [
           { field: 'node_id', after: nodeId },

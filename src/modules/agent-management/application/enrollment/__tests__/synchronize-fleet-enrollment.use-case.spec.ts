@@ -122,6 +122,51 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
     );
   });
 
+  const event = {
+    event_id: 'enrollment:invitation-1',
+    event_type: 'fleet.enrollment.completed' as const,
+    schema_version: 1 as const,
+    occurred_at: '2026-12-01T00:00:00Z',
+    data: {
+      operation_id: 'operation-1',
+      invitation_id: 'invitation-1',
+      installation_id: 'agent-1',
+      node_id: 'node-1',
+      fleet_binding_id: 'generation-1',
+    },
+  };
+  test('accepts a trusted event using a service audit actor', async () => {
+    await expect(useCase.executeEvent(event)).resolves.toEqual({
+      outcome: 'BOUND',
+    });
+    expect(auditFacts[0].payload.actor).toEqual({
+      type: 'service',
+      id: 'fleet-enrollment',
+    });
+  });
+  test('ignores a historical event for the exact revoked generation', async () => {
+    operations.findByInvitationId.mockResolvedValue({
+      ...operation,
+      status: 'REVOKED',
+      installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
+    });
+    await expect(useCase.executeEvent(event)).resolves.toEqual({
+      outcome: 'HISTORICAL',
+    });
+    expect(bindings.upsert).not.toHaveBeenCalled();
+    expect(invitations.getByOperation).not.toHaveBeenCalled();
+  });
+  test('rejects a signed event that differs from authoritative generation', async () => {
+    await expect(
+      useCase.executeEvent({
+        ...event,
+        data: { ...event.data, fleet_binding_id: 'wrong-generation' },
+      }),
+    ).rejects.toBeInstanceOf(FleetConflictError);
+    expect(bindings.upsert).not.toHaveBeenCalled();
+  });
+
   test('creates a Core binding only after Fleet confirms an active redeemed installation', async () => {
     await expect(
       useCase.execute({ invitationId: 'invitation-1', actor }),

@@ -42,6 +42,7 @@ import {
 } from './application/assets/asset-query.use-case';
 import {
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
+  ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
   ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
   ASSET_TOPOLOGY_RACK_QUERIES_PORT,
 } from './contracts';
@@ -153,6 +154,10 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     AssetPlacementManagementUseCases,
     GetAssetUseCase,
     {
+      provide: ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
+      useExisting: GetAssetUseCase,
+    },
+    {
       provide: ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
       useExisting: GetAssetUseCase,
     },
@@ -167,6 +172,7 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     ListAssetsUseCase,
   ],
   exports: [
+    ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
     ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
     ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
   ],

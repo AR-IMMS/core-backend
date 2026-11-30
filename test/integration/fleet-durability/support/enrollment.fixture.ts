@@ -106,17 +106,15 @@ export async function invite(
   nodeId: string,
 ): Promise<Invitation> {
   const value = data(
-    await requestJson(
-      `${CORE_API}/nodes/${nodeId}/agent-fleet-invitations`,
-      201,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Idempotency-Key': randomUUID(),
-        },
+    await requestJson(`${CORE_API}/fleet/invitations`, 201, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Idempotency-Key': randomUUID(),
+        'Content-Type': 'application/json',
       },
-    ),
+      body: JSON.stringify({ node_id: nodeId }),
+    }),
   );
   assert(value.node_id === nodeId && value.status === 'PENDING');
   return { id: text(value.invitation_id), token: text(value.invitation_token) };

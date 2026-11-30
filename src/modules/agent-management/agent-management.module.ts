@@ -28,18 +28,120 @@ import { PrepareAgentUnlinkUseCase } from './application/unlink/prepare-agent-un
 import { FinalizeAgentUnlinkUseCase } from './application/unlink/finalize-agent-unlink.use-case';
 import { CoordinateNodeLifecycleUseCase } from './application/lifecycle/coordinate-node-lifecycle.use-case';
 import { FleetInvitationController } from './presentation/fleet-enrollment/fleet-invitation.controller';
-import { FleetEnrollmentSyncController } from './presentation/fleet-enrollment/fleet-enrollment-sync.controller';
+import {
+  FleetBindingController,
+  FleetInstallationController,
+  FleetOperationController,
+} from './presentation/fleet-enrollment/fleet-management.controllers';
+import {
+  FLEET_BINDING_READ_PORT,
+  FLEET_INSTALLATION_LIST_PORT,
+  type FleetBindingReadPort,
+  type FleetInstallationListPort,
+} from './application/queries/fleet-read.port';
+import {
+  FleetBindingQueries,
+  FleetInstallationQueries,
+  GetFleetInvitationUseCase,
+} from './application/queries/fleet-queries';
+import {
+  FLEET_OPERATION_PORT,
+  type FleetOperationPort,
+} from './application/operations/fleet-operation.port';
+import {
+  RequestAgentUnlinkUseCase,
+  GetFleetOperationUseCase,
+} from './application/operations/fleet-operation.use-cases';
+import { RestateFleetOperationAdapter } from './infrastructure/restate/restate-fleet-operation.adapter';
+import { MongoFleetBindingReadStore } from './infrastructure/mongodb/mongo-fleet-binding-read.store';
+import { FleetOperationSubmissionService } from './presentation/restate/fleet-operation-submission.service';
+import {
+  ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
+  type AssetTopologyBatchQueries,
+} from '@modules/asset-topology/contracts';
 import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-adapter.module';
 import { MongoFleetEnrollmentOperationStore } from './infrastructure/mongodb/mongo-fleet-enrollment-operation.store';
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
 
 import { AgentUnlinkWorkflow } from './presentation/restate/agent-unlink.workflow';
+import {
+  EnrollmentEventHandler,
+  EnrollmentEventIngress,
+} from './presentation/restate/enrollment-event.handler';
 
 @Module({
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
-  controllers: [FleetInvitationController, FleetEnrollmentSyncController],
+  controllers: [
+    FleetInvitationController,
+    FleetInstallationController,
+    FleetBindingController,
+    FleetOperationController,
+  ],
   providers: [
     AgentUnlinkWorkflow,
+    EnrollmentEventHandler,
+    EnrollmentEventIngress,
+    FleetOperationSubmissionService,
+    MongoFleetBindingReadStore,
+    {
+      provide: FLEET_BINDING_READ_PORT,
+      useExisting: MongoFleetBindingReadStore,
+    },
+    RestateFleetOperationAdapter,
+    {
+      provide: FLEET_OPERATION_PORT,
+      useExisting: RestateFleetOperationAdapter,
+    },
+    {
+      provide: GetFleetInvitationUseCase,
+      useFactory: (
+        ops: EnrollmentOperationPort,
+        invites: FleetInvitationPort,
+      ) => new GetFleetInvitationUseCase(ops, invites),
+      inject: [ENROLLMENT_OPERATION_PORT, FLEET_INVITATION_PORT],
+    },
+    {
+      provide: FleetBindingQueries,
+      useFactory: (bindings: FleetBindingReadPort) =>
+        new FleetBindingQueries(bindings),
+      inject: [FLEET_BINDING_READ_PORT],
+    },
+    {
+      provide: FleetInstallationQueries,
+      useFactory: (
+        installations: FleetInstallationPort,
+        pages: FleetInstallationListPort,
+        bindings: FleetBindingReadPort,
+        assets: AssetTopologyBatchQueries,
+      ) => new FleetInstallationQueries(installations, pages, bindings, assets),
+      inject: [
+        FLEET_INSTALLATION_PORT,
+        FLEET_INSTALLATION_LIST_PORT,
+        FLEET_BINDING_READ_PORT,
+        ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
+      ],
+    },
+    {
+      provide: RequestAgentUnlinkUseCase,
+      useFactory: (
+        bindings: FleetBindingReadPort,
+        prepare: PrepareAgentUnlinkUseCase,
+        operations: FleetOperationPort,
+      ) => new RequestAgentUnlinkUseCase(bindings, prepare, operations),
+      inject: [
+        FLEET_BINDING_READ_PORT,
+        PrepareAgentUnlinkUseCase,
+        FLEET_OPERATION_PORT,
+      ],
+    },
+    {
+      provide: GetFleetOperationUseCase,
+      useFactory: (
+        operations: FleetOperationPort,
+        bindings: FleetBindingReadPort,
+      ) => new GetFleetOperationUseCase(operations, bindings),
+      inject: [FLEET_OPERATION_PORT, FLEET_BINDING_READ_PORT],
+    },
     {
       provide: PrepareAgentUnlinkUseCase,
       useFactory: (
@@ -170,6 +272,9 @@ import { AgentUnlinkWorkflow } from './presentation/restate/agent-unlink.workflo
   ],
   exports: [
     AgentUnlinkWorkflow,
+    EnrollmentEventHandler,
+    EnrollmentEventIngress,
+    FleetOperationSubmissionService,
     AGENT_BINDING_QUERIES_PORT,
     AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
   ],

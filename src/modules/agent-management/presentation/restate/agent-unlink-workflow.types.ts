@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type * as restate from '@restatedev/restate-sdk';
 
 export const AGENT_UNLINK_WORKFLOW_NAME = 'AgentUnlinkWorkflow';
@@ -35,12 +34,7 @@ export interface AgentUnlinkWorkflowStatus {
   readonly revokedAt?: string;
 }
 
-/** Stable identity for one immutable binding, independent of caller or retry. */
-export function unlinkOperationId(bindingId: string): string {
-  return createHash('sha256')
-    .update(JSON.stringify(['agent-management.unlink.workflow.v1', bindingId]))
-    .digest('hex');
-}
+export { unlinkOperationId } from '../../application/unlink/unlink-operation-id';
 
 /** Reject malformed inputs before using them for business reads or remote calls. */
 export function validUnlinkInput(

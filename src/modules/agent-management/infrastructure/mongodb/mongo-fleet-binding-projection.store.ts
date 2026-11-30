@@ -156,7 +156,7 @@ export class MongoFleetBindingProjectionStore implements BindingProjectionPort {
   }
 }
 
-function parseBinding(document: Record<string, unknown>): AgentBinding {
+export function parseBinding(document: Record<string, unknown>): AgentBinding {
   const {
     bindingId,
     invitationId,

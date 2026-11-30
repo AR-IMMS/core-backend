@@ -22,7 +22,9 @@ describe('FleetInvitationController', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    controller = new FleetInvitationController(useCase);
+    controller = new FleetInvitationController(useCase, {
+      execute: jest.fn(),
+    } as never);
   });
 
   test('uses the verified principal and request ID and prevents caching', async () => {
@@ -37,7 +39,7 @@ describe('FleetInvitationController', () => {
 
     await expect(
       controller.create(
-        { nodeId: 'node-1' },
+        { node_id: 'node-1' },
         'client-idempotency-key',
         principal,
         { id: 'http-request-1' },
@@ -70,7 +72,7 @@ describe('FleetInvitationController', () => {
   test('rejects a missing or malformed idempotency key before Fleet use', async () => {
     await expect(
       controller.create(
-        { nodeId: 'node-1' },
+        { node_id: 'node-1' },
         'short',
         principal,
         { id: 'request-1' },
@@ -87,7 +89,7 @@ describe('FleetInvitationController', () => {
 
     await expect(
       controller.create(
-        { nodeId: 'node-1' },
+        { node_id: 'node-1' },
         'client-idempotency-key',
         principal,
         { id: 'request-1' },
