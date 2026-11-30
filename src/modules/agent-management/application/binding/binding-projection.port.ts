@@ -1,4 +1,10 @@
 import type { UnitOfWorkContext } from '@platform/events';
+import type {
+  AgentBinding,
+  BindingIdentity,
+  BindingRevocationResult,
+  RevokeBindingInput,
+} from './binding.types';
 
 export type BindingProjectionResult =
   'CREATED' | 'EXISTS' | 'REVOKED' | 'CONFLICT';
@@ -9,15 +15,17 @@ export interface BindingProjectionPort {
     context?: UnitOfWorkContext,
   ): Promise<boolean>;
   upsert(
-    input: {
-      readonly bindingId: string;
-      readonly invitationId: string;
-      readonly installationId: string;
-      readonly nodeId: string;
-      readonly createdAt: Date;
-    },
+    input: BindingIdentity & { readonly createdAt: Date },
     context: UnitOfWorkContext,
   ): Promise<BindingProjectionResult>;
+  findByBindingId(
+    bindingId: string,
+    context: UnitOfWorkContext,
+  ): Promise<AgentBinding | null>;
+  revoke(
+    input: RevokeBindingInput,
+    context: UnitOfWorkContext,
+  ): Promise<BindingRevocationResult>;
 }
 
 export const BINDING_PROJECTION_PORT = Symbol('BINDING_PROJECTION_PORT');

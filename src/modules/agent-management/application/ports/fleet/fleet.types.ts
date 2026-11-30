@@ -14,12 +14,14 @@ export interface FleetInvitationView {
   readonly expiresAt?: Date;
   readonly invitationToken?: string;
   readonly installationId?: string;
+  readonly fleetBindingId?: string;
 }
 
 export interface FleetInstallationView {
   readonly installationId: string;
   readonly nodeId: string | null;
   readonly status: 'ACTIVE' | 'REVOKED' | 'UNKNOWN';
+  readonly fleetBindingId?: string;
 }
 
 export interface FleetEnrollmentGate {

@@ -108,15 +108,17 @@ requires additional compatibility validation and explicit
 
 Set `IAM_BROWSER_ALLOWED_ORIGINS` to a comma-separated list of exact HTTPS
 origins (local HTTP origins are permitted for localhost development) and set
-`IAM_BROWSER_CSRF_SECRET` from deployment secret management to at least 32
-characters. The browser routes reject requests when an exact origin or CSRF
-secret is not configured. Cookie `Domain` is omitted, and the Secure HttpOnly
-cookie is scoped to `/api/v1/auth/browser`.
+`IAM_BROWSER_CSRF_SECRET` to a private value of at least 32 characters. The
+browser routes reject requests when an exact origin or CSRF secret is not
+configured. Cookie `Domain` is omitted, and the Secure HttpOnly cookie is
+scoped to `/api/v1/auth/browser`.
 
 For local development, run `./generate-keys.ps1` from PowerShell to create an
-RSA key pair and write the escaped values to the ignored `.env.local` file.
-The temporary PEM files are removed when the script exits. Production signing
-keys must come from deployment secret management, not this local helper.
+RSA key pair and browser CSRF secret in the ignored `.env.local` file. Set
+`IAM_BROWSER_ALLOWED_ORIGINS` there to the exact local Dashboard or Swagger UI
+origin. Each run replaces the JWT key pair and CSRF secret. The temporary PEM
+files are removed when the script exits. Production signing keys and CSRF
+secrets must come from deployment secret management, not this local helper.
 
 Authentication limits default to 5 login attempts per minute for each
 source-IP/normalized-account pair and 30 refresh attempts per minute per

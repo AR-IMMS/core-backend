@@ -24,6 +24,8 @@ import { BINDING_PROJECTION_PORT } from './application/binding/binding-projectio
 import type { BindingProjectionPort } from './application/binding/binding-projection.port';
 import { RequestFleetInvitationUseCase } from './application/enrollment/request-fleet-invitation.use-case';
 import { SynchronizeFleetEnrollmentUseCase } from './application/enrollment/synchronize-fleet-enrollment.use-case';
+import { PrepareAgentUnlinkUseCase } from './application/unlink/prepare-agent-unlink.use-case';
+import { FinalizeAgentUnlinkUseCase } from './application/unlink/finalize-agent-unlink.use-case';
 import { CoordinateNodeLifecycleUseCase } from './application/lifecycle/coordinate-node-lifecycle.use-case';
 import { FleetInvitationController } from './presentation/fleet-enrollment/fleet-invitation.controller';
 import { FleetEnrollmentSyncController } from './presentation/fleet-enrollment/fleet-enrollment-sync.controller';
@@ -35,6 +37,40 @@ import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
   controllers: [FleetInvitationController, FleetEnrollmentSyncController],
   providers: [
+    {
+      provide: PrepareAgentUnlinkUseCase,
+      useFactory: (
+        bindings: BindingProjectionPort,
+        operations: EnrollmentOperationPort,
+        unitOfWork: UnitOfWorkPort,
+      ) => new PrepareAgentUnlinkUseCase(bindings, operations, unitOfWork),
+      inject: [
+        BINDING_PROJECTION_PORT,
+        ENROLLMENT_OPERATION_PORT,
+        UNIT_OF_WORK_PORT,
+      ],
+    },
+    {
+      provide: FinalizeAgentUnlinkUseCase,
+      useFactory: (
+        bindings: BindingProjectionPort,
+        operations: EnrollmentOperationPort,
+        unitOfWork: UnitOfWorkPort,
+        outbox: OutboxWriterPort,
+      ) =>
+        new FinalizeAgentUnlinkUseCase(
+          bindings,
+          operations,
+          unitOfWork,
+          outbox,
+        ),
+      inject: [
+        BINDING_PROJECTION_PORT,
+        ENROLLMENT_OPERATION_PORT,
+        UNIT_OF_WORK_PORT,
+        OUTBOX_WRITER_PORT,
+      ],
+    },
     CoordinateNodeLifecycleUseCase,
     {
       provide: AGENT_NODE_LIFECYCLE_COORDINATION_PORT,

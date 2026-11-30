@@ -72,4 +72,113 @@ describe('MongoFleetEnrollmentOperationStore', () => {
     await expect(store.recordInvitation(input, context)).resolves.toBe(false);
     expect(updateOne).toHaveBeenCalledTimes(2);
   });
+
+  const target = {
+    bindingId: 'fleet:invitation-1',
+    invitationId: 'invitation-1',
+    installationId: 'agent-1',
+    nodeId: 'node-1',
+    fleetBindingId: 'generation-1',
+  };
+
+  test('does not regress SYNC_PENDING when a stale pending invitation arrives', async () => {
+    updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+    findOne.mockResolvedValueOnce({
+      ...input,
+      status: 'SYNC_PENDING',
+      installationId: target.installationId,
+    });
+    await expect(store.recordInvitation(input, context)).resolves.toBe(false);
+    expect(updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  test('uses full generation and terminal state fences for markBound', async () => {
+    findOne.mockResolvedValueOnce({ status: 'SYNC_PENDING' });
+    updateOne.mockResolvedValueOnce({ matchedCount: 1 });
+    await store.markBound(
+      { operationId: input.operationId, target, updatedAt: input.updatedAt },
+      context,
+    );
+    expect(updateOne.mock.calls[0]?.[0]).toMatchObject({
+      operationId: input.operationId,
+      invitationId: target.invitationId,
+      installationId: target.installationId,
+      nodeId: target.nodeId,
+      status: { $in: ['SYNC_PENDING', 'BOUND'] },
+      $or: [
+        { fleetBindingId: target.fleetBindingId },
+        { fleetBindingId: { $exists: false } },
+      ],
+    });
+  });
+
+  test('rejects a revoked enrollment on a stale markBound', async () => {
+    findOne.mockResolvedValueOnce({ status: 'REVOKED' });
+    updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+    await expect(
+      store.markBound(
+        { operationId: input.operationId, target, updatedAt: input.updatedAt },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: 'FLEET_OPERATION_TERMINAL' });
+  });
+
+  test('canonical markBound does not rewrite a completed generation', async () => {
+    findOne.mockResolvedValueOnce({
+      status: 'BOUND',
+      fleetBindingId: target.fleetBindingId,
+    });
+    await store.markBound(
+      { operationId: input.operationId, target, updatedAt: input.updatedAt },
+      context,
+    );
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  test('markRevoked is scoped to a bound enrollment with exact identities', async () => {
+    findOne.mockResolvedValueOnce({ status: 'BOUND' });
+    updateOne.mockResolvedValueOnce({ matchedCount: 1 });
+    await store.markRevoked(
+      {
+        enrollmentOperationId: input.operationId,
+        target,
+        revocationOperationId: 'unlink-1',
+        revokedAt: input.updatedAt,
+      },
+      context,
+    );
+    expect(updateOne.mock.calls[0]?.[0]).toMatchObject({
+      operationId: input.operationId,
+      invitationId: target.invitationId,
+      installationId: target.installationId,
+      nodeId: target.nodeId,
+      fleetBindingId: target.fleetBindingId,
+      status: 'BOUND',
+    });
+    expect(updateOne.mock.calls[0]?.[1].$set).toMatchObject({
+      status: 'REVOKED',
+      revocationOperationId: 'unlink-1',
+      revokedAt: input.updatedAt,
+    });
+  });
+
+  test('rejects a different revocation operation on replay', async () => {
+    findOne.mockResolvedValueOnce({
+      status: 'REVOKED',
+      revocationOperationId: 'other',
+      revokedAt: input.updatedAt,
+    });
+    await expect(
+      store.markRevoked(
+        {
+          enrollmentOperationId: input.operationId,
+          target,
+          revocationOperationId: 'unlink-1',
+          revokedAt: input.updatedAt,
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: 'FLEET_OPERATION_TERMINAL' });
+    expect(updateOne).not.toHaveBeenCalled();
+  });
 });

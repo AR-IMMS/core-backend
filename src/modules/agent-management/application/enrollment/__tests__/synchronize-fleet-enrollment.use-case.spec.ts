@@ -23,6 +23,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
     begin: jest.fn(),
     recordInvitation: jest.fn().mockResolvedValue(undefined),
     markBound: jest.fn().mockResolvedValue(undefined),
+    markRevoked: jest.fn(),
   };
   const invitations = {
     create: jest.fn(),
@@ -33,6 +34,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
       status: 'REDEEMED',
       expiresAt: new Date('2026-11-22T01:00:00Z'),
       installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
     }),
     cancel: jest.fn(),
   };
@@ -40,6 +42,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
     findActiveByNode: jest.fn(),
     findById: jest.fn().mockResolvedValue({
       installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
       nodeId: 'node-1',
       status: 'ACTIVE',
     }),
@@ -58,6 +61,8 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
   const bindings = {
     hasActiveForNode: jest.fn().mockResolvedValue(false),
     upsert: jest.fn().mockResolvedValue('CREATED'),
+    findByBindingId: jest.fn(),
+    revoke: jest.fn(),
   };
   const testContext = {};
   const unitOfWork = {
@@ -77,7 +82,11 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     auditFacts.length = 0;
-    operations.findByInvitationId.mockResolvedValue(operation);
+    operations.findByInvitationId.mockResolvedValue({
+      ...operation,
+      status: 'SYNC_PENDING',
+      installationId: 'agent-1',
+    });
     operations.recordInvitation.mockResolvedValue(undefined);
     operations.markBound.mockResolvedValue(undefined);
     invitations.getByOperation.mockResolvedValue({
@@ -87,9 +96,11 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
       status: 'REDEEMED',
       expiresAt: new Date('2026-11-22T01:00:00Z'),
       installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
     });
     installations.findById.mockResolvedValue({
       installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
       nodeId: 'node-1',
       status: 'ACTIVE',
     });
@@ -120,6 +131,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
         invitationId: 'invitation-1',
         installationId: 'agent-1',
         nodeId: 'node-1',
+        fleetBindingId: 'generation-1',
       }),
       testContext,
     );
@@ -180,6 +192,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
   test('rejects a Fleet installation whose Node does not match the invitation', async () => {
     installations.findById.mockResolvedValue({
       installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
       nodeId: 'another-node',
       status: 'ACTIVE',
     });
@@ -187,6 +200,50 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
     await expect(
       useCase.execute({ invitationId: 'invitation-1', actor }),
     ).rejects.toBeInstanceOf(FleetProtocolError);
+    expect(bindings.upsert).not.toHaveBeenCalled();
+  });
+
+  test('rejects a stale invitation after the same installation has a new generation', async () => {
+    installations.findById.mockResolvedValue({
+      installationId: 'agent-1',
+      nodeId: 'node-1',
+      status: 'ACTIVE',
+      fleetBindingId: 'generation-2',
+    });
+    await expect(
+      useCase.execute({ invitationId: 'invitation-1', actor }),
+    ).rejects.toBeInstanceOf(FleetConflictError);
+    expect(operations.recordInvitation).not.toHaveBeenCalled();
+    expect(bindings.upsert).not.toHaveBeenCalled();
+  });
+
+  test('rejects a legacy Fleet response without generation evidence', async () => {
+    installations.findById.mockResolvedValue({
+      installationId: 'agent-1',
+      nodeId: 'node-1',
+      status: 'ACTIVE',
+    });
+    await expect(
+      useCase.execute({ invitationId: 'invitation-1', actor }),
+    ).rejects.toBeInstanceOf(FleetConflictError);
+    expect(bindings.upsert).not.toHaveBeenCalled();
+  });
+
+  test('rechecks terminal state inside the transaction before any projection write', async () => {
+    operations.findByInvitationId
+      .mockResolvedValueOnce(operation)
+      .mockResolvedValueOnce({
+        ...operation,
+        status: 'REVOKED',
+        installationId: 'agent-1',
+      });
+    await expect(
+      useCase.execute({ invitationId: 'invitation-1', actor }),
+    ).rejects.toBeInstanceOf(FleetConflictError);
+    expect(operations.findByInvitationId).toHaveBeenLastCalledWith(
+      'invitation-1',
+      testContext,
+    );
     expect(bindings.upsert).not.toHaveBeenCalled();
   });
 

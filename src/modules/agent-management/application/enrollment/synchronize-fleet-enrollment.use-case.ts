@@ -86,6 +86,7 @@ export class SynchronizeFleetEnrollmentUseCase {
       );
     }
     if (
+      invitation.operationId !== operation.operationId ||
       invitation.invitationId !== operation.invitationId ||
       invitation.nodeId !== operation.nodeId
     ) {
@@ -111,7 +112,8 @@ export class SynchronizeFleetEnrollmentUseCase {
     if (invitation.status === 'UNKNOWN') {
       return this.response(operation.operationId, invitation, 'UNKNOWN');
     }
-    if (!invitation.installationId) throw new FleetProtocolError();
+    if (!invitation.installationId || !invitation.fleetBindingId)
+      throw new FleetProtocolError();
 
     const installation = await this.installations.findById({
       installationId: invitation.installationId,
@@ -120,24 +122,53 @@ export class SynchronizeFleetEnrollmentUseCase {
     if (!installation || installation.status !== 'ACTIVE') {
       throw new FleetConflictError('FLEET_INSTALLATION_NOT_ACTIVE');
     }
-    if (installation.nodeId !== operation.nodeId) {
+    if (
+      installation.nodeId !== operation.nodeId ||
+      installation.installationId !== invitation.installationId
+    ) {
       throw new FleetProtocolError();
     }
+    if (
+      !installation.fleetBindingId ||
+      installation.fleetBindingId !== invitation.fleetBindingId
+    ) {
+      throw new FleetConflictError('FLEET_BINDING_GENERATION_MISMATCH');
+    }
+    const target = {
+      bindingId: `fleet:${invitation.invitationId}`,
+      invitationId: invitation.invitationId,
+      installationId: installation.installationId,
+      nodeId: operation.nodeId,
+      fleetBindingId: installation.fleetBindingId,
+    };
     const node = await this.nodes.getEligibility(operation.nodeId);
     if (!node.exists || !node.active || !node.hasActivePlacement) {
       throw new FleetConflictError('NODE_STATE_CHANGED_DURING_ENROLLMENT');
     }
 
     await this.markSyncPending(operation.operationId, invitation);
-    const bindingId = `fleet:${invitation.invitationId}`;
     try {
       await this.unitOfWork.run(async (context) => {
+        // The earlier Fleet read is not a cross-database lock. Re-read the
+        // local enrollment in the same transaction as the projection writes.
+        const current = await this.operations.findByInvitationId(
+          target.invitationId,
+          context,
+        );
+        if (
+          !current ||
+          current.operationId !== operation.operationId ||
+          current.nodeId !== target.nodeId ||
+          current.installationId !== target.installationId ||
+          (current.status !== 'SYNC_PENDING' && current.status !== 'BOUND') ||
+          (current.fleetBindingId !== undefined &&
+            current.fleetBindingId !== target.fleetBindingId)
+        ) {
+          throw new FleetConflictError('FLEET_OPERATION_TERMINAL');
+        }
         const result = await this.bindings.upsert(
           {
-            bindingId,
-            invitationId: invitation.invitationId,
-            installationId: installation.installationId,
-            nodeId: operation.nodeId,
+            ...target,
             createdAt: this.now(),
           },
           context,
@@ -149,10 +180,13 @@ export class SynchronizeFleetEnrollmentUseCase {
               : 'NODE_OR_INSTALLATION_ALREADY_BOUND',
           );
         }
+        if (current.status === 'BOUND' && result === 'CREATED') {
+          throw new FleetConflictError('FLEET_BINDING_PROJECTION_MISSING');
+        }
         await this.operations.markBound(
           {
             operationId: operation.operationId,
-            installationId: installation.installationId,
+            target,
             updatedAt: this.now(),
           },
           context,
@@ -202,7 +236,8 @@ export class SynchronizeFleetEnrollmentUseCase {
           context,
         ),
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof FleetConflictError) throw error;
       throw new FleetOperationPendingError(operationId, 'SYNC_PENDING_RECORD');
     }
   }

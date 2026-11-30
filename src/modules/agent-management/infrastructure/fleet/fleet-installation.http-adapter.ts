@@ -59,6 +59,7 @@ export class FleetInstallationHttpAdapter implements FleetInstallationPort {
         installationId: value.installation_id,
         nodeId: value.node_id ?? null,
         status: value.status,
+        ...(value.credential_id ? { fleetBindingId: value.credential_id } : {}),
       };
     } catch (error) {
       if (error instanceof FleetNotFoundError) return null;
@@ -71,12 +72,17 @@ interface InstallationResponse {
   readonly installation_id: string;
   readonly node_id?: string | null;
   readonly status: FleetInstallationView['status'];
+  readonly credential_id?: string;
 }
 
 function isInstallation(value: unknown): value is InstallationResponse {
   return (
     isRecord(value) &&
     typeof value['installation_id'] === 'string' &&
+    (value['credential_id'] === undefined ||
+      (typeof value['credential_id'] === 'string' &&
+        value['credential_id'].trim() === value['credential_id'] &&
+        value['credential_id'].length > 0)) &&
     (value['node_id'] === undefined ||
       value['node_id'] === null ||
       typeof value['node_id'] === 'string') &&

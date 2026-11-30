@@ -34,6 +34,8 @@ describe('RequestFleetInvitationUseCase', () => {
   const fleetBindings = {
     hasActiveForNode: jest.fn().mockResolvedValue(false),
     upsert: jest.fn(),
+    findByBindingId: jest.fn(),
+    revoke: jest.fn(),
   };
   const fleetInstallations = {
     findById: jest.fn(),
@@ -60,6 +62,7 @@ describe('RequestFleetInvitationUseCase', () => {
     begin: jest.fn(),
     recordInvitation: jest.fn().mockResolvedValue(true),
     markBound: jest.fn().mockResolvedValue(undefined),
+    markRevoked: jest.fn(),
   };
   const testContext = {} as UnitOfWorkContext;
   const unitOfWork = {
