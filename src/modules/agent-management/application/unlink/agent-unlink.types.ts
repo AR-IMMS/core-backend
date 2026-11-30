@@ -11,6 +11,8 @@ export interface PrepareUnlinkInput {
 export interface PreparedUnlinkTarget {
   readonly operationId: string;
   readonly enrollmentOperationId: string;
+  /** A fresh execution cannot infer historical gate completion from Core alone. */
+  readonly alreadyFinalized?: true;
   readonly target: BindingIdentity;
 }
 

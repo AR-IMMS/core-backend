@@ -1,6 +1,17 @@
 import { resolveMongoTestConfig } from './mongodb-test-config';
 
 describe('resolveMongoTestConfig', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', {
+      ...process.env,
+      MONGODB_TEST_URI: undefined,
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   test('accepts a replica-set URI with an isolated test database', () => {
     expect(
       resolveMongoTestConfig(

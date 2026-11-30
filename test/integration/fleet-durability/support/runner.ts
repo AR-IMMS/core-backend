@@ -29,6 +29,9 @@ function report(error: unknown): void {
   if (/^Expected HTTP \d+, got \d+$/.test(error.message)) {
     console.error(error.message);
   }
+  if (error.message === 'Timed out: audit delivery') {
+    console.error(error.message);
+  }
   if (
     error instanceof AssertionError &&
     typeof error.actual === 'number' &&

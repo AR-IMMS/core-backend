@@ -225,7 +225,10 @@ describe('Core agent unlink components', () => {
     const f = fixture();
     f.bindings.findByBindingId.mockResolvedValue(revoked);
     f.operations.findByInvitationId.mockResolvedValue(revokedOperation);
-    await expect(f.prepare.execute(request)).resolves.toEqual(prepared);
+    await expect(f.prepare.execute(request)).resolves.toEqual({
+      ...prepared,
+      alreadyFinalized: true,
+    });
     await expect(
       f.finalize.execute({ ...input, occurredAt: new Date('2026-12-01') }),
     ).resolves.toMatchObject({ revokedAt: occurredAt });

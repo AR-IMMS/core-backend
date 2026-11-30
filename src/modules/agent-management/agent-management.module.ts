@@ -33,10 +33,13 @@ import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-
 import { MongoFleetEnrollmentOperationStore } from './infrastructure/mongodb/mongo-fleet-enrollment-operation.store';
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
 
+import { AgentUnlinkWorkflow } from './presentation/restate/agent-unlink.workflow';
+
 @Module({
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
   controllers: [FleetInvitationController, FleetEnrollmentSyncController],
   providers: [
+    AgentUnlinkWorkflow,
     {
       provide: PrepareAgentUnlinkUseCase,
       useFactory: (
@@ -165,6 +168,10 @@ import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo
       ],
     },
   ],
-  exports: [AGENT_BINDING_QUERIES_PORT, AGENT_NODE_LIFECYCLE_COORDINATION_PORT],
+  exports: [
+    AgentUnlinkWorkflow,
+    AGENT_BINDING_QUERIES_PORT,
+    AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
+  ],
 })
 export class AgentManagementModule {}

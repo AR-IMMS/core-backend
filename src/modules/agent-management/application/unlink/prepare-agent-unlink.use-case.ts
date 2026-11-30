@@ -26,7 +26,7 @@ export class PrepareAgentUnlinkUseCase {
     ) {
       throw new FleetConflictError('FLEET_UNLINK_INVALID_OPERATION');
     }
-    return this.unitOfWork.run(async (context) => {
+    return this.unitOfWork.run<PreparedUnlinkTarget>(async (context) => {
       const binding = await this.bindings.findByBindingId(
         input.bindingId,
         context,
@@ -45,8 +45,10 @@ export class PrepareAgentUnlinkUseCase {
         enrollmentOperationId: enrollment.operationId,
         target,
       };
-      classifyUnlinkTarget(binding, enrollment, prepared);
-      return prepared;
+      const state = classifyUnlinkTarget(binding, enrollment, prepared);
+      return state === 'FINALIZED'
+        ? { ...prepared, alreadyFinalized: true }
+        : prepared;
     });
   }
 }

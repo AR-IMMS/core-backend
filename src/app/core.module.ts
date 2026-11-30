@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { AuditEventConsumer } from '@modules/audit/application/audit-event.consumer';
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
+import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';
 import { IamModule } from '@modules/iam/iam.module';
 import { PlatformConfigModule } from '@platform/config';
@@ -31,8 +32,8 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
       consumers: [AuditEventConsumer],
     }),
     PlatformOrchestrationModule.register({
-      imports: [],
-      handlers: [],
+      imports: [AgentManagementModule],
+      handlers: [AgentUnlinkWorkflow],
     }),
     HealthModule,
     LoggingModule,
