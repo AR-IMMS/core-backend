@@ -23,6 +23,28 @@ import { fleetMongoCollection } from './fleet-mongo.types';
 export class MongoFleetBindingProjectionStore implements BindingProjectionPort {
   constructor(@InjectConnection() private readonly connection: Connection) {}
 
+  /** Legacy or mismatched generations must not authorize lifecycle changes. */
+  async matchesActiveForNode(
+    nodeId: string,
+    snapshot: {
+      readonly installationId: string;
+      readonly bindingId: string;
+    } | null,
+    context: UnitOfWorkContext,
+  ): Promise<boolean> {
+    const document = await fleetMongoCollection(
+      this.connection,
+      'agent_management_fleet_bindings',
+    ).findOne({ nodeId, status: 'active' }, { session: context });
+    if (!document) return snapshot === null;
+    if (!snapshot) return false;
+    const binding = parseBinding(document);
+    return (
+      binding.installationId === snapshot.installationId &&
+      binding.fleetBindingId === snapshot.bindingId
+    );
+  }
+
   async hasActiveForNode(
     nodeId: string,
     context?: UnitOfWorkContext,

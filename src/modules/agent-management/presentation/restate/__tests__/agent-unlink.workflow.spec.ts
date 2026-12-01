@@ -97,13 +97,19 @@ function fixture() {
       state.set(key, value),
     get: (key: string) => Promise.resolve(state.get(key) ?? null),
   } as unknown as restate.WorkflowContext;
+  const outcomes = {
+    find: jest.fn(),
+    record: jest.fn().mockResolvedValue(undefined),
+  };
   const workflow = new AgentUnlinkWorkflow(
     { execute: prepare } as unknown as PrepareAgentUnlinkUseCase,
     { execute: finalize } as unknown as FinalizeAgentUnlinkUseCase,
     nodes,
+    outcomes,
   );
   return {
     workflow,
+    outcomes,
     ctx,
     prepare,
     finalize,
@@ -300,6 +306,14 @@ describe('AgentUnlinkWorkflow native handler logic', () => {
     await expect(f.run()).resolves.toMatchObject({
       stage: 'RECONCILIATION_REQUIRED',
       revokedAt: revokedAt.toISOString(),
+    });
+  });
+  it('does not expose COMPLETED before terminal evidence is persisted', async () => {
+    const f = fixture();
+    f.outcomes.record.mockRejectedValueOnce(new Error('receipt unavailable'));
+    await expect(f.run()).rejects.toThrow('receipt unavailable');
+    await expect(f.workflow.getStatus(f.ctx)).resolves.toMatchObject({
+      stage: 'COMPLETING_GATE',
     });
   });
 });

@@ -32,6 +32,7 @@ describe('RequestFleetInvitationUseCase', () => {
     serializeEnrollmentEligibility: jest.fn().mockResolvedValue(true),
   };
   const fleetBindings = {
+    matchesActiveForNode: jest.fn(),
     hasActiveForNode: jest.fn().mockResolvedValue(false),
     upsert: jest.fn(),
     findByBindingId: jest.fn(),

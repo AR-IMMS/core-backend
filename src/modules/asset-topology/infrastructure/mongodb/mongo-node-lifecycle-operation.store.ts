@@ -10,10 +10,14 @@ import {
 } from '../../application/lifecycle/node-lifecycle.errors';
 import type {
   NodeLifecycleAction,
+  MaintenanceIntent,
+  GateCompletionState,
   NodeLifecycleOperation,
   NodeLifecycleOperationPort,
   NodeLifecycleStage,
 } from '../../application/lifecycle/node-lifecycle-operation.port';
+import { isMaintenanceAction } from '../../application/lifecycle/node-lifecycle-operation.port';
+import { parseMaintenanceIntent } from './node-maintenance-intent';
 import { assetMongoCollection } from './asset-mongo.types';
 
 const COLLECTION = 'asset_topology_node_lifecycle_operations';
@@ -33,6 +37,7 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
     readonly actor: AssetActor;
     readonly idempotencyHash: string | null;
     readonly fingerprint: string;
+    readonly maintenanceIntent?: MaintenanceIntent;
     readonly now: Date;
   }): Promise<{
     readonly created: boolean;
@@ -76,6 +81,9 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
       actorId: input.actor.id,
       idempotencyHash: input.idempotencyHash,
       fingerprint: input.fingerprint,
+      ...(input.maintenanceIntent
+        ? { maintenanceIntent: input.maintenanceIntent }
+        : {}),
       stage: 'GATE_CLOSE_PENDING' satisfies NodeLifecycleStage,
       createdAt: input.now,
       updatedAt: input.now,
@@ -164,6 +172,7 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
       readonly operationId: string;
       readonly outcome: 'COMMIT' | 'ABORT';
       readonly safeError?: string;
+      readonly completionGateState?: GateCompletionState;
       readonly now: Date;
     },
     context: UnitOfWorkContext,
@@ -175,13 +184,18 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
     const result = await this.operations.updateOne(
       {
         operationId: input.operationId,
-        stage: { $in: ['CORE_CHANGE_PENDING', stage] },
+        stage: 'CORE_CHANGE_PENDING',
       },
       {
         $set: {
           outcome: input.outcome,
           stage,
-          ...(input.safeError ? { safeError: input.safeError } : {}),
+          ...(input.safeError
+            ? { safeError: input.safeError, rejectionCode: input.safeError }
+            : {}),
+          ...(input.completionGateState
+            ? { completionGateState: input.completionGateState }
+            : {}),
           updatedAt: input.now,
         },
       },
@@ -217,7 +231,10 @@ function parseOperation(
     typeof document['operationId'] !== 'string' ||
     typeof document['nodeId'] !== 'string' ||
     typeof document['actorId'] !== 'string' ||
-    (document['action'] !== 'RETIRE' && document['action'] !== 'UNMAP') ||
+    (document['action'] !== 'RETIRE' &&
+      document['action'] !== 'UNMAP' &&
+      document['action'] !== 'ENTER_MAINTENANCE' &&
+      document['action'] !== 'EXIT_MAINTENANCE') ||
     typeof stage !== 'string' ||
     !(document['createdAt'] instanceof Date) ||
     !(document['updatedAt'] instanceof Date)
@@ -236,16 +253,45 @@ function parseOperation(
   if (
     gate !== undefined &&
     (!isRecord(gate) ||
-      typeof gate['nodeId'] !== 'string' ||
-      typeof gate['operationId'] !== 'string' ||
+      gate['nodeId'] !== document['nodeId'] ||
+      gate['operationId'] !== document['operationId'] ||
       typeof gate['version'] !== 'number' ||
+      !Number.isSafeInteger(gate['version']) ||
+      gate['version'] < 0 ||
+      (gate['activeBinding'] !== null &&
+        (!isRecord(gate['activeBinding']) ||
+          typeof gate['activeBinding']['installationId'] !== 'string' ||
+          typeof gate['activeBinding']['bindingId'] !== 'string')) ||
       (gate['previousState'] !== 'OPEN' && gate['previousState'] !== 'CLOSED'))
+  )
+    throw new NodeLifecycleOperationUnavailableError();
+  const action = document['action'];
+  const maintenanceIntent = isMaintenanceAction(action)
+    ? parseMaintenanceIntent(document['maintenanceIntent'], document['actorId'])
+    : undefined;
+  const completionGateState = document['completionGateState'];
+  if (
+    (completionGateState !== undefined &&
+      completionGateState !== 'OPEN' &&
+      completionGateState !== 'CLOSED') ||
+    (isMaintenanceAction(action) &&
+      document['outcome'] !== undefined &&
+      completionGateState !== 'OPEN' &&
+      completionGateState !== 'CLOSED') ||
+    (action === 'ENTER_MAINTENANCE' &&
+      document['outcome'] === 'COMMIT' &&
+      completionGateState === 'OPEN')
   )
     throw new NodeLifecycleOperationUnavailableError();
   return {
     operationId: document['operationId'],
     nodeId: document['nodeId'],
-    action: document['action'],
+    action,
+    ...(maintenanceIntent ? { maintenanceIntent } : {}),
+    ...(completionGateState ? { completionGateState } : {}),
+    ...(typeof document['rejectionCode'] === 'string'
+      ? { rejectionCode: document['rejectionCode'] }
+      : {}),
     actorId: document['actorId'],
     idempotencyHash:
       typeof document['idempotencyHash'] === 'string'

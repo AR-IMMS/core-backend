@@ -9,11 +9,17 @@ import type {
   NodeLifecycleOperation,
   NodeLifecycleOperationPort,
   NodeLifecycleAction,
+  GateCompletionState,
+  MaintenanceIntent,
 } from './node-lifecycle-operation.port';
-import { NODE_LIFECYCLE_OPERATION_PORT } from './node-lifecycle-operation.port';
+import {
+  isMaintenanceAction,
+  NODE_LIFECYCLE_OPERATION_PORT,
+} from './node-lifecycle-operation.port';
 import {
   NodeLifecycleOperationNotFoundError,
   NodeLifecycleOperationUnavailableError,
+  NodeLifecycleRejectedError,
 } from './node-lifecycle.errors';
 
 export class NodeLifecyclePendingError extends Error {
@@ -46,6 +52,12 @@ export class NodeLifecycleOrchestrator {
       operation: NodeLifecycleOperation,
       actor: AssetActor,
     ) => Promise<void> | void;
+    readonly maintenanceIntent?: MaintenanceIntent;
+    readonly resolveGateCompletionState?: (
+      context: UnitOfWorkContext,
+      operation: NodeLifecycleOperation,
+      outcome: 'COMMIT' | 'ABORT',
+    ) => Promise<GateCompletionState>;
     readonly idempotencyKey?: string;
     readonly operationId?: string;
     readonly change: (
@@ -62,7 +74,10 @@ export class NodeLifecycleOrchestrator {
     ) => Promise<void>;
   }): Promise<T | void> {
     const fingerprint = hash(
-      `${input.actor.id}\0${input.action}\0${input.nodeId}`,
+      `${input.actor.id}\0${input.action}\0${input.nodeId}` +
+        (input.maintenanceIntent
+          ? `\0${JSON.stringify(input.maintenanceIntent.source)}`
+          : ''),
     );
     const idempotencyHash = input.idempotencyKey
       ? hash(input.idempotencyKey)
@@ -88,13 +103,19 @@ export class NodeLifecycleOrchestrator {
           actor: input.actor,
           idempotencyHash,
           fingerprint,
+          ...(input.maintenanceIntent
+            ? { maintenanceIntent: input.maintenanceIntent }
+            : {}),
           now: this.now(),
         })
       ).operation;
     }
 
     // A completed replay is successful and must not close a new Fleet gate.
-    if (operation.stage === 'COMPLETE') return;
+    if (operation.stage === 'COMPLETE') {
+      this.assertNotRejected(operation);
+      return;
+    }
     let actor = input.actor;
     if (input.operationId && operation.actorId !== input.actor.id) {
       // An authorized operator is retrying; Fleet audit records the verified
@@ -117,7 +138,11 @@ export class NodeLifecycleOrchestrator {
           gate,
           this.now(),
         );
-        operation = { ...operation, gate, stage: 'CORE_CHANGE_PENDING' };
+        operation =
+          (await this.operations.findById(operation.operationId)) ??
+          (() => {
+            throw new NodeLifecycleOperationUnavailableError();
+          })();
       } catch {
         await this.recordFailure(
           operation.operationId,
@@ -130,6 +155,10 @@ export class NodeLifecycleOrchestrator {
       }
     }
 
+    if (operation.stage === 'COMPLETE') {
+      this.assertNotRejected(operation);
+      return;
+    }
     if (operation.stage === 'CORE_CHANGE_PENDING') {
       if (input.beforeChange) {
         try {
@@ -157,6 +186,16 @@ export class NodeLifecycleOrchestrator {
                 {
                   operationId: operation.operationId,
                   outcome: 'ABORT',
+                  ...(input.resolveGateCompletionState
+                    ? {
+                        completionGateState:
+                          await input.resolveGateCompletionState(
+                            context,
+                            operation,
+                            'ABORT',
+                          ),
+                      }
+                    : {}),
                   safeError: safeErrorCode(error),
                   now: this.now(),
                 },
@@ -192,10 +231,20 @@ export class NodeLifecycleOrchestrator {
         result = await this.unitOfWork.run(async (context) => {
           try {
             const value = await input.change(context, operation, actor);
+            const completionGateState = input.resolveGateCompletionState
+              ? await input.resolveGateCompletionState(
+                  context,
+                  operation,
+                  'COMMIT',
+                )
+              : undefined;
+            if (isMaintenanceAction(operation.action) && !completionGateState)
+              throw new NodeLifecycleOperationUnavailableError();
             await this.operations.recordOutcome(
               {
                 operationId: operation.operationId,
                 outcome: 'COMMIT',
+                ...(completionGateState ? { completionGateState } : {}),
                 now: this.now(),
               },
               context,
@@ -213,6 +262,16 @@ export class NodeLifecycleOrchestrator {
               {
                 operationId: operation.operationId,
                 outcome: 'ABORT',
+                ...(input.resolveGateCompletionState
+                  ? {
+                      completionGateState:
+                        await input.resolveGateCompletionState(
+                          context,
+                          operation,
+                          'ABORT',
+                        ),
+                    }
+                  : {}),
                 safeError: safeErrorCode(error),
                 now: this.now(),
               },
@@ -224,12 +283,17 @@ export class NodeLifecycleOrchestrator {
       } catch (error) {
         if (error instanceof NodeLifecyclePendingError) throw error;
         const persisted = await this.operations.findById(operation.operationId);
+        if (persisted?.stage === 'COMPLETE') {
+          this.assertNotRejected(persisted);
+          return;
+        }
         if (
           persisted?.stage === 'COMMIT_PENDING_GATE_FINALIZE' ||
           persisted?.stage === 'ABORT_PENDING_GATE_RESTORE'
         ) {
           await this.finalize(persisted, persisted.outcome!, actor);
           if (persisted.outcome === 'COMMIT') return;
+          this.assertNotRejected(persisted);
           throw new NodeLifecyclePendingError(
             operation.operationId,
             'COMPLETE',
@@ -259,9 +323,17 @@ export class NodeLifecycleOrchestrator {
     }
     if (operation.stage === 'ABORT_PENDING_GATE_RESTORE') {
       await this.finalize(operation, 'ABORT', actor);
+      this.assertNotRejected(operation);
       return;
     }
     throw new NodeLifecycleOperationUnavailableError();
+  }
+
+  private assertNotRejected(operation: NodeLifecycleOperation): void {
+    if (isMaintenanceAction(operation.action) && operation.outcome === 'ABORT')
+      throw new NodeLifecycleRejectedError(
+        operation.rejectionCode ?? 'NODE_LIFECYCLE_REJECTED',
+      );
   }
 
   private async finalize(
@@ -269,11 +341,18 @@ export class NodeLifecycleOrchestrator {
     outcome: 'COMMIT' | 'ABORT',
     actor: AssetActor,
   ): Promise<void> {
-    if (!operation.gate) throw new NodeLifecycleOperationUnavailableError();
+    if (
+      !operation.gate ||
+      (isMaintenanceAction(operation.action) && !operation.completionGateState)
+    )
+      throw new NodeLifecycleOperationUnavailableError();
     try {
       await this.fleet.completeEnrollmentGate({
         gate: operation.gate,
         outcome,
+        ...(operation.completionGateState
+          ? { completionState: operation.completionGateState }
+          : {}),
         actor: {
           actorId: actor.id,
           requestId: actor.context?.request_id ?? operation.operationId,

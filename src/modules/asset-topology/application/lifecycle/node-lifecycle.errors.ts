@@ -25,3 +25,11 @@ export class NodeLifecycleOperationUnavailableError extends Error {
     this.name = 'NodeLifecycleOperationUnavailableError';
   }
 }
+
+/** A persisted business rejection is not a successful replay. */
+export class NodeLifecycleRejectedError extends Error {
+  constructor(readonly code: string) {
+    super('Node lifecycle operation was rejected');
+    this.name = 'NodeLifecycleRejectedError';
+  }
+}

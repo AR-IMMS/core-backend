@@ -24,6 +24,7 @@ import type { FleetInvitationPort } from '../ports/fleet/fleet-invitation.port';
 import type { FleetInstallationPort } from '../ports/fleet/fleet-installation.port';
 import type { EnrollmentOperationPort } from './enrollment-operation.port';
 import type { BindingProjectionPort } from '../binding/binding-projection.port';
+import { matchesBinding } from '../binding/binding.types';
 import type { NodeEligibilityPort } from '../ports/node-eligibility.port';
 
 export interface FleetEnrollmentSyncResponse {
@@ -78,6 +79,49 @@ export class SynchronizeFleetEnrollmentUseCase {
       operation.fleetBindingId === target.fleet_binding_id
     ) {
       return { outcome: 'HISTORICAL' };
+    }
+    if (
+      operation.status === 'BOUND' &&
+      operation.installationId === target.installation_id &&
+      operation.fleetBindingId === target.fleet_binding_id
+    ) {
+      const replay = await this.unitOfWork.run(async (context) => {
+        const current = await this.operations.findByInvitationId(
+          target.invitation_id,
+          context,
+        );
+        if (!current)
+          throw new FleetOperationPendingError(
+            target.operation_id,
+            'CORE_INVITATION_PENDING',
+          );
+        if (
+          current.operationId !== target.operation_id ||
+          current.nodeId !== target.node_id ||
+          current.installationId !== target.installation_id ||
+          current.fleetBindingId !== target.fleet_binding_id
+        )
+          throw new FleetConflictError('FLEET_EVENT_IDENTITY_MISMATCH');
+        const identity = {
+          bindingId: `fleet:${target.invitation_id}`,
+          invitationId: target.invitation_id,
+          installationId: target.installation_id,
+          nodeId: target.node_id,
+          fleetBindingId: target.fleet_binding_id,
+        };
+        const binding = await this.bindings.findByBindingId(
+          identity.bindingId,
+          context,
+        );
+        if (!binding || !matchesBinding(binding, identity))
+          throw new FleetConflictError('FLEET_BINDING_PROJECTION_MISSING');
+        if (current.status === 'REVOKED' && binding.status === 'revoked')
+          return { outcome: 'HISTORICAL' } as const;
+        if (current.status === 'BOUND' && binding.status === 'active')
+          return { outcome: 'BOUND' } as const;
+        throw new FleetConflictError('FLEET_BINDING_PROJECTION_MISSING');
+      });
+      return replay;
     }
     const result = await this.execute({
       invitationId: target.invitation_id,

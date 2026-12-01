@@ -21,7 +21,14 @@ export class FleetNodeEnrollmentGateHttpAdapter implements FleetNodeEnrollmentGa
       operationId: input.operationId,
       body: { schema_version: 1, operation_id: input.operationId },
     });
-    if (!isRecord(value) || !Number.isInteger(value['version']))
+    if (
+      !isRecord(value) ||
+      value['node_id'] !== input.nodeId ||
+      value['operation_id'] !== input.operationId ||
+      typeof value['version'] !== 'number' ||
+      !Number.isSafeInteger(value['version']) ||
+      value['version'] <= 0
+    )
       throw new FleetProtocolError();
     const previousState = value['previous_state'];
     if (previousState !== 'OPEN' && previousState !== 'CLOSED')
@@ -44,7 +51,7 @@ export class FleetNodeEnrollmentGateHttpAdapter implements FleetNodeEnrollmentGa
     return {
       nodeId: input.nodeId,
       operationId: input.operationId,
-      version: value['version'] as number,
+      version: value['version'],
       previousState,
       activeBinding: binding,
     };

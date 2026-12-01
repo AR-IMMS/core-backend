@@ -7,6 +7,7 @@ import {
 } from '@platform/orchestration';
 import { SynchronizeFleetEnrollmentUseCase } from '../../application/enrollment/synchronize-fleet-enrollment.use-case';
 import type { EnrollmentCompletedEvent } from '../../application/enrollment/enrollment-completed.event';
+import { FleetConflictError } from '../../application/ports/fleet/fleet-errors';
 import { decodeEnrollmentEvent } from './enrollment-event-envelope';
 
 const NAME = 'FleetEnrollmentEvents';
@@ -35,7 +36,7 @@ export class EnrollmentEventHandler implements RestateDefinitionProvider {
           event: EnrollmentCompletedEvent,
         ) =>
           ctx.run('synchronize-enrollment-generation', () =>
-            this.synchronize.executeEvent(event),
+            synchronizeEnrollmentEvent(this.synchronize, event),
           ),
       },
     });
@@ -77,5 +78,24 @@ export class EnrollmentEventIngress implements RestateDefinitionProvider {
       eventId: event.event_id,
       invocationId: await send.invocationId,
     };
+  }
+}
+
+/** Only authoritative immutable identity mismatches are terminal. */
+export async function synchronizeEnrollmentEvent(
+  synchronize: Pick<SynchronizeFleetEnrollmentUseCase, 'executeEvent'>,
+  event: EnrollmentCompletedEvent,
+) {
+  try {
+    return await synchronize.executeEvent(event);
+  } catch (error) {
+    if (
+      error instanceof FleetConflictError &&
+      error.code === 'FLEET_EVENT_IDENTITY_MISMATCH'
+    )
+      throw new restate.TerminalError('FLEET_EVENT_IDENTITY_MISMATCH', {
+        errorCode: 409,
+      });
+    throw error;
   }
 }

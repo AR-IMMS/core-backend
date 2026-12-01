@@ -63,6 +63,8 @@ import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-
 import { MongoFleetEnrollmentOperationStore } from './infrastructure/mongodb/mongo-fleet-enrollment-operation.store';
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
 
+import { TERMINAL_UNLINK_OUTCOME_PORT } from './application/operations/terminal-unlink-outcome.port';
+import { MongoTerminalUnlinkOutcomeStore } from './infrastructure/mongodb/mongo-terminal-unlink-outcome.store';
 import { AgentUnlinkWorkflow } from './presentation/restate/agent-unlink.workflow';
 import {
   EnrollmentEventHandler,
@@ -78,6 +80,11 @@ import {
     FleetOperationController,
   ],
   providers: [
+    MongoTerminalUnlinkOutcomeStore,
+    {
+      provide: TERMINAL_UNLINK_OUTCOME_PORT,
+      useExisting: MongoTerminalUnlinkOutcomeStore,
+    },
     AgentUnlinkWorkflow,
     EnrollmentEventHandler,
     EnrollmentEventIngress,
@@ -196,6 +203,8 @@ import {
       useFactory: (
         fleetBindings: BindingProjectionPort,
       ): AgentBindingQueries => ({
+        matchesActiveBindingForNode: (nodeId, snapshot, context) =>
+          fleetBindings.matchesActiveForNode(nodeId, snapshot, context),
         hasActiveBindingForNode: (nodeId, context) =>
           fleetBindings.hasActiveForNode(nodeId, context),
       }),

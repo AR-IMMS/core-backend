@@ -15,12 +15,15 @@ import {
   NodeLifecycleOperationNotFoundError,
   NodeLifecycleConflictError,
   NodeLifecycleIdempotencyConflictError,
+  NodeLifecycleRejectedError,
 } from '../../application/lifecycle/node-lifecycle.errors';
 import { NODE_LIFECYCLE_OPERATION_PORT } from '../../application/lifecycle/node-lifecycle-operation.port';
 import type { NodeLifecycleOperationPort } from '../../application/lifecycle/node-lifecycle-operation.port';
 import { Inject } from '@nestjs/common';
 import { RetireAssetUseCase } from '../../application/assets/retire-asset.use-case';
 import { AssetPlacementManagementUseCases } from '../../application/placements/asset-placement-management.use-case';
+import { ChangeAssetMaintenanceStateUseCase } from '../../application/assets/asset-maintenance-state.use-case';
+import { DomainError } from '../../domain/shared/domain-error';
 import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
 import { requireAssetAdmin, type AssetHttpRequest } from './asset-http-support';
 
@@ -31,6 +34,7 @@ export class NodeLifecycleOperationController {
     private readonly operations: NodeLifecycleOperationPort,
     private readonly retireAsset: RetireAssetUseCase,
     private readonly placements: AssetPlacementManagementUseCases,
+    private readonly maintenance: ChangeAssetMaintenanceStateUseCase,
   ) {}
 
   @Get()
@@ -70,8 +74,9 @@ export class NodeLifecycleOperationController {
         await this.retireAsset.execute(operation.nodeId, actor, {
           operationId,
         });
-      else
+      else if (operation.action === 'UNMAP')
         await this.placements.unmap(operation.nodeId, actor, { operationId });
+      else await this.maintenance.resume(operationId, actor);
       const completed = await this.operations.findById(operationId);
       return serializeOperation(completed ?? operation);
     } catch (error) {
@@ -83,7 +88,9 @@ export class NodeLifecycleOperationController {
         });
       if (
         error instanceof NodeLifecycleConflictError ||
-        error instanceof NodeLifecycleIdempotencyConflictError
+        error instanceof NodeLifecycleIdempotencyConflictError ||
+        error instanceof NodeLifecycleRejectedError ||
+        error instanceof DomainError
       )
         throw new ConflictException({ code: error.code });
       if (error instanceof NodeLifecycleOperationNotFoundError)

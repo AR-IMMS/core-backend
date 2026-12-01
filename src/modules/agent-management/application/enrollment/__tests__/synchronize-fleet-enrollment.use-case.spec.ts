@@ -59,6 +59,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
     serializeEnrollmentEligibility: jest.fn().mockResolvedValue(true),
   };
   const bindings = {
+    matchesActiveForNode: jest.fn(),
     hasActiveForNode: jest.fn().mockResolvedValue(false),
     upsert: jest.fn().mockResolvedValue('CREATED'),
     findByBindingId: jest.fn(),
@@ -135,6 +136,28 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
       fleet_binding_id: 'generation-1',
     },
   };
+  test('replays exact BOUND generation without new eligibility or business writes', async () => {
+    operations.findByInvitationId.mockResolvedValue({
+      ...operation,
+      status: 'BOUND',
+      installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
+    });
+    bindings.findByBindingId.mockResolvedValue({
+      bindingId: 'fleet:invitation-1',
+      invitationId: 'invitation-1',
+      nodeId: 'node-1',
+      installationId: 'agent-1',
+      fleetBindingId: 'generation-1',
+      status: 'active',
+    });
+    await expect(useCase.executeEvent(event)).resolves.toEqual({
+      outcome: 'BOUND',
+    });
+    expect(node.getEligibility).not.toHaveBeenCalled();
+    expect(bindings.upsert).not.toHaveBeenCalled();
+    expect(outbox.append).not.toHaveBeenCalled();
+  });
   test('accepts a trusted event using a service audit actor', async () => {
     await expect(useCase.executeEvent(event)).resolves.toEqual({
       outcome: 'BOUND',

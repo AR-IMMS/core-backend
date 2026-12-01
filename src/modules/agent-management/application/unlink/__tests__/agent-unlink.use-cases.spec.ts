@@ -72,6 +72,7 @@ function fixture() {
   const context = {} as UnitOfWorkContext;
   const unitOfWork: UnitOfWorkPort = { run: (work) => work(context) };
   const bindings = {
+    matchesActiveForNode: jest.fn(),
     hasActiveForNode: jest.fn(),
     upsert: jest.fn(),
     findByBindingId: jest.fn().mockResolvedValue(active),

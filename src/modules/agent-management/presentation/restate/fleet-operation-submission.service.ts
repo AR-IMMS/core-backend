@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as restate from '@restatedev/restate-sdk';
 import {
@@ -13,6 +13,10 @@ import {
   type AgentUnlinkWorkflowContract,
   type AgentUnlinkWorkflowStatus,
 } from './agent-unlink-workflow.types';
+import {
+  TERMINAL_UNLINK_OUTCOME_PORT,
+  type TerminalUnlinkOutcomePort,
+} from '../../application/operations/terminal-unlink-outcome.port';
 import { verifySubmission } from './operation-submission-auth';
 export const FLEET_OPERATION_SUBMISSION_NAME = 'FleetOperationSubmission';
 export type FleetOperationSubmissionContract = {
@@ -37,7 +41,11 @@ const RECEIPT = 'receipt';
 @RestateHandler()
 @Injectable()
 export class FleetOperationSubmissionService implements RestateDefinitionProvider {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Inject(TERMINAL_UNLINK_OUTCOME_PORT)
+    private readonly outcomes: TerminalUnlinkOutcomePort,
+  ) {}
   getDefinition() {
     return restate.object({
       name: FLEET_OPERATION_SUBMISSION_NAME,
@@ -91,6 +99,19 @@ export class FleetOperationSubmissionService implements RestateDefinitionProvide
         });
       return this.read(ctx, receipt);
     }
+    const terminal = await ctx.run('read-terminal-unlink-outcome', () =>
+      this.outcomes.find(ctx.key),
+    );
+    if (terminal) {
+      if (
+        terminal.bindingId !== message.bindingId ||
+        terminal.nodeId !== message.nodeId
+      )
+        throw new restate.TerminalError('OPERATION_TARGET_MISMATCH', {
+          errorCode: 409,
+        });
+      return mapStage(terminal, terminal.startedAt);
+    }
     // D01 invocations may predate the submission bridge. Do not resubmit a retained workflow.
     const old = await ctx
       .workflowClient<AgentUnlinkWorkflowContract>(
@@ -113,6 +134,7 @@ export class FleetOperationSubmissionService implements RestateDefinitionProvide
         nodeId: old.nodeId,
         requestedAt: old.startedAt,
       });
+      await this.retainTerminal(ctx, old);
       return mapStage(old, old.startedAt);
     }
     const requestedAt = await ctx.run('submission-time', () =>
@@ -141,6 +163,10 @@ export class FleetOperationSubmissionService implements RestateDefinitionProvide
     await this.authenticate(ctx, input, 'status');
     const receipt = await ctx.get<Receipt>(RECEIPT);
     if (receipt) return this.read(ctx, receipt);
+    const terminal = await ctx.run('read-terminal-unlink-outcome', () =>
+      this.outcomes.find(ctx.key),
+    );
+    if (terminal) return mapStage(terminal, terminal.startedAt);
     const existing = await ctx
       .workflowClient<AgentUnlinkWorkflowContract>(
         { name: AGENT_UNLINK_WORKFLOW_NAME },
@@ -161,7 +187,24 @@ export class FleetOperationSubmissionService implements RestateDefinitionProvide
       nodeId: existing.nodeId,
       requestedAt: existing.startedAt,
     });
+    await this.retainTerminal(ctx, existing);
     return mapStage(existing, existing.startedAt);
+  }
+  private async retainTerminal(
+    ctx: restate.ObjectContext,
+    state: AgentUnlinkWorkflowStatus,
+  ): Promise<void> {
+    const stage = state.stage;
+    if (
+      stage === 'COMPLETED' ||
+      stage === 'REJECTED' ||
+      stage === 'RECONCILIATION_REQUIRED'
+    ) {
+      await ctx.run('retain-terminal-unlink-outcome', async () => {
+        await this.outcomes.record({ ...state, stage });
+        return true;
+      });
+    }
   }
   private async authenticate(
     ctx: restate.ObjectContext,
@@ -187,6 +230,20 @@ export class FleetOperationSubmissionService implements RestateDefinitionProvide
     ctx: restate.ObjectContext,
     receipt: Receipt,
   ): Promise<FleetOperationView> {
+    const terminal = await ctx.run('read-terminal-unlink-outcome', () =>
+      this.outcomes.find(ctx.key),
+    );
+    if (terminal) {
+      if (
+        terminal.operationId !== receipt.operationId ||
+        terminal.bindingId !== receipt.bindingId ||
+        terminal.nodeId !== receipt.nodeId
+      )
+        throw new restate.TerminalError('OPERATION_TARGET_MISMATCH', {
+          errorCode: 409,
+        });
+      return mapStage(terminal, receipt.requestedAt);
+    }
     const state = await ctx
       .workflowClient<AgentUnlinkWorkflowContract>(
         { name: AGENT_UNLINK_WORKFLOW_NAME },
@@ -202,6 +259,7 @@ export class FleetOperationSubmissionService implements RestateDefinitionProvide
         throw new restate.TerminalError('OPERATION_TARGET_MISMATCH', {
           errorCode: 409,
         });
+      await this.retainTerminal(ctx, state);
       return mapStage(state, receipt.requestedAt);
     }
     // Missing retained workflow state after a bounded startup window is uncertain, never COMPLETED.

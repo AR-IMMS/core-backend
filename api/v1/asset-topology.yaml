@@ -1020,7 +1020,7 @@ components:
       properties:
         operation_id: { type: string }
         node_id: { type: string }
-        action: { type: string, enum: [RETIRE, UNMAP] }
+        action: { type: string, enum: [RETIRE, UNMAP, ENTER_MAINTENANCE, EXIT_MAINTENANCE] }
         stage: { type: string, enum: [GATE_CLOSE_PENDING, CORE_CHANGE_PENDING, COMMIT_PENDING_GATE_FINALIZE, ABORT_PENDING_GATE_RESTORE, COMPLETE] }
         error_code: { type: string }
         created_at: { type: string, format: date-time }

@@ -10,6 +10,14 @@ export type BindingProjectionResult =
   'CREATED' | 'EXISTS' | 'REVOKED' | 'CONFLICT';
 
 export interface BindingProjectionPort {
+  matchesActiveForNode(
+    nodeId: string,
+    snapshot: {
+      readonly installationId: string;
+      readonly bindingId: string;
+    } | null,
+    context: UnitOfWorkContext,
+  ): Promise<boolean>;
   hasActiveForNode(
     nodeId: string,
     context?: UnitOfWorkContext,

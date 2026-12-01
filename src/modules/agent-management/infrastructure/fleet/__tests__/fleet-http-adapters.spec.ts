@@ -262,7 +262,13 @@ describe('Fleet Node enrollment gate HTTP adapter', () => {
         headers: {},
         body: JSON.stringify(
           request.path.endsWith('/close')
-            ? { version: 9, previous_state: 'OPEN', active_binding: null }
+            ? {
+                node_id: 'node-1',
+                operation_id: 'node-op-1',
+                version: 9,
+                previous_state: 'OPEN',
+                active_binding: null,
+              }
             : {},
         ),
       });

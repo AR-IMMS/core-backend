@@ -30,6 +30,10 @@ import {
   type CloseGateResponse,
   type FleetLifecycleContract,
 } from './fleet-lifecycle.contract';
+import {
+  TERMINAL_UNLINK_OUTCOME_PORT,
+  type TerminalUnlinkOutcomePort,
+} from '../../application/operations/terminal-unlink-outcome.port';
 import { completionState, matchesGateTarget } from './unlink-workflow-policy';
 
 const STATUS = 'status';
@@ -42,6 +46,8 @@ export class AgentUnlinkWorkflow implements RestateDefinitionProvider {
     private readonly prepare: PrepareAgentUnlinkUseCase,
     private readonly finalize: FinalizeAgentUnlinkUseCase,
     @Inject(NODE_ELIGIBILITY_PORT) private readonly nodes: NodeEligibilityPort,
+    @Inject(TERMINAL_UNLINK_OUTCOME_PORT)
+    private readonly outcomes: TerminalUnlinkOutcomePort,
   ) {}
 
   /** Register only a private native definition, without external side effects. */
@@ -78,6 +84,21 @@ export class AgentUnlinkWorkflow implements RestateDefinitionProvider {
       });
     }
     const operationId = ctx.key;
+    const retained = await ctx.run(
+      'find-retained-terminal-unlink-outcome',
+      () => this.outcomes.find(operationId),
+    );
+    if (retained) {
+      if (
+        retained.bindingId !== input.bindingId ||
+        retained.nodeId !== input.nodeId
+      )
+        throw new restate.TerminalError('OPERATION_TARGET_MISMATCH', {
+          errorCode: 409,
+        });
+      ctx.set(STATUS, retained);
+      return retained;
+    }
     const startedAt = await ctx.run('start-time', () =>
       new Date().toISOString(),
     );
@@ -106,6 +127,17 @@ export class AgentUnlinkWorkflow implements RestateDefinitionProvider {
         failureCode,
         ...(revokedAt ? { revokedAt } : {}),
       };
+      if (
+        stage === 'COMPLETED' ||
+        stage === 'REJECTED' ||
+        stage === 'RECONCILIATION_REQUIRED'
+      ) {
+        const terminal = { ...status, stage };
+        await ctx.run('persist-terminal-unlink-outcome', async () => {
+          await this.outcomes.record(terminal);
+          return true;
+        });
+      }
       ctx.set(STATUS, status);
       return status;
     };

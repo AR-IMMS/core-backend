@@ -50,6 +50,7 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
     serializeEnrollmentEligibility: () => Promise.resolve(true),
   };
   const fleetBindings = {
+    matchesActiveForNode: () => Promise.resolve(false),
     hasActiveForNode: () => Promise.resolve(false),
     upsert: () => Promise.resolve('CREATED' as const),
     findByBindingId: () => Promise.resolve(null),

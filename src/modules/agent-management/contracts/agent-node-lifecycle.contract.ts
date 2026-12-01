@@ -23,8 +23,9 @@ export interface AgentNodeLifecycleCoordination {
   }): Promise<AgentNodeEnrollmentGate>;
   completeEnrollmentGate(input: {
     readonly gate: AgentNodeEnrollmentGate;
-    /** COMMIT leaves the gate closed; ABORT restores gate.previousState. */
+    /** COMMIT defaults to CLOSED; ABORT restores prior state or keeps it CLOSED. */
     readonly outcome: 'COMMIT' | 'ABORT';
+    readonly completionState?: 'OPEN' | 'CLOSED';
     readonly actor: AgentNodeLifecycleActor;
   }): Promise<void>;
 }
