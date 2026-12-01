@@ -7,7 +7,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Logger as PinoLogger } from 'nestjs-pino';
 
 import { CoreModule } from './app/core.module';
-import { API_PREFIX } from '@platform/http';
+import { API_PREFIX, enableCoreCors } from '@platform/http';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(CoreModule, {
@@ -24,17 +24,7 @@ async function bootstrap(): Promise<void> {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
-  app.enableCors({
-    origin: (
-      origin: string | undefined,
-      callback: (error: Error | null, allow?: boolean) => void,
-    ) => {
-      callback(null, origin !== undefined && browserOrigins.includes(origin));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
-  });
+  enableCoreCors(app, browserOrigins);
 
   app.setGlobalPrefix(API_PREFIX, {
     exclude: [
