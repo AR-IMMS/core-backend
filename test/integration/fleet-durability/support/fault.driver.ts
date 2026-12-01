@@ -9,9 +9,9 @@ import {
 } from './docker.driver';
 import { isRecord } from '../contracts/fleet-lifecycle.contract';
 
-export type FaultKind = 'close' | 'unlink' | 'complete';
+export type FaultKind = 'close' | 'unlink' | 'complete' | 'outbox';
 export type FaultPoint =
-  'before-transaction' | 'before-commit' | 'after-commit';
+  'before-transaction' | 'before-commit' | 'after-commit' | 'after-claim' | 'before-ack';
 export type Handler = 'closeGate' | 'unlink' | 'completeGate';
 const INGRESS = 'http://127.0.0.1:38000';
 
@@ -39,10 +39,13 @@ export function marker(
   point: FaultPoint,
 ): string {
   assert(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+    /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64})$/.test(
       operationId,
     ),
   );
+  assert(kind === 'outbox'
+    ? point === 'after-claim' || point === 'before-ack'
+    : point === 'before-transaction' || point === 'before-commit' || point === 'after-commit');
   return `/tmp/fm11-${kind}-${operationId}-${point}`;
 }
 
@@ -60,7 +63,7 @@ export function arm(
     fleet,
     'sh',
     '-c',
-    'if [ -e "$1.arm" ] || [ -e "$1.reached" ]; then exit 1; fi; umask 077; touch "$1.arm"',
+    'if [ -e "$1.arm" ] || [ -e "$1.reached" ] || [ -e "$1.released" ]; then exit 1; fi; umask 077; touch "$1.arm"',
     'fm11',
     path,
   ]);
@@ -77,7 +80,7 @@ export async function waitBarrier(path: string): Promise<void> {
         isolatedContainer('fleet-manager'),
         'sh',
         '-c',
-        'if [ -f "$1.reached" ] && [ ! -f "$1.arm" ]; then echo reached; fi',
+        'if [ -f "$1.reached" ] && [ ! -f "$1.arm" ] && [ ! -f "$1.released" ]; then echo reached; fi',
         'fm11',
         path,
       ]);
@@ -85,6 +88,15 @@ export async function waitBarrier(path: string): Promise<void> {
     },
     25_000,
   );
+}
+
+/** Reject stale markers or barriers that have already returned. */
+export function assertLiveBarrier(path: string): void {
+  assert.equal(docker([
+    'exec', isolatedContainer('fleet-manager'), 'sh', '-c',
+    'if [ -f "$1.reached" ] && [ ! -f "$1.arm" ] && [ ! -f "$1.released" ] && [ "$(( $(date +%s) - $(stat -c %Y "$1.reached") ))" -lt 20 ]; then echo live; fi',
+    'fm11', path,
+  ]), 'live', 'Fault barrier no longer live');
 }
 
 /** Submit once; attach to the original persisted invocation after a crash. */

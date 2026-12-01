@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export type Service =
+  | 'core-backend'
   | 'fleet-manager'
   | 'fleet-durability-caller'
   | 'restate'
