@@ -1,0 +1,59 @@
+
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    uses: ./.github/workflows/ci.yml
+    with:
+      publish: true
+
+  publish:
+    name: Publish verified Docker image
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Download verified image
+        uses: actions/download-artifact@v4
+        with:
+          name: core-image
+          path: artifacts
+
+      - name: Publish exact tested artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$image:sha-$GITHUB_SHA"
+
+          gzip -dc artifacts/core-image.tar.gz | docker load
+
+          echo "$GH_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+          docker tag "core-ci:$GITHUB_SHA" "$tag"
+          docker push "$tag"
+
+          digest=$(docker image inspect "$tag" \
+            --format '{{index .RepoDigests 0}}')
+
+          echo "### Published image" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image: $digest" >> "$GITHUB_STEP_SUMMARY"

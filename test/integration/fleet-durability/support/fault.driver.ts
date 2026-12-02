@@ -11,7 +11,11 @@ import { isRecord } from '../contracts/fleet-lifecycle.contract';
 
 export type FaultKind = 'close' | 'unlink' | 'complete' | 'outbox';
 export type FaultPoint =
-  'before-transaction' | 'before-commit' | 'after-commit' | 'after-claim' | 'before-ack';
+  | 'before-transaction'
+  | 'before-commit'
+  | 'after-commit'
+  | 'after-claim'
+  | 'before-ack';
 export type Handler = 'closeGate' | 'unlink' | 'completeGate';
 const INGRESS = 'http://127.0.0.1:38000';
 
@@ -43,9 +47,13 @@ export function marker(
       operationId,
     ),
   );
-  assert(kind === 'outbox'
-    ? point === 'after-claim' || point === 'before-ack'
-    : point === 'before-transaction' || point === 'before-commit' || point === 'after-commit');
+  assert(
+    kind === 'outbox'
+      ? point === 'after-claim' || point === 'before-ack'
+      : point === 'before-transaction' ||
+          point === 'before-commit' ||
+          point === 'after-commit',
+  );
   return `/tmp/fm11-${kind}-${operationId}-${point}`;
 }
 
@@ -92,11 +100,19 @@ export async function waitBarrier(path: string): Promise<void> {
 
 /** Reject stale markers or barriers that have already returned. */
 export function assertLiveBarrier(path: string): void {
-  assert.equal(docker([
-    'exec', isolatedContainer('fleet-manager'), 'sh', '-c',
-    'if [ -f "$1.reached" ] && [ ! -f "$1.arm" ] && [ ! -f "$1.released" ] && [ "$(( $(date +%s) - $(stat -c %Y "$1.reached") ))" -lt 20 ]; then echo live; fi',
-    'fm11', path,
-  ]), 'live', 'Fault barrier no longer live');
+  assert.equal(
+    docker([
+      'exec',
+      isolatedContainer('fleet-manager'),
+      'sh',
+      '-c',
+      'if [ -f "$1.reached" ] && [ ! -f "$1.arm" ] && [ ! -f "$1.released" ] && [ "$(( $(date +%s) - $(stat -c %Y "$1.reached") ))" -lt 20 ]; then echo live; fi',
+      'fm11',
+      path,
+    ]),
+    'live',
+    'Fault barrier no longer live',
+  );
 }
 
 /** Submit once; attach to the original persisted invocation after a crash. */

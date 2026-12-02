@@ -16,7 +16,7 @@ import {
   CurrentHumanPrincipal,
   RequirePermissions,
   type AuthenticatedHumanContext,
-} from '@modules/iam/presentation/authorization.decorators';
+} from '@modules/iam';
 import { getRequestId } from '@platform/http/request-context/request-id';
 import {
   FleetInstallationQueries,

@@ -17,11 +17,8 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
-import {
-  CurrentHumanPrincipal,
-  RequirePermissions,
-} from '@modules/iam/presentation/authorization.decorators';
-import type { AuthenticatedHumanContext } from '@modules/iam/presentation/authorization.decorators';
+import { CurrentHumanPrincipal, RequirePermissions } from '@modules/iam';
+import type { AuthenticatedHumanContext } from '@modules/iam';
 import { getRequestId } from '@platform/http/request-context/request-id';
 import {
   FleetConflictError,

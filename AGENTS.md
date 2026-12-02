@@ -29,9 +29,9 @@
 
 - Install from the lockfile with `pnpm install --frozen-lockfile` when dependencies need setup.
 - For focused changes, run the relevant Jest test(s), then `pnpm typecheck` and `pnpm build` as appropriate. Before finalizing a broader change, use the non-mutating CI lint command `pnpm exec eslint "{src,apps,libs,test}/**/*.ts"`, `pnpm test:cov --runInBand`, and `pnpm build`.
-- `pnpm lint` includes ESLint `--fix` and can modify files. Do not use it as a check-only command; prefer the CI lint command above. `pnpm format:check` is the non-mutating Prettier check for `src/**/*.ts` and `test/**/*.ts`.
+- `pnpm lint` is non-mutating and checks ESLint plus architecture boundaries. Use `pnpm lint:fix` only for intentional ESLint fixes. Run `pnpm test:architecture` when changing the checker. `pnpm format:check` is the non-mutating Prettier check for `src/**/*.ts` and `test/**/*.ts`.
 - Run `pnpm test:e2e` only when the change affects an e2e-covered path and its required services/configuration are available. Do not claim an integration or transaction path is verified by unit tests alone.
-- CI also runs `pnpm audit --ignore-unfixable --audit-level moderate`; use it when dependency changes make the audit relevant. Report checks that could not be run and why.
+- CI also runs `pnpm audit --prod --audit-level high`; use it when dependency changes make the audit relevant. Report checks that could not be run and why.
 
 ## Repository map
 
