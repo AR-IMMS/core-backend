@@ -1,0 +1,8 @@
+[
+  "contract-private | src/modules/asset-topology/contracts/asset-topology.contract.ts | src/modules/asset-topology/domain/asset/asset.ts",
+  "module-cycle | agent-management | asset-topology",
+  "module-cycle | asset-topology | agent-management",
+  "module-to-composition | src/modules/asset-topology/scripts/debug-room-map.ts | src/app/core.module.ts",
+  "module-to-composition | src/modules/asset-topology/scripts/seed-example-topology.ts | src/app/core.module.ts",
+  "module-to-composition | src/modules/iam/scripts/seed-initial-admin.ts | src/app/core.module.ts"
+]

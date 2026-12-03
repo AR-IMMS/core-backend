@@ -43,6 +43,31 @@ export class GetAssetUseCase implements AssetTopologyAssetQueries {
     return this.execute(assetId);
   }
 
+  /** Bounded batch composition for consumers such as Fleet Management. */
+  async getAssets(ids: readonly AssetId[]): Promise<readonly AssetReference[]> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return [];
+    if (unique.length > 50) throw new Error('Asset batch exceeds limit');
+    const result = await this.assets.list({
+      assetIds: unique,
+      limit: unique.length,
+    });
+    const placements = await this.placements.listActiveByAssetIds(unique);
+    const byId = new Map(placements.map((item) => [item.assetId, item]));
+    return result.items.map((asset) => {
+      const placement = byId.get(asset.id);
+      return toReference(
+        asset,
+        placement
+          ? {
+              rackId: placement.rackId as RackId,
+              uPosition: placement.uPosition.value,
+            }
+          : null,
+      );
+    });
+  }
+
   async getAgentEnrollmentNodeEligibility(assetId: AssetId) {
     const asset = await this.assets.findById(assetId);
     if (!asset)

@@ -89,6 +89,7 @@ describe('Fleet invitation HTTP adapter', () => {
       installation_id: 'install-1',
       node_id: 'node-1',
       status: 'ACTIVE',
+      credential_id: 'credential-1',
     });
     const adapter = new FleetInstallationHttpAdapter(client);
 
@@ -98,6 +99,7 @@ describe('Fleet invitation HTTP adapter', () => {
       installationId: 'install-1',
       nodeId: 'node-1',
       status: 'ACTIVE',
+      fleetBindingId: 'credential-1',
     });
     await expect(
       adapter.findActiveByNode({ nodeId: 'node-1', actor }),
@@ -105,6 +107,7 @@ describe('Fleet invitation HTTP adapter', () => {
       installationId: 'install-1',
       nodeId: 'node-1',
       status: 'ACTIVE',
+      fleetBindingId: 'credential-1',
     });
 
     expect(calls.map((call) => call.url.pathname)).toEqual([
@@ -112,6 +115,24 @@ describe('Fleet invitation HTTP adapter', () => {
       '/internal/v1/nodes/node-1/active-installation',
     ]);
   });
+
+  test.each(['', ' generation ', 17, null])(
+    'rejects malformed installation generation %p',
+    async (credential_id) => {
+      const { client } = makeAdapter({
+        installation_id: 'install-1',
+        node_id: 'node-1',
+        status: 'ACTIVE',
+        credential_id,
+      });
+      await expect(
+        new FleetInstallationHttpAdapter(client).findById({
+          installationId: 'install-1',
+          actor,
+        }),
+      ).rejects.toBeInstanceOf(FleetProtocolError);
+    },
+  );
 
   test('rejects an installation response for a different agent ID', async () => {
     const { client } = makeAdapter({
@@ -182,6 +203,7 @@ describe('Fleet invitation HTTP adapter', () => {
       nodeId: 'node-1',
       status: 'REDEEMED',
       installationId: 'install-1',
+      fleetBindingId: 'credential-1',
     });
 
     expect(calls[0].url.pathname).toBe(
@@ -240,7 +262,13 @@ describe('Fleet Node enrollment gate HTTP adapter', () => {
         headers: {},
         body: JSON.stringify(
           request.path.endsWith('/close')
-            ? { version: 9, previous_state: 'OPEN', active_binding: null }
+            ? {
+                node_id: 'node-1',
+                operation_id: 'node-op-1',
+                version: 9,
+                previous_state: 'OPEN',
+                active_binding: null,
+              }
             : {},
         ),
       });

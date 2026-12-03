@@ -144,7 +144,12 @@ function toOperationStatus(
     status,
     ...(expiresAt ? { expiresAt } : {}),
     ...(status === 'REDEEMED' && value.agent_id
-      ? { installationId: value.agent_id }
+      ? {
+          installationId: value.agent_id,
+          ...(value.credential_id
+            ? { fleetBindingId: value.credential_id }
+            : {}),
+        }
       : {}),
   };
 }
@@ -169,7 +174,9 @@ function isInvitationResponse(value: unknown): value is InvitationResponse {
     (value['agent_id'] === undefined ||
       typeof value['agent_id'] === 'string') &&
     (value['credential_id'] === undefined ||
-      typeof value['credential_id'] === 'string')
+      (typeof value['credential_id'] === 'string' &&
+        value['credential_id'].trim() === value['credential_id'] &&
+        value['credential_id'].length > 0))
   );
 }
 

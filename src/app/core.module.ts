@@ -4,6 +4,12 @@ import { Module } from '@nestjs/common';
 import { AuditEventConsumer } from '@modules/audit/application/audit-event.consumer';
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
+import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
+import { FleetOperationSubmissionService } from '@modules/agent-management/presentation/restate/fleet-operation-submission.service';
+import {
+  EnrollmentEventHandler,
+  EnrollmentEventIngress,
+} from '@modules/agent-management/presentation/restate/enrollment-event.handler';
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';
 import { IamModule } from '@modules/iam/iam.module';
 import { PlatformConfigModule } from '@platform/config';
@@ -13,6 +19,7 @@ import { HealthModule } from '@platform/health';
 import { HttpModule } from '@platform/http';
 import { LoggingModule } from '@platform/observability/logging';
 import { OutboxRelayScheduler } from './outbox-relay.scheduler';
+import { PlatformOrchestrationModule } from '@platform/orchestration';
 
 /**
  * Composes the shared platform modules used by the Core application.
@@ -28,6 +35,15 @@ import { OutboxRelayScheduler } from './outbox-relay.scheduler';
     PlatformEventsModule.register({
       imports: [AuditModule],
       consumers: [AuditEventConsumer],
+    }),
+    PlatformOrchestrationModule.register({
+      imports: [AgentManagementModule],
+      handlers: [
+        AgentUnlinkWorkflow,
+        EnrollmentEventHandler,
+        EnrollmentEventIngress,
+        FleetOperationSubmissionService,
+      ],
     }),
     HealthModule,
     LoggingModule,

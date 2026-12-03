@@ -133,20 +133,14 @@ The Room Map debug command reads the same Room-map query used by the API and pri
 
 ### Local MongoDB and Readiness
 
-Docker Compose provides a MongoDB replica set for local development, readiness
-checks, and transaction-backed tests:
+Local deployment is managed by the separate `ar-imms-infra` repository. Use its
+`deploy/` Compose files and runbook to start the MongoDB `rs0` replica set.
+Core's `Dockerfile` remains the image build entrypoint; this repository does not
+own Compose stacks, PKI provisioning or persistent volumes.
 
-```bash
-docker compose up -d --wait mongodb
-docker compose ps
-```
-
-The health check initiates and waits for replica set `rs0`; a standalone MongoDB
-server does not support the transactions used by event publishing. Configure
-the application with `MONGODB_URI=mongodb://localhost:27017/?replicaSet=rs0`
-and `MONGODB_DB_NAME=ar_imms_core`, then start the API and check
-`GET /health/ready`. Readiness reports healthy only when the MongoDB ping
-succeeds.
+Configure the application with `MONGODB_URI=mongodb://localhost:27017/?replicaSet=rs0`
+and `MONGODB_DB_NAME=ar_imms_core` (or the values provided by Infra). Check
+`GET /health/ready` after starting the API.
 
 Transaction-backed integration/e2e tests use a separate database:
 
@@ -154,11 +148,9 @@ Transaction-backed integration/e2e tests use a separate database:
 MONGODB_TEST_URI=mongodb://localhost:27017/ar_imms_core_test?replicaSet=rs0
 ```
 
-The e2e setup maps `MONGODB_TEST_URI` into the application's Mongo settings and
-rejects URIs without a replica set or a database name ending in `_test`. Run
-`pnpm test:e2e` after starting Compose. Stop MongoDB with `docker compose down`;
-its data remains in the named `mongodb-data` volume. Use
-`docker compose down -v` only when you also intend to remove that data.
+The e2e setup rejects URIs without a replica set or a database name ending in
+`_test`. Use the Infra isolated durability deployment for distributed tests;
+its MongoDB host port is `37017`. Never delete shared deployment volumes from Core.
 
 ### Logging
 
@@ -216,53 +208,10 @@ Pull requests should target `dev`, including a brief description of changes and 
 - Update OpenAPI, README, or related documentation within the same Pull Request whenever contracts or setup instructions change.
 - Avoid adding abstractions before an actual use case explicitly requires them.
 
-### Run the API and MongoDB with Docker Compose
+### Deployment ownership
 
-The development Compose stack builds Core as a non-root production Node image
-and starts the API with its MongoDB replica set. It publishes the API on
-`127.0.0.1:18080` and MongoDB on `127.0.0.1:27017` by default. Override
-`CORE_API_HOST_PORT` or `CORE_MONGODB_HOST_PORT` when either host port is in use.
-The MongoDB data remains in the named `mongodb-data` volume when the stack stops.
-MongoDB is bound to host loopback; Compose may recreate an existing container to
-apply that binding, while retaining its named data volume.
-
-Create `.env.local` from `.env.example` if it does not exist, and replace the
-recovery-key placeholder with a private local 32-byte base64 key before starting.
-The env file is passed to the container at runtime and excluded from the Docker
-build context; never commit it.
-
-```bash
-docker compose up --build --wait
-docker compose ps
-```
-
-Check readiness at `http://127.0.0.1:18080/health/ready` and follow logs with
-`docker compose logs -f core-backend`. Stop the stack with `docker compose down`;
-the database volume is retained. Use `docker compose down -v` only when you
-intend to delete the local MongoDB data.
-
-### Local Fleet Manager integration
-
-The optional Fleet overlay connects Core to the Fleet Manager repository at
-`../../fleet-manager` over the shared Docker network. It uses mTLS for Core’s
-Fleet requests and enables Fleet invitation routes plus the local TLS OpAMP
-listener. Generate the ignored local certificates from the Fleet server
-certificate once:
-
-```powershell
-go run scripts/generate-local-fleet-mtls.go ..\..\fleet-manager\certs\fleet-server.crt
-```
-
-Fleet Manager also needs `FLEET_ENROLLMENT_ENCRYPTION_KEY` in its ignored
-`.env.local`, set to a private base64-encoded 32-byte key. Then start both
-services with their integration overlays:
-
-```powershell
-docker compose -f ..\..\fleet-manager\compose.yaml -f ..\..\fleet-manager\compose.core-integration.yaml up --build -d fleet-manager
-docker compose -f compose.yaml -f compose.fleet.yaml up --build -d core-backend
-```
-
-The Core-side certificates and private keys live under the ignored
-`.temp/fleet-mtls` directory. Fleet publishes HTTPS on `127.0.0.1:18081` and
-WSS OpAMP on `127.0.0.1:18082`; Core reaches Fleet at
-`https://fleet-manager:18081/internal/v1/` from inside Docker.
+Use `ar-imms-infra/deploy` for the combined Core, Fleet, MongoDB, Restate and
+observability deployment. Follow Infra's environment templates and runbook for
+TLS, service discovery, signing identity, deployment registration and local ports.
+Core provides the application Dockerfile and an isolated test-caller Dockerfile
+under `test/integration/fleet-durability/`; neither starts dependencies itself.

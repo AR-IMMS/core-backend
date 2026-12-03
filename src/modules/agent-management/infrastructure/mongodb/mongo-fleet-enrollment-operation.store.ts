@@ -10,7 +10,10 @@ import type {
   EnrollmentOperation,
   EnrollmentOperationPort,
   EnrollmentOperationStatus,
+  MarkBoundInput,
+  MarkEnrollmentRevokedInput,
 } from '../../application/enrollment/enrollment-operation.port';
+import { isValidBindingIdentity } from '../../application/binding/binding.types';
 import type { FleetInvitationState } from '../../application/ports/fleet/fleet.types';
 import { fleetMongoCollection } from './fleet-mongo.types';
 
@@ -30,11 +33,12 @@ export class MongoFleetEnrollmentOperationStore implements EnrollmentOperationPo
 
   async findByInvitationId(
     invitationId: string,
+    context?: UnitOfWorkContext,
   ): Promise<EnrollmentOperation | null> {
     const document = await fleetMongoCollection(
       this.connection,
       'agent_management_fleet_operations',
-    ).findOne({ invitationId });
+    ).findOne({ invitationId }, context ? { session: context } : undefined);
     return document ? parseOperation(document) : null;
   }
 
@@ -97,7 +101,7 @@ export class MongoFleetEnrollmentOperationStore implements EnrollmentOperationPo
       {
         operationId: input.operationId,
         invitationId: { $exists: false },
-        status: { $nin: terminalStatuses },
+        status: 'REQUEST_PENDING',
       },
       { $set: invitationFields(input) },
       { session },
@@ -109,16 +113,33 @@ export class MongoFleetEnrollmentOperationStore implements EnrollmentOperationPo
       { session },
     );
     if (!current) throw new FleetUnavailableError(true);
-    if (terminalStatuses.includes(String(current['status']))) return false;
     if (current['invitationId'] !== input.invitationId) {
       throw new FleetConflictError('FLEET_OPERATION_INVITATION_MISMATCH');
     }
 
+    if (terminalStatuses.includes(String(current['status']))) return false;
+    if (
+      current['status'] !== 'REQUEST_PENDING' &&
+      current['status'] !== 'INVITATION_ISSUED' &&
+      current['status'] !== 'SYNC_PENDING'
+    ) {
+      throw new FleetConflictError('FLEET_OPERATION_TERMINAL');
+    }
+    if (
+      current['installationId'] !== undefined &&
+      input.installationId !== undefined &&
+      current['installationId'] !== input.installationId
+    ) {
+      throw new FleetConflictError('FLEET_OPERATION_INSTALLATION_MISMATCH');
+    }
+    // A stale invitation read cannot regress a redeemed enrollment.
+    if (current['status'] === 'SYNC_PENDING' && input.status !== 'REDEEMED')
+      return false;
     const replayUpdate = await operations.updateOne(
       {
         operationId: input.operationId,
         invitationId: input.invitationId,
-        status: { $nin: terminalStatuses },
+        status: current['status'],
       },
       { $set: invitationFields(input) },
       { session },
@@ -135,45 +156,103 @@ export class MongoFleetEnrollmentOperationStore implements EnrollmentOperationPo
     return false;
   }
 
+  /** Bind only the verified invitation and installation generation. */
   async markBound(
-    input: {
-      readonly operationId: string;
-      readonly installationId: string;
-      readonly updatedAt: Date;
-    },
+    input: MarkBoundInput,
     context: UnitOfWorkContext,
   ): Promise<void> {
-    const session = context;
-    const updated = await fleetMongoCollection(
+    const { target } = input;
+    if (!isValidBindingIdentity(target))
+      throw new FleetConflictError('FLEET_BINDING_GENERATION_UNKNOWN');
+    const operations = fleetMongoCollection(
       this.connection,
       'agent_management_fleet_operations',
-    ).updateOne(
+    );
+    const identity = {
+      operationId: input.operationId,
+      invitationId: target.invitationId,
+      installationId: target.installationId,
+      nodeId: target.nodeId,
+    };
+    const current = await operations.findOne(identity, { session: context });
+    if (
+      current?.['status'] === 'BOUND' &&
+      current['fleetBindingId'] === target.fleetBindingId &&
+      current['revocationOperationId'] === undefined &&
+      current['revokedAt'] === undefined
+    )
+      return;
+    const updated = await operations.updateOne(
       {
-        operationId: input.operationId,
+        ...identity,
         status: { $in: ['SYNC_PENDING', 'BOUND'] },
+        revocationOperationId: { $exists: false },
+        revokedAt: { $exists: false },
+        $or: [
+          { fleetBindingId: target.fleetBindingId },
+          { fleetBindingId: { $exists: false } },
+        ],
       },
       {
         $set: {
           status: 'BOUND',
-          installationId: input.installationId,
+          fleetBindingId: target.fleetBindingId,
           updatedAt: input.updatedAt,
         },
       },
-      { session },
+      { session: context },
     );
-    if (updated.matchedCount !== 1) {
-      const current = await fleetMongoCollection(
-        this.connection,
-        'agent_management_fleet_operations',
-      ).findOne({ operationId: input.operationId }, { session });
-      if (
-        current?.['status'] === 'BOUND' &&
-        current?.['installationId'] === input.installationId
-      ) {
-        return;
-      }
+    if (updated.matchedCount !== 1)
       throw new FleetConflictError('FLEET_OPERATION_TERMINAL');
-    }
+  }
+
+  /** End one bound enrollment; an exact replay is read-only. */
+  async markRevoked(
+    input: MarkEnrollmentRevokedInput,
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    const { target } = input;
+    if (!isValidBindingIdentity(target))
+      throw new FleetConflictError('FLEET_BINDING_GENERATION_UNKNOWN');
+    const identity = {
+      operationId: input.enrollmentOperationId,
+      invitationId: target.invitationId,
+      installationId: target.installationId,
+      nodeId: target.nodeId,
+      fleetBindingId: target.fleetBindingId,
+    };
+    const operations = fleetMongoCollection(
+      this.connection,
+      'agent_management_fleet_operations',
+    );
+    const current = await operations.findOne(identity, { session: context });
+    if (
+      current?.['status'] === 'REVOKED' &&
+      current['revocationOperationId'] === input.revocationOperationId &&
+      current['revokedAt'] instanceof Date
+    )
+      return;
+    if (current?.['status'] !== 'BOUND')
+      throw new FleetConflictError('FLEET_OPERATION_TERMINAL');
+    const updated = await operations.updateOne(
+      {
+        ...identity,
+        status: 'BOUND',
+        revokedAt: { $exists: false },
+        revocationOperationId: { $exists: false },
+      },
+      {
+        $set: {
+          status: 'REVOKED',
+          revocationOperationId: input.revocationOperationId,
+          revokedAt: input.revokedAt,
+          updatedAt: input.revokedAt,
+        },
+      },
+      { session: context },
+    );
+    if (updated.matchedCount !== 1)
+      throw new FleetConflictError('FLEET_OPERATION_TERMINAL');
   }
 }
 
@@ -252,7 +331,19 @@ function parseOperation(
   ) {
     throw new FleetUnavailableError(false);
   }
+  const { fleetBindingId, revokedAt, revocationOperationId } = document;
+  if (
+    (fleetBindingId !== undefined && typeof fleetBindingId !== 'string') ||
+    (revokedAt !== undefined && !(revokedAt instanceof Date)) ||
+    (revocationOperationId !== undefined &&
+      typeof revocationOperationId !== 'string')
+  ) {
+    throw new FleetUnavailableError(false);
+  }
   return {
+    ...(fleetBindingId !== undefined ? { fleetBindingId } : {}),
+    ...(revokedAt !== undefined ? { revokedAt } : {}),
+    ...(revocationOperationId !== undefined ? { revocationOperationId } : {}),
     operationId: document['operationId'],
     idempotencyHash: document['idempotencyHash'],
     fingerprint: document['fingerprint'],

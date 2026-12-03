@@ -26,6 +26,7 @@ describe('RetireAssetUseCase', () => {
     closeActive: jest.Mock;
   };
   let bindings: {
+    matchesActiveBindingForNode: jest.Mock;
     hasActiveBindingForNode: jest.Mock;
   };
   let fleetActiveBinding: { installationId: string; bindingId: string } | null;
@@ -91,6 +92,7 @@ describe('RetireAssetUseCase', () => {
       closeActive: jest.fn(),
     };
     bindings = {
+      matchesActiveBindingForNode: jest.fn(),
       hasActiveBindingForNode: jest.fn().mockResolvedValue(false),
     };
     fleetActiveBinding = null;

@@ -1,4 +1,5 @@
 import type { UnitOfWorkContext } from '@platform/events';
+import type { BindingIdentity } from '../binding/binding.types';
 import type { FleetInvitationState } from '../ports/fleet/fleet.types';
 
 export type EnrollmentOperationStatus =
@@ -20,13 +21,32 @@ export interface EnrollmentOperation {
   readonly invitationId?: string;
   readonly installationId?: string;
   readonly expiresAt?: Date;
+  readonly fleetBindingId?: string;
+  readonly revokedAt?: Date;
+  readonly revocationOperationId?: string;
+}
+
+export interface MarkBoundInput {
+  readonly operationId: string;
+  readonly target: BindingIdentity;
+  readonly updatedAt: Date;
+}
+
+export interface MarkEnrollmentRevokedInput {
+  readonly enrollmentOperationId: string;
+  readonly target: BindingIdentity;
+  readonly revocationOperationId: string;
+  readonly revokedAt: Date;
 }
 
 export interface EnrollmentOperationPort {
   findByIdempotencyHash(
     idempotencyHash: string,
   ): Promise<EnrollmentOperation | null>;
-  findByInvitationId(invitationId: string): Promise<EnrollmentOperation | null>;
+  findByInvitationId(
+    invitationId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<EnrollmentOperation | null>;
   begin(input: {
     readonly operationId: string;
     readonly idempotencyHash: string;
@@ -49,12 +69,9 @@ export interface EnrollmentOperationPort {
     },
     context: UnitOfWorkContext,
   ): Promise<boolean>;
-  markBound(
-    input: {
-      readonly operationId: string;
-      readonly installationId: string;
-      readonly updatedAt: Date;
-    },
+  markBound(input: MarkBoundInput, context: UnitOfWorkContext): Promise<void>;
+  markRevoked(
+    input: MarkEnrollmentRevokedInput,
     context: UnitOfWorkContext,
   ): Promise<void>;
 }

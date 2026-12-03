@@ -35,6 +35,7 @@ describe('NodeLifecycleOperationController', () => {
     operations as never,
     retire as never,
     placement as never,
+    { resume: jest.fn() } as never,
   );
 
   beforeEach(() => jest.clearAllMocks());

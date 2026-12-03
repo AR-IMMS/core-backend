@@ -14,6 +14,9 @@ import {
   DisabledFleetNodeEnrollmentGatePort,
 } from './disabled-fleet-ports';
 
+import { FLEET_INSTALLATION_LIST_PORT } from '../../application/queries/fleet-read.port';
+import { FleetUnavailableError } from '../../application/ports/fleet/fleet-errors';
+
 const FLEET_HTTP_CLIENT = Symbol('FLEET_HTTP_CLIENT');
 
 @Module({
@@ -66,6 +69,14 @@ const FLEET_HTTP_CLIENT = Symbol('FLEET_HTTP_CLIENT');
       inject: [FLEET_HTTP_CLIENT],
     },
     {
+      provide: FLEET_INSTALLATION_LIST_PORT,
+      useFactory: (client: FleetHttpClient | null) =>
+        client
+          ? new FleetInstallationHttpAdapter(client)
+          : { list: () => Promise.reject(new FleetUnavailableError(false)) },
+      inject: [FLEET_HTTP_CLIENT],
+    },
+    {
       provide: FLEET_NODE_ENROLLMENT_GATE_PORT,
       useFactory: (client: FleetHttpClient | null) =>
         client
@@ -75,6 +86,7 @@ const FLEET_HTTP_CLIENT = Symbol('FLEET_HTTP_CLIENT');
     },
   ],
   exports: [
+    FLEET_INSTALLATION_LIST_PORT,
     FLEET_INVITATION_PORT,
     FLEET_INSTALLATION_PORT,
     FLEET_NODE_ENROLLMENT_GATE_PORT,

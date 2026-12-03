@@ -5,7 +5,10 @@ import type {
 } from '@platform/events';
 import { RequestFleetInvitationUseCase } from '../request-fleet-invitation.use-case';
 import { SynchronizeFleetEnrollmentUseCase } from '../synchronize-fleet-enrollment.use-case';
-import type { EnrollmentOperation } from '../enrollment-operation.port';
+import type {
+  EnrollmentOperation,
+  MarkBoundInput,
+} from '../enrollment-operation.port';
 
 /**
  * A contract-shaped fake: it exercises Core orchestration and state transitions
@@ -47,8 +50,11 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
     serializeEnrollmentEligibility: () => Promise.resolve(true),
   };
   const fleetBindings = {
+    matchesActiveForNode: () => Promise.resolve(false),
     hasActiveForNode: () => Promise.resolve(false),
     upsert: () => Promise.resolve('CREATED' as const),
+    findByBindingId: () => Promise.resolve(null),
+    revoke: () => Promise.resolve('NOT_FOUND' as const),
   };
   const fakeFleet = {
     invitations: {
@@ -70,7 +76,10 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
           expiresAt: fleetState.expiresAt,
           ...(fleetState.status === 'PENDING'
             ? { invitationToken: fleetState.token }
-            : { installationId: fleetState.installationId }),
+            : {
+                installationId: fleetState.installationId,
+                fleetBindingId: 'generation-1',
+              }),
         }),
       cancel: () => Promise.resolve(),
     },
@@ -81,6 +90,7 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
           installationId: fleetState.installationId,
           nodeId: fleetState.nodeId,
           status: 'ACTIVE' as const,
+          fleetBindingId: 'generation-1',
         }),
       closeEnrollmentGate: () => Promise.reject(new Error('not in this slice')),
       completeEnrollmentGate: () =>
@@ -117,6 +127,7 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
         (candidate) => candidate.operationId === input.operationId,
       );
       if (!operation) throw new Error('operation missing');
+      if (operation.status === 'BOUND') return Promise.resolve(false);
       const firstRecording = !operation.invitationId;
       const updated = {
         ...operation,
@@ -132,7 +143,8 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
       operationByInvitation.set(input.invitationId, updated);
       return Promise.resolve(firstRecording);
     },
-    markBound: (input: { operationId: string; installationId: string }) => {
+    markRevoked: () => Promise.reject(new Error('not in this slice')),
+    markBound: (input: MarkBoundInput) => {
       const operation = [...operationByKey.values()].find(
         (candidate) => candidate.operationId === input.operationId,
       );
@@ -140,7 +152,8 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
       const updated = {
         ...operation,
         status: 'BOUND' as const,
-        installationId: input.installationId,
+        installationId: input.target.installationId,
+        fleetBindingId: input.target.fleetBindingId,
       };
       operationByKey.set(operation.idempotencyHash, updated);
       if (operation.invitationId) {
@@ -176,6 +189,7 @@ describe('Core Fleet enrollment boundary (fake Fleet)', () => {
       fakeFleet.installations,
       nodePort,
       {
+        ...fleetBindings,
         hasActiveForNode: () => Promise.resolve(bindings.has('node-1')),
         upsert: (input) => {
           const existing = bindings.get(input.nodeId);

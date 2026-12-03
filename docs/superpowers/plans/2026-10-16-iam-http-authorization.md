@@ -79,7 +79,7 @@
 - [x] Add the permission guard: skip public routes; require authenticated-only or non-empty known permission metadata on protected routes; enforce all-of against the attached current principal; fail closed with 403 for missing/unknown policy or permission.
 - [x] Register both guards as global `APP_GUARD` providers in `IamModule`, authentication first. Remove any local registration that would duplicate execution. Keep generic platform code independent of IAM.
 - [x] Export only the intended IAM decorators and principal types through the IAM barrel.
-- [x] Add doc-commented unit tests for missing/malformed/expired/revoked credentials, inactive users, password-change restrictions, missing/duplicate policy, unknown permission, all-of checks, and cross-kind handler-over-controller precedence.
+- [x] Add doc-commented unit tests for missing/malformed/expired/revoked credentials, inactive users, password-change restrictions, missing or duplicate policy, unknown permission, all-of checks, and cross-kind handler-over-controller precedence.
 - [x] Add a module composition test proving global guard order and provider wiring; run focused IAM and platform HTTP tests plus targeted ESLint.
 
 **Commit:** `feat(iam): enforce global authentication and permission policies`
@@ -150,4 +150,3 @@ flowchart TD
 - Keeps user administration behavior in IAM and resource-level policy in owning business modules; does not add Agent Management scope.
 - Uses incremental checkpoints with focused tests and reviewable commits; tasks 4 and 5 are parallel candidates after task 3.
 - Implementation details remain at capability and test-boundary level; adapters and ports are selected after tracing existing persistence rather than prescribing a speculative class layout.
-

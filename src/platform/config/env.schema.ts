@@ -130,8 +130,81 @@ export const envSchema = z
         typeof value === 'string' && value.trim() === '' ? undefined : value,
       z.string().trim().url().optional(),
     ),
+
+    FLEET_UNLINK_API_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    FLEET_OPERATION_SUBMISSION_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/)
+      .optional(),
+    FLEET_ENROLLMENT_EVENT_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/)
+      .optional(),
+
+    // Restate orchestration configuration
+    RESTATE_INGRESS_URL: z
+      .string()
+      .trim()
+      .url()
+      .default('http://127.0.0.1:8080'),
+
+    RESTATE_HOST_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+
+    RESTATE_HOST_ADDRESS: z.string().trim().min(1).default('127.0.0.1'),
+
+    RESTATE_HOST_PORT: z.coerce.number().int().min(1).max(65535).default(9080),
+
+    RESTATE_SHUTDOWN_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10_000),
+
+    RESTATE_IDENTITY_KEYS: z
+      .string()
+      .default('')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((key) => key.trim())
+          .filter(Boolean),
+      ),
+
+    RESTATE_ALLOW_UNSIGNED_REQUESTS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
   })
   .superRefine((env, context) => {
+    if (
+      env.FLEET_UNLINK_API_ENABLED &&
+      (!env.FLEET_OPERATION_SUBMISSION_KEY ||
+        !env.RESTATE_HOST_ENABLED ||
+        env.RESTATE_ALLOW_UNSIGNED_REQUESTS)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_UNLINK_API_ENABLED'],
+        message:
+          'Unlink API requires authenticated submission and a signed Restate host',
+      });
+    }
+    if (
+      env.FLEET_ENROLLMENT_EVENT_KEY &&
+      (!env.RESTATE_HOST_ENABLED || env.RESTATE_ALLOW_UNSIGNED_REQUESTS)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_ENROLLMENT_EVENT_KEY'],
+        message: 'Enrollment events require a signed Restate host',
+      });
+    }
     const inlineCertificate = Boolean(env.FLEET_CLIENT_CERTIFICATE);
     const inlineKey = Boolean(env.FLEET_CLIENT_KEY);
     const fileCertificate = Boolean(env.FLEET_CLIENT_CERTIFICATE_FILE);
@@ -244,6 +317,17 @@ export const envSchema = z
         path: ['POSTGRES_POOL_MIN_SIZE'],
         message:
           'POSTGRES_POOL_MIN_SIZE must not exceed POSTGRES_POOL_MAX_SIZE',
+      });
+    }
+    if (
+      env.RESTATE_ALLOW_UNSIGNED_REQUESTS &&
+      ['staging', 'production'].includes(env.NODE_ENV)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['RESTATE_ALLOW_UNSIGNED_REQUESTS'],
+        message:
+          'Unsigned Restate requests are not allowed in staging or production',
       });
     }
   });

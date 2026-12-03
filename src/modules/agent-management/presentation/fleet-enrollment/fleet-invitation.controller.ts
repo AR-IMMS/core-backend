@@ -1,4 +1,6 @@
 import {
+  Body,
+  Get,
   BadGatewayException,
   BadRequestException,
   ConflictException,
@@ -14,7 +16,6 @@ import {
   Headers,
 } from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
-import type { Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import {
@@ -26,11 +27,8 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
-import {
-  CurrentHumanPrincipal,
-  RequirePermissions,
-} from '@modules/iam/presentation/authorization.decorators';
-import type { AuthenticatedHumanContext } from '@modules/iam/presentation/authorization.decorators';
+import { CurrentHumanPrincipal, RequirePermissions } from '@modules/iam';
+import type { AuthenticatedHumanContext } from '@modules/iam';
 import { getRequestId } from '@platform/http/request-context/request-id';
 import {
   FleetConflictError,
@@ -38,28 +36,50 @@ import {
   FleetUnavailableError,
 } from '../../application/ports/fleet/fleet-errors';
 import { FleetOperationPendingError } from '../../application/enrollment/errors/fleet-operation-pending.error';
+import { GetFleetInvitationUseCase } from '../../application/queries/fleet-queries';
+import { InvitationParamsDto } from './fleet-query.dto';
+import { fleetResponse } from './fleet-api-errors';
 import { RequestFleetInvitationUseCase } from '../../application/enrollment/request-fleet-invitation.use-case';
 import {
   AgentNodeNotEligibleError,
   AgentNodeNotFoundError,
 } from '../../application/enrollment/errors/node-eligibility.errors';
 
-const nodeParamsSchema = z.object({ nodeId: z.uuid() }).strict();
+const nodeParamsSchema = z.object({ node_id: z.uuid() }).strict();
 class NodeParamsDto extends createZodDto(nodeParamsSchema) {}
 
 @ApiTags('Fleet Enrollment')
 @ApiBearerAuth('HumanAccessToken')
-@Controller('nodes/:nodeId/agent-fleet-invitations')
+@Controller('fleet/invitations')
 export class FleetInvitationController {
   constructor(
     private readonly requestInvitation: RequestFleetInvitationUseCase,
+    private readonly getInvitation: GetFleetInvitationUseCase,
   ) {}
+
+  @Get(':invitationId')
+  @RequirePermissions('agent:manage')
+  @ApiOperation({
+    summary: 'Read enrollment progress without mutating the binding',
+  })
+  @ApiParam({ name: 'invitationId' })
+  getById(
+    @Param() params: InvitationParamsDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() =>
+      this.getInvitation.execute(params.invitationId, {
+        actorId: principal.userId,
+        requestId: getRequestId(request),
+      }),
+    );
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('agent:manage')
   @ApiOperation({ summary: 'Request a Fleet enrollment invitation for a Node' })
-  @ApiParam({ name: 'nodeId', format: 'uuid' })
   @ApiHeader({
     name: 'Idempotency-Key',
     required: true,
@@ -75,7 +95,7 @@ export class FleetInvitationController {
   @ApiCreatedResponse({ description: 'Fleet invitation operation accepted.' })
   @ApiNotFoundResponse({ description: 'Node does not exist.' })
   async create(
-    @Param() params: NodeParamsDto,
+    @Body() params: NodeParamsDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: { id?: unknown },
@@ -87,7 +107,7 @@ export class FleetInvitationController {
     }
     try {
       const result = await this.requestInvitation.execute({
-        nodeId: params.nodeId,
+        nodeId: params.node_id,
         idempotencyKey,
         actor: { actorId: principal.userId, requestId: getRequestId(request) },
       });

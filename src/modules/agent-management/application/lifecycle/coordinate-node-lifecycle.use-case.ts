@@ -26,11 +26,17 @@ export class CoordinateNodeLifecycleUseCase implements AgentNodeLifecycleCoordin
   completeEnrollmentGate(input: {
     readonly gate: FleetEnrollmentGate;
     readonly outcome: 'COMMIT' | 'ABORT';
+    readonly completionState?: 'OPEN' | 'CLOSED';
     readonly actor: FleetActorContext;
   }): Promise<void> {
     return this.gate.completeEnrollmentGate({
       gate: input.gate,
-      state: input.outcome === 'COMMIT' ? 'CLOSED' : input.gate.previousState,
+      state:
+        input.outcome === 'COMMIT'
+          ? (input.completionState ?? 'CLOSED')
+          : input.completionState === 'CLOSED'
+            ? 'CLOSED'
+            : input.gate.previousState,
       actor: input.actor,
     });
   }

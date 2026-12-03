@@ -1,0 +1,53 @@
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: Export the tested image for publishing
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build production image
+        run: docker build --tag "core-ci:${GITHUB_SHA}" .
+
+      - name: Verify runtime artifact
+        run: docker run --rm "core-ci:${GITHUB_SHA}" -e "require('node:fs').accessSync('/app/dist/main.js')"
+
+      - name: Scan built container for HIGH and CRITICAL CVEs
+        run: |
+          docker save "core-ci:${GITHUB_SHA}" -o "$RUNNER_TEMP/core-image.tar"
+          docker run --rm \
+            -v "$RUNNER_TEMP/core-image.tar:/image.tar:ro" \
+            -v "$PWD/.trivyignore.yaml:/policy.yaml:ro" \
+            ghcr.io/aquasecurity/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c \
+            image --input /image.tar \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --ignorefile /policy.yaml \
+            --show-suppressed \
+            --exit-code 1
+
+      - name: Export tested image for release
+        if: ${{ inputs.publish }}
+        run: gzip -c "$RUNNER_TEMP/core-image.tar" > core-image.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.publish }}
+        with:
+          name: core-image
+          path: core-image.tar.gz
+          retention-days: 1

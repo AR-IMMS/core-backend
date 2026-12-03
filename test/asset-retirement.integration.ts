@@ -104,6 +104,8 @@ async function main(): Promise<void> {
         assetStore,
         placementStore,
         {
+          matchesActiveBindingForNode: (nodeId, snapshot, context) =>
+            fleetBindings.matchesActiveForNode(nodeId, snapshot, context),
           hasActiveBindingForNode: (nodeId, context) =>
             fleetBindings.hasActiveForNode(nodeId, context),
         },
@@ -136,6 +138,8 @@ async function main(): Promise<void> {
         assetStore,
         placementStore,
         {
+          matchesActiveBindingForNode: (nodeId, snapshot, context) =>
+            fleetBindings.matchesActiveForNode(nodeId, snapshot, context),
           hasActiveBindingForNode: (nodeId, context) =>
             fleetBindings.hasActiveForNode(nodeId, context),
         },

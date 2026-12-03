@@ -2,6 +2,15 @@ import type { UnitOfWorkContext } from '@platform/events';
 
 /** Read-only Agent binding status exposed to Asset & Topology. */
 export interface AgentBindingQueries {
+  /** Compare the complete active Fleet generation, including absence, in Core's transaction. */
+  matchesActiveBindingForNode(
+    nodeId: string,
+    snapshot: {
+      readonly installationId: string;
+      readonly bindingId: string;
+    } | null,
+    context: UnitOfWorkContext,
+  ): Promise<boolean>;
   hasActiveBindingForNode(
     nodeId: string,
     context: UnitOfWorkContext,

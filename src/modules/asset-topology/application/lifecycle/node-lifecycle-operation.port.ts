@@ -2,7 +2,19 @@ import type { UnitOfWorkContext } from '@platform/events';
 import type { AssetActor } from '../assets/asset-registration.use-case';
 import type { AgentNodeEnrollmentGate } from '@modules/agent-management/contracts';
 
-export type NodeLifecycleAction = 'RETIRE' | 'UNMAP';
+import type { RequestAssetMaintenanceStateChange } from '../../contracts';
+
+export type NodeLifecycleAction =
+  'RETIRE' | 'UNMAP' | 'ENTER_MAINTENANCE' | 'EXIT_MAINTENANCE';
+export type GateCompletionState = 'OPEN' | 'CLOSED';
+export interface MaintenanceIntent {
+  readonly source: RequestAssetMaintenanceStateChange['source'];
+  readonly actor: AssetActor;
+}
+
+export function isMaintenanceAction(action: NodeLifecycleAction): boolean {
+  return action === 'ENTER_MAINTENANCE' || action === 'EXIT_MAINTENANCE';
+}
 export type NodeLifecycleStage =
   | 'GATE_CLOSE_PENDING'
   | 'CORE_CHANGE_PENDING'
@@ -21,6 +33,9 @@ export interface NodeLifecycleOperation {
   readonly stage: NodeLifecycleStage;
   readonly gate?: AgentNodeEnrollmentGate;
   readonly outcome?: NodeLifecycleOutcome;
+  readonly maintenanceIntent?: MaintenanceIntent;
+  readonly completionGateState?: GateCompletionState;
+  readonly rejectionCode?: string;
   readonly safeError?: string;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -34,6 +49,7 @@ export interface NodeLifecycleOperationPort {
     readonly actor: AssetActor;
     readonly idempotencyHash: string | null;
     readonly fingerprint: string;
+    readonly maintenanceIntent?: MaintenanceIntent;
     readonly now: Date;
   }): Promise<{
     readonly created: boolean;
@@ -59,6 +75,7 @@ export interface NodeLifecycleOperationPort {
       readonly operationId: string;
       readonly outcome: NodeLifecycleOutcome;
       readonly safeError?: string;
+      readonly completionGateState?: GateCompletionState;
       readonly now: Date;
     },
     context: UnitOfWorkContext,
