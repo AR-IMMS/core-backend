@@ -19,8 +19,7 @@ jobs:
 
       - name: Start isolated MongoDB replica set
         run: |
-          docker network create imms-shared
-          docker compose -p core-ci -f compose.mongo.yml up -d --wait --wait-timeout 180
+          docker compose -p core-ci -f test/fixtures/compose.mongo.yml up -d --wait --wait-timeout 180
 
       - name: Run real MongoDB integration scripts serially
         env:
@@ -42,4 +41,4 @@ jobs:
 
       - name: Cleanup isolated infrastructure
         if: always()
-        run: docker compose -p core-ci -f compose.mongo.yml down -v
+        run: docker compose -p core-ci -f test/fixtures/compose.mongo.yml down -v
