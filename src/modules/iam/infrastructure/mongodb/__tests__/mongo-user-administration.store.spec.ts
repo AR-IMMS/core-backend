@@ -3,47 +3,153 @@ import type { ClientSession } from 'mongoose';
 import { MongoUserAdministrationStore } from '../mongo-user-administration.store';
 
 describe('MongoUserAdministrationStore', () => {
-  /** It reads and paginates only safe user fields using a stable user ID cursor. */
-  test('lists users after the supplied user ID without selecting credentials', async () => {
-    const query = {
-      sort: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockReturnThis(),
-      select: jest.fn().mockReturnThis(),
-      lean: jest.fn().mockReturnThis(),
-      exec: jest.fn().mockResolvedValue([
-        {
-          userId: 'user-2',
-          username: 'Operator',
-          email: 'op@example.test',
-          normalizedUsername: 'operator',
-          normalizedEmail: 'op@example.test',
-          displayName: null,
-          role: 'OPERATOR',
-          status: 'ACTIVE',
-          additionalPermissions: [],
-          mustChangePassword: true,
-          createdAt: new Date('2026-10-16T12:00:00.000Z'),
-          updatedAt: new Date('2026-10-16T12:00:00.000Z'),
-          auditSequence: 0,
-        },
-      ]),
-    };
+  /** Directory filtering, presence derivation, then cursor ordering happen before limiting. */
+  test('filters the user directory before pagination and projects no credentials', async () => {
+    const now = new Date('2026-10-16T12:00:00.000Z');
+    const documents = [
+      {
+        userId: 'user-2',
+        username: 'Operator',
+        email: 'op@example.test',
+        normalizedUsername: 'operator',
+        normalizedEmail: 'op@example.test',
+        displayName: null,
+        role: 'OPERATOR',
+        status: 'ACTIVE',
+        additionalPermissions: [],
+        mustChangePassword: true,
+        createdAt: new Date('2026-10-16T12:00:00.000Z'),
+        updatedAt: new Date('2026-10-16T12:00:00.000Z'),
+        auditSequence: 0,
+        presenceStatus: 'ONLINE',
+      },
+    ];
+    let capturedPipeline: readonly Record<string, unknown>[] | undefined;
     const userModel = {
-      find: jest.fn().mockReturnValue(query),
+      aggregate: jest.fn((pipeline: readonly Record<string, unknown>[]) => {
+        capturedPipeline = pipeline;
+        return { exec: jest.fn().mockResolvedValue(documents) };
+      }),
     };
     const store = new MongoUserAdministrationStore(
       userModel as never,
       {} as never,
+      () => now,
     );
 
-    await store.listUsers({ afterUserId: 'user-1', limit: 2 });
+    const result = await store.listUsers({
+      afterUserId: 'user-1',
+      limit: 4,
+      search: 'alex.+',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      presenceStatus: 'ONLINE',
+    });
 
-    expect(userModel.find).toHaveBeenCalledWith({ userId: { $gt: 'user-1' } });
-    expect(query.sort).toHaveBeenCalledWith({ userId: 1 });
-    expect(query.limit).toHaveBeenCalledWith(2);
-    expect(query.select).toHaveBeenCalledWith(
-      'userId username email displayName role status additionalPermissions mustChangePassword createdAt updatedAt auditSequence',
+    const pipeline = capturedPipeline ?? [];
+    expect(pipeline[0]).toEqual({
+      $match: {
+        userId: { $gt: 'user-1' },
+        role: 'OPERATOR',
+        status: 'ACTIVE',
+        $or: [
+          { normalizedUsername: { $regex: '^alex\\.\\+' } },
+          { normalizedEmail: { $regex: '^alex\\.\\+' } },
+        ],
+      },
+    });
+    expect(pipeline[1]).toMatchObject({
+      $lookup: {
+        from: 'iam_sessions',
+        localField: 'userId',
+        foreignField: 'userId',
+        pipeline: [
+          {
+            $match: {
+              revokedAt: null,
+              expiresAt: { $gt: now },
+              presenceLeaseExpiresAt: { $gt: now },
+            },
+          },
+          { $limit: 1 },
+          { $project: { _id: 0, userId: 1 } },
+        ],
+        as: 'livePresenceSessions',
+      },
+    });
+    const presenceMatchIndex = pipeline.findIndex(
+      (stage) =>
+        JSON.stringify(stage) ===
+        JSON.stringify({
+          $match: { presenceStatus: 'ONLINE' },
+        }),
     );
+    const sortIndex = pipeline.findIndex(
+      (stage) =>
+        JSON.stringify(stage) === JSON.stringify({ $sort: { userId: 1 } }),
+    );
+    const limitIndex = pipeline.findIndex(
+      (stage) => JSON.stringify(stage) === JSON.stringify({ $limit: 4 }),
+    );
+    expect(presenceMatchIndex).toBeGreaterThan(0);
+    expect(presenceMatchIndex).toBeLessThan(sortIndex);
+    expect(sortIndex).toBeLessThan(limitIndex);
+    expect(pipeline.at(-1)).toEqual({
+      $project: {
+        _id: 0,
+        userId: 1,
+        username: 1,
+        email: 1,
+        displayName: 1,
+        role: 1,
+        status: 1,
+        additionalPermissions: 1,
+        mustChangePassword: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        auditSequence: 1,
+        presenceStatus: 1,
+      },
+    });
+    expect(result.items[0]).toMatchObject({
+      userId: 'user-2',
+      presenceStatus: 'ONLINE',
+    });
+    expect(result.hasMore).toBe(false);
+    expect(JSON.stringify(pipeline)).not.toContain('passwordHash');
+    expect(JSON.stringify(pipeline)).toContain(now.toISOString());
+  });
+
+  /** An unfiltered directory page derives presence only after it has been bounded. */
+  test('limits unfiltered directory rows before looking up presence', async () => {
+    let capturedPipeline: readonly Record<string, unknown>[] | undefined;
+    const userModel = {
+      aggregate: jest.fn((pipeline: readonly Record<string, unknown>[]) => {
+        capturedPipeline = pipeline;
+        return { exec: jest.fn().mockResolvedValue([]) };
+      }),
+    };
+    const store = new MongoUserAdministrationStore(
+      userModel as never,
+      {} as never,
+      () => new Date('2026-10-16T12:00:00.000Z'),
+    );
+
+    await store.listUsers({ limit: 11, search: 'alex' });
+
+    const pipeline = capturedPipeline ?? [];
+    const sortIndex = pipeline.findIndex(
+      (stage) =>
+        JSON.stringify(stage) === JSON.stringify({ $sort: { userId: 1 } }),
+    );
+    const limitIndex = pipeline.findIndex(
+      (stage) => JSON.stringify(stage) === JSON.stringify({ $limit: 11 }),
+    );
+    const lookupIndex = pipeline.findIndex((stage) => '$lookup' in stage);
+
+    expect(sortIndex).toBeGreaterThan(-1);
+    expect(sortIndex).toBeLessThan(limitIndex);
+    expect(limitIndex).toBeLessThan(lookupIndex);
   });
 
   /** A stale sequence cannot update a user or allocate an Audit resource sequence. */

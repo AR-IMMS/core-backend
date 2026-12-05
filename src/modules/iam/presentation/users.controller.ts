@@ -43,6 +43,7 @@ import { z, ZodError } from 'zod';
 
 import { IAM_PERMISSION_CODES } from '../domain/permission-catalog';
 import { IAM_ROLE_CODES } from '../domain/role-permissions';
+import type { UserPresenceStatus } from '../domain/user-presence';
 import {
   AuditSequenceConflictError,
   UserProvisioningService,
@@ -102,6 +103,16 @@ const userListQuerySchema = z.strictObject({
     .max(MAX_PAGE_SIZE)
     .default(DEFAULT_PAGE_SIZE),
   cursor: z.string().trim().min(1).max(512).optional(),
+  search: z
+    .string()
+    .trim()
+    .min(2)
+    .max(254)
+    .transform((value) => value.toLowerCase())
+    .optional(),
+  role: z.enum(IAM_ROLE_CODES).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+  presence_status: z.enum(['ONLINE', 'BUSY', 'AWAY', 'OFFLINE']).optional(),
 });
 const userIdSchema = z.string().trim().min(1).max(128);
 const userIdParamsSchema = z.object({ user_id: userIdSchema }).strict();
@@ -138,7 +149,16 @@ const userSchema: SchemaObject = {
     must_change_password: { type: 'boolean' },
     created_at: { type: 'string', format: 'date-time' },
     updated_at: { type: 'string', format: 'date-time' },
+    presence_status: {
+      type: 'string',
+      enum: ['ONLINE', 'BUSY', 'AWAY', 'OFFLINE'],
+    },
   },
+};
+
+const userDirectorySchema: SchemaObject = {
+  ...userSchema,
+  required: [...(userSchema.required ?? []), 'presence_status'],
 };
 
 const createUserRequestSchema: SchemaObject = {
@@ -287,12 +307,33 @@ export class UsersController {
     required: false,
     schema: { type: 'string', maxLength: 512 },
   })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    schema: { type: 'string', minLength: 2, maxLength: 254 },
+    description: 'Case-insensitive username or email prefix.',
+  })
+  @ApiQuery({
+    name: 'role',
+    required: false,
+    schema: { type: 'string', enum: [...IAM_ROLE_CODES] },
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    schema: { type: 'string', enum: ['ACTIVE', 'INACTIVE'] },
+  })
+  @ApiQuery({
+    name: 'presence_status',
+    required: false,
+    schema: { type: 'string', enum: ['ONLINE', 'BUSY', 'AWAY', 'OFFLINE'] },
+  })
   @ApiOkResponse({
-    description: 'A cursor-paginated page of users.',
-    schema: listResponseSchema(userSchema),
+    description: 'A filtered, cursor-paginated page of users.',
+    schema: listResponseSchema(userDirectorySchema),
   })
   @ApiBadRequestResponse({
-    description: 'User list cursor or page size is invalid.',
+    description: 'User list query, cursor, or page size is invalid.',
   })
   list(@Query() rawQuery: UserListQueryDto) {
     const query = parse(
@@ -304,7 +345,16 @@ export class UsersController {
       ? decodeUserCursor(query.cursor)
       : undefined;
     return this.admin()
-      .listUsers({ pageSize: query.page_size, afterUserId })
+      .listUsers({
+        pageSize: query.page_size,
+        afterUserId,
+        ...(query.search === undefined ? {} : { search: query.search }),
+        ...(query.role === undefined ? {} : { role: query.role }),
+        ...(query.status === undefined ? {} : { status: query.status }),
+        ...(query.presence_status === undefined
+          ? {}
+          : { presenceStatus: query.presence_status }),
+      })
       .then((page) =>
         createPaginatedResult(page.users.map(serializeUser), {
           type: 'cursor',
@@ -701,7 +751,8 @@ function listResponseSchema(item: SchemaObject): SchemaObject {
 }
 
 function serializeUser(
-  user: Awaited<ReturnType<UserAdministrationService['getUser']>> & object,
+  user: Awaited<ReturnType<UserAdministrationService['getUser']>> &
+    object & { readonly presenceStatus?: UserPresenceStatus },
 ) {
   return {
     id: 'id' in user ? user.id : undefined,
@@ -715,6 +766,9 @@ function serializeUser(
     must_change_password: user.mustChangePassword,
     created_at: user.createdAt.toISOString(),
     updated_at: user.updatedAt.toISOString(),
+    ...('presenceStatus' in user && user.presenceStatus !== undefined
+      ? { presence_status: user.presenceStatus }
+      : {}),
   };
 }
 

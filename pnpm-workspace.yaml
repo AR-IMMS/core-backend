@@ -14,4 +14,4 @@ overrides:
   '@nestjs/platform-express@11>multer': '2.5.0'
 
   # GHSA-ghv9-86vm-4v8m
-  'cross-spawn@7': '7.1.0'
+  'cross-spawn@7': '7.1.1'

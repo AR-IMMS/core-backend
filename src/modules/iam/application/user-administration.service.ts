@@ -26,6 +26,7 @@ import {
   createIamUser,
 } from '../domain/user';
 import type { UserStatus } from '../domain/user';
+import type { UserPresenceStatus } from '../domain/user-presence';
 import type { PasswordHasherPort } from './ports/password-hasher.port';
 import type {
   ManagedHumanUser,
@@ -100,9 +101,21 @@ export class UserAdministrationService {
   async listUsers(input: {
     readonly pageSize: number;
     readonly afterUserId?: string;
+    readonly search?: string;
+    readonly role?: RoleCode;
+    readonly status?: UserStatus;
+    readonly presenceStatus?: UserPresenceStatus;
   }) {
     const result = await this.users.listUsers({
       limit: input.pageSize + 1,
+      ...(input.search === undefined
+        ? {}
+        : { search: input.search.trim().toLowerCase() }),
+      ...(input.role === undefined ? {} : { role: input.role }),
+      ...(input.status === undefined ? {} : { status: input.status }),
+      ...(input.presenceStatus === undefined
+        ? {}
+        : { presenceStatus: input.presenceStatus }),
       ...(input.afterUserId === undefined
         ? {}
         : { afterUserId: input.afterUserId }),
@@ -110,7 +123,10 @@ export class UserAdministrationService {
     const page = result.items.slice(0, input.pageSize);
     const hasMore = result.hasMore || result.items.length > input.pageSize;
     return {
-      users: page.map(toPublicUser),
+      users: page.map((user) => ({
+        ...toPublicUser(user),
+        presenceStatus: user.presenceStatus,
+      })),
       nextCursorUserId: hasMore ? (page.at(-1)?.userId ?? null) : null,
     };
   }

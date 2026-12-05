@@ -3,8 +3,11 @@ import type { ClientSession } from 'mongoose';
 import type { UnitOfWorkContext } from '@platform/events';
 import type { PermissionCode, RoleCode } from '../../domain/role-permissions';
 import type { UserStatus } from '../../domain/user';
+import type { UserPresenceStatus } from '../../domain/user-presence';
+import { IAM_SESSION_COLLECTION } from './iam-session.schema';
 import type {
   ManagedHumanUser,
+  ManagedHumanUserDirectoryEntry,
   UserAdministrationStorePort,
 } from '../../application/ports/user-administration-store.port';
 
@@ -19,6 +22,14 @@ interface UserQuery<TResult> {
   select(fields: string): UserQuery<TResult>;
   session(session: ClientSession): UserQuery<TResult>;
   lean(): { exec(): Promise<TResult> };
+  exec(): Promise<TResult>;
+}
+
+interface UserDirectoryDocument extends UserDocument {
+  readonly presenceStatus: UserPresenceStatus;
+}
+
+interface AggregateQuery<TResult> {
   exec(): Promise<TResult>;
 }
 
@@ -38,6 +49,9 @@ interface WriteQuery {
 export interface MongoUserAdministrationModel {
   findOne(filter: Record<string, unknown>): UserQuery<UserDocument | null>;
   find(filter: Record<string, unknown>): UserQuery<UserDocument[]>;
+  aggregate(
+    pipeline: readonly Record<string, unknown>[],
+  ): AggregateQuery<UserDirectoryDocument[]>;
   countDocuments(filter: Record<string, unknown>): CountQuery;
   updateOne(
     filter: Record<string, unknown>,
@@ -76,6 +90,7 @@ export class MongoUserAdministrationStore implements UserAdministrationStorePort
   constructor(
     private readonly userModel: MongoUserAdministrationModel,
     private readonly sessionModel: MongoUserAdministrationSessionModel,
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   async findUser(userId: string, context?: UnitOfWorkContext) {
@@ -88,18 +103,105 @@ export class MongoUserAdministrationStore implements UserAdministrationStorePort
   async listUsers(input: {
     readonly afterUserId?: string;
     readonly limit: number;
+    readonly search?: string;
+    readonly role?: RoleCode;
+    readonly status?: UserStatus;
+    readonly presenceStatus?: UserPresenceStatus;
   }) {
-    const filter = input.afterUserId
-      ? { userId: { $gt: input.afterUserId } }
-      : {};
-    const users = await this.userModel
-      .find(filter)
-      .sort({ userId: 1 })
-      .limit(input.limit)
-      .select(USER_PUBLIC_FIELDS)
-      .lean()
-      .exec();
-    return { items: users.map(toManagedUser), hasMore: false };
+    const match: Record<string, unknown> = {};
+    if (input.afterUserId !== undefined) {
+      match.userId = { $gt: input.afterUserId };
+    }
+    if (input.role !== undefined) match.role = input.role;
+    if (input.status !== undefined) match.status = input.status;
+    if (input.search !== undefined) {
+      const search = input.search.trim().toLowerCase();
+      if (search.length > 0) {
+        const prefix = `^${escapeRegex(search)}`;
+        match.$or = [
+          { normalizedUsername: { $regex: prefix } },
+          { normalizedEmail: { $regex: prefix } },
+        ];
+      }
+    }
+
+    const now = this.now();
+    const presenceStages: Record<string, unknown>[] = [
+      {
+        $lookup: {
+          from: IAM_SESSION_COLLECTION,
+          localField: 'userId',
+          foreignField: 'userId',
+          pipeline: [
+            {
+              $match: {
+                revokedAt: null,
+                expiresAt: { $gt: now },
+                presenceLeaseExpiresAt: { $gt: now },
+              },
+            },
+            { $limit: 1 },
+            { $project: { _id: 0, userId: 1 } },
+          ],
+          as: 'livePresenceSessions',
+        },
+      },
+      {
+        $addFields: {
+          presenceStatus: {
+            $switch: {
+              branches: [
+                { case: { $ne: ['$status', 'ACTIVE'] }, then: 'OFFLINE' },
+                {
+                  case: {
+                    $eq: [{ $size: '$livePresenceSessions' }, 0],
+                  },
+                  then: 'OFFLINE',
+                },
+                {
+                  case: { $eq: ['$presencePreference', 'BUSY'] },
+                  then: 'BUSY',
+                },
+                {
+                  case: { $eq: ['$presencePreference', 'AWAY'] },
+                  then: 'AWAY',
+                },
+              ],
+              default: 'ONLINE',
+            },
+          },
+        },
+      },
+    ];
+    const pipeline: Record<string, unknown>[] = [{ $match: match }];
+    if (input.presenceStatus !== undefined) {
+      pipeline.push(...presenceStages);
+      pipeline.push({ $match: { presenceStatus: input.presenceStatus } });
+    }
+    pipeline.push({ $sort: { userId: 1 } }, { $limit: input.limit });
+    if (input.presenceStatus === undefined) {
+      pipeline.push(...presenceStages);
+    }
+    pipeline.push({
+      $project: {
+        _id: 0,
+        userId: 1,
+        username: 1,
+        email: 1,
+        displayName: 1,
+        role: 1,
+        status: 1,
+        additionalPermissions: 1,
+        mustChangePassword: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        auditSequence: 1,
+        presenceStatus: 1,
+      },
+    });
+
+    const users = await this.userModel.aggregate(pipeline).exec();
+    return { items: users.map(toManagedDirectoryUser), hasMore: false };
   }
 
   countActiveItAdmins(context: UnitOfWorkContext): Promise<number> {
@@ -311,6 +413,16 @@ function toManagedUser(user: UserDocument): ManagedHumanUser {
     updatedAt: user.updatedAt,
     auditSequence: user.auditSequence,
   };
+}
+
+function toManagedDirectoryUser(
+  user: UserDirectoryDocument,
+): ManagedHumanUserDirectoryEntry {
+  return { ...toManagedUser(user), presenceStatus: user.presenceStatus };
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function getMatchedCount(result: {
