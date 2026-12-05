@@ -2,6 +2,7 @@ import { TracingModule } from '@/platform/observability/tracing';
 import { Module } from '@nestjs/common';
 
 import { AuditEventConsumer } from '@modules/audit/application/audit-event.consumer';
+import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-email.consumer';
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
@@ -33,8 +34,8 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     HttpModule,
     DatabaseModule,
     PlatformEventsModule.register({
-      imports: [AuditModule],
-      consumers: [AuditEventConsumer],
+      imports: [AuditModule, IamModule],
+      consumers: [AuditEventConsumer, UserSetupEmailConsumer],
     }),
     PlatformOrchestrationModule.register({
       imports: [AgentManagementModule],

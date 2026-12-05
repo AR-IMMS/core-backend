@@ -66,11 +66,46 @@ enumerate the user directory or make assignment decisions.
 ## Provisioning and bootstrap
 
 There is no public sign-up route. An IT Admin creates an account through the
-admin-protected `POST /api/v1/users` contract. IAM generates a temporary
-credential, stores only its Argon2id hash, returns the plaintext once with
-`Cache-Control: no-store`, and records the committed creation in the
-transactional Outbox. The new user must change the temporary password before
-using other protected routes.
+admin-protected `POST /api/v1/users` contract. IAM stores an unusable random
+credential hash and, in the same Mongo transaction, stores the setup-token
+hash and encrypted delivery copy alongside the audit and outbox facts. The
+administrator response never contains the token or a password. The IAM email
+consumer sends the link asynchronously; the user submits the token and a new
+password to `POST /api/v1/auth/account-setup`. A successful redemption
+consumes the token once, clears `mustChangePassword`, and audits the credential
+change in the same transaction. An administrator can rotate and resend a
+pending token with `POST /api/v1/users/{user_id}/setup-email/resend` while the
+account is active and still requires initial setup.
+If an administrator changes the email while initial setup is pending, IAM
+revokes the old token in that profile-update transaction; the administrator
+must then resend setup email to the corrected address.
+
+The token expires after 24 hours by default (`IAM_SETUP_TOKEN_TTL_SECONDS`),
+and MongoDB removes the token record after expiry. The encrypted delivery copy
+is cleared after successful delivery or immediately when an admin resends or
+changes the email during initial setup.
+Configure `MAIL_DRIVER=smtp` for local SMTP such as Ethereal, or
+`MAIL_DRIVER=resend` with a verified production sender. `MAIL_DRIVER=disabled`
+is the default; account creation and setup-email resend return `503` until a
+provider, sender, setup URL, and dedicated 32-byte
+`IAM_SETUP_TOKEN_ENCRYPTION_KEY` are configured. Keep the encryption key in
+deployment secrets and separate from JWT signing keys. Password recovery
+email is outside this setup flow.
+
+Email configuration:
+
+| Variable | Purpose |
+| --- | --- |
+| `MAIL_DRIVER` | `disabled`, `smtp`, or `resend`; defaults to `disabled`. |
+| `MAIL_FROM` | Verified sender address (required when delivery is enabled). |
+| `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_SECURE` | Generic SMTP connection. |
+| `MAIL_SMTP_USER`, `MAIL_SMTP_PASSWORD` | Optional paired SMTP credentials. |
+| `MAIL_API_KEY` | Resend API key; required by the Resend driver. |
+| `MAIL_TIMEOUT_MS` | Provider request timeout; defaults to 10 seconds. |
+| `IAM_ACCOUNT_SETUP_URL` | Frontend page that accepts the `token` query parameter. |
+| `IAM_SETUP_TOKEN_ENCRYPTION_KEY` | Separate 32-byte AES-256-GCM key encoded as 64 hex characters. |
+| `IAM_SETUP_TOKEN_TTL_SECONDS` | Token lifetime; defaults to 86,400 seconds and is bounded to 5 minutes–7 days. |
+| `IAM_ACCOUNT_SETUP_RATE_LIMIT_PER_MINUTE` | Setup redemption requests per source IP; defaults to 10. |
 
 Create the first IT Admin with `pnpm iam:seed-admin`, which starts the Nest
 application context without opening an HTTP listener. Supply
@@ -87,10 +122,12 @@ environment file or source control.
 
 Build the application, then run `pnpm db:migrate:mongo` against the target
 `MONGODB_URI` before deploying code that depends on the migration. The IAM
-index migration creates the indexes declared for user and session lookups,
-uniqueness, and session expiry. It does not rewrite or delete existing IAM
-records. If duplicate data prevents a unique index from being created, the
-migration fails; resolve the conflicting records and rerun the command.
+index migrations create indexes for user and session lookups, setup-token
+lookups/expiry, uniqueness, and session expiry. Setup-token validity is
+checked by the application; MongoDB TTL cleanup runs after expiry.
+The migration does not rewrite or delete existing IAM records. If duplicate
+data prevents a unique index from being created, the migration fails; resolve
+the conflicting records and rerun the command.
 
 ## Authentication and browser deployment
 

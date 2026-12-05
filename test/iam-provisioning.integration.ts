@@ -36,6 +36,12 @@ import {
 } from '@platform/events/infrastructure/mongodb/outbox.schema';
 import { MongoUnitOfWork } from '@platform/events/infrastructure/mongodb/mongo-unit-of-work';
 import { resolveMongoTestConfig } from './mongodb-test-config';
+import {
+  IAM_USER_SETUP_TOKEN_MODEL,
+  IamUserSetupTokenSchema,
+} from '@modules/iam/infrastructure/mongodb/user-setup-token.schema';
+import { MongoUserSetupTokenStore } from '@modules/iam/infrastructure/mongodb/mongo-user-setup-token.store';
+import { AesGcmSetupTokenCipher } from '@modules/iam/infrastructure/crypto/aes-gcm-setup-token-cipher';
 
 async function main(): Promise<void> {
   const { uri, dbName } = resolveMongoTestConfig();
@@ -48,8 +54,17 @@ async function main(): Promise<void> {
     await connection.dropDatabase();
     const users = connection.model(IAM_USER_MODEL, IamUserSchema);
     const sessions = connection.model(IAM_SESSION_MODEL, IamSessionSchema);
+    const setupTokenModel = connection.model(
+      IAM_USER_SETUP_TOKEN_MODEL,
+      IamUserSetupTokenSchema,
+    );
     const outboxModel = connection.model(OUTBOX_ENTRY_MODEL, OutboxEntrySchema);
-    await Promise.all([users.init(), sessions.init(), outboxModel.init()]);
+    await Promise.all([
+      users.init(),
+      sessions.init(),
+      setupTokenModel.init(),
+      outboxModel.init(),
+    ]);
 
     const store = new MongoHumanAuthStore(
       users,
@@ -59,6 +74,8 @@ async function main(): Promise<void> {
       outboxModel as unknown as MongoOutboxModel,
     );
     const unitOfWork = new MongoUnitOfWork(connection);
+    const setupTokens = new MongoUserSetupTokenStore(setupTokenModel as never);
+    const setupTokenCipher = new AesGcmSetupTokenCipher('a'.repeat(64));
     const passwords: PasswordHasherPort = {
       hash: (password) => Promise.resolve(`argon2id:${password}`),
       verify: () => Promise.resolve(true),
@@ -68,12 +85,18 @@ async function main(): Promise<void> {
       passwords,
       unitOfWork,
       outbox,
+      setupTokens,
+      setupTokenCipher,
+      true,
+      86_400,
       () => new Date('2026-10-15T12:00:00.000Z'),
       (() => {
         let nextId = 0;
         return () => `iam-provisioning-${++nextId}`;
       })(),
-      () => 'temporary-secret-for-integration',
+      () => 'setup-token-for-integration',
+      undefined,
+      () => 'unusable-password-for-integration',
     );
     const administrationStore = new MongoUserAdministrationStore(
       users as unknown as MongoUserAdministrationModel,
@@ -103,10 +126,20 @@ async function main(): Promise<void> {
       assert.equal(stored?.normalizedEmail, 'operator@example.test');
       assert.equal(
         stored?.passwordHash,
-        'argon2id:temporary-secret-for-integration',
+        'argon2id:unusable-password-for-integration',
       );
       assert.equal(stored?.mustChangePassword, true);
       assert.equal(stored?.auditSequence, 1);
+      const token = await setupTokenModel
+        .findOne({ userId: created.userId })
+        .select('+encryptedToken')
+        .lean();
+      assert.ok(token?.tokenHash);
+      assert.ok(token?.encryptedToken?.ciphertext);
+      assert.equal(
+        JSON.stringify(token).includes('setup-token-for-integration'),
+        false,
+      );
 
       const fact = await outboxModel
         .findOne({
@@ -139,9 +172,15 @@ async function main(): Promise<void> {
           {
             append: () => Promise.reject(new Error('outbox unavailable')),
           },
+          setupTokens,
+          setupTokenCipher,
+          true,
+          86_400,
           () => new Date(),
           () => 'iam-provisioning-rollback',
-          () => 'temporary-secret-for-rollback',
+          () => 'setup-token-for-rollback',
+          undefined,
+          () => 'unusable-password-for-rollback',
         );
         await assert.rejects(
           failingService.createUser({
@@ -154,6 +193,12 @@ async function main(): Promise<void> {
         );
         assert.equal(
           await users.countDocuments({ userId: 'iam-provisioning-rollback' }),
+          0,
+        );
+        assert.equal(
+          await setupTokenModel.countDocuments({
+            userId: 'iam-provisioning-rollback',
+          }),
           0,
         );
         assert.equal(
@@ -289,6 +334,10 @@ async function main(): Promise<void> {
           {
             append: () => Promise.reject(new Error('outbox unavailable')),
           },
+          setupTokens,
+          setupTokenCipher,
+          true,
+          86_400,
           () => new Date('2026-10-15T12:00:00.000Z'),
         );
         await assert.rejects(

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import {
   AUDIT_FACT_EVENT_TYPE,
@@ -15,6 +15,9 @@ import type {
   HumanSessionStorePort,
 } from './ports/human-auth-store.port';
 import type { PasswordHasherPort } from './ports/password-hasher.port';
+import type { SetupTokenCipherPort } from './ports/setup-token-cipher.port';
+import type { UserSetupTokenStorePort } from './ports/user-setup-token-store.port';
+import { createUserSetupRequestedFact } from '../contracts/user-setup-requested.fact';
 
 export class AuditSequenceConflictError extends Error {
   constructor() {
@@ -37,6 +40,13 @@ export class InitialAdminConfigurationError extends Error {
   }
 }
 
+export class SetupEmailUnavailableError extends Error {
+  constructor() {
+    super('Account setup email delivery is not configured');
+    this.name = 'SetupEmailUnavailableError';
+  }
+}
+
 export interface CreateHumanUserInput {
   readonly actorUserId: string;
   readonly username: string;
@@ -55,12 +65,11 @@ export interface ProvisionedHumanUser {
   readonly additionalPermissions: readonly [];
   readonly effectivePermissions: readonly string[];
   readonly mustChangePassword: true;
-  readonly temporaryPassword: string;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
 
-/** Provisions human identities with hashed credentials and transactional audit. */
+/** Provisions human identities with setup tokens and transactional facts. */
 export class UserProvisioningService {
   constructor(
     private readonly users: HumanAuthStorePort &
@@ -68,10 +77,17 @@ export class UserProvisioningService {
     private readonly passwords: PasswordHasherPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly outbox: OutboxWriterPort,
+    private readonly setupTokens: UserSetupTokenStorePort,
+    private readonly setupTokenCipher: SetupTokenCipherPort,
+    private readonly emailEnabled = true,
+    private readonly setupTokenTtlSeconds = 86_400,
     private readonly now: () => Date = () => new Date(),
     private readonly generateUserId: () => string = () => randomUUID(),
-    private readonly generateTemporaryPassword: () => string = () =>
-      randomBytes(24).toString('base64url'),
+    private readonly generateSetupToken: () => string = () =>
+      randomBytes(32).toString('base64url'),
+    private readonly generateSetupRequestId: () => string = () => randomUUID(),
+    private readonly generateUnusablePassword: () => string = () =>
+      randomBytes(32).toString('base64url'),
   ) {}
 
   /** Creates the initial IT Admin from operator-supplied secret material. */
@@ -141,8 +157,9 @@ export class UserProvisioningService {
     }
   }
 
-  /** Creates an active user and returns a one-time credential to the caller. */
+  /** Creates an active user and queues an email-based initial credential setup. */
   async createUser(input: CreateHumanUserInput): Promise<ProvisionedHumanUser> {
+    if (!this.emailEnabled) throw new SetupEmailUnavailableError();
     const userId = this.generateUserId();
     const account = normalizeAccount(input);
     const access = createIamUser({
@@ -150,9 +167,17 @@ export class UserProvisioningService {
       role: input.role,
       status: 'ACTIVE',
     });
-    const temporaryPassword = this.generateTemporaryPassword();
-    const passwordHash = await this.passwords.hash(temporaryPassword);
+    const rawToken = this.generateSetupToken();
+    const passwordHash = await this.passwords.hash(
+      this.generateUnusablePassword(),
+    );
     const createdAt = this.now();
+    const setupRequestId = this.generateSetupRequestId();
+    const expiresAt = new Date(
+      createdAt.getTime() + this.setupTokenTtlSeconds * 1000,
+    );
+    const encryptedToken = this.setupTokenCipher.encrypt(rawToken);
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
 
     await this.unitOfWork.run(async (context) => {
       await this.users.createProvisionedUser(
@@ -185,6 +210,30 @@ export class UserProvisioningService {
         }),
         context,
       );
+      await this.setupTokens.create(
+        {
+          setupRequestId,
+          userId,
+          email: account.email,
+          username: account.username,
+          tokenHash,
+          encryptedToken,
+          expiresAt,
+          createdAt,
+        },
+        context,
+      );
+      await this.outbox.append(
+        createUserSetupRequestedFact({
+          setupRequestId,
+          userId,
+          email: account.email,
+          username: account.username,
+          expiresAt,
+          occurredAt: createdAt,
+        }),
+        context,
+      );
     });
 
     return {
@@ -197,7 +246,6 @@ export class UserProvisioningService {
       additionalPermissions: [],
       effectivePermissions: access.effectivePermissions,
       mustChangePassword: true,
-      temporaryPassword,
       createdAt,
       updatedAt: createdAt,
     };

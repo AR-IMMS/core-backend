@@ -32,6 +32,7 @@ import type {
   ManagedHumanUser,
   UserAdministrationStorePort,
 } from './ports/user-administration-store.port';
+import type { UserSetupTokenStorePort } from './ports/user-setup-token-store.port';
 
 const MAX_OCC_ATTEMPTS = 3;
 
@@ -96,6 +97,7 @@ export class UserAdministrationService {
     private readonly now: () => Date = () => new Date(),
     private readonly generateTemporaryPassword: () => string = () =>
       randomBytes(24).toString('base64url'),
+    private readonly setupTokens?: UserSetupTokenStorePort,
   ) {}
 
   async listUsers(input: {
@@ -194,6 +196,16 @@ export class UserAdministrationService {
         context,
       );
       if (sequence === null) throw new UserMutationConcurrencyError();
+      if (
+        current.mustChangePassword &&
+        changes.some((change) => change.field === 'email')
+      ) {
+        await this.setupTokens?.revokePendingForUser(
+          input.userId,
+          updatedAt,
+          context,
+        );
+      }
       await this.outbox.append(
         createAuditFact({
           actorUserId: input.actorUserId,

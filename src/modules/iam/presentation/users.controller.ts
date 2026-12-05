@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   NotFoundException,
+  ServiceUnavailableException,
   Optional,
   Param,
   Patch,
@@ -20,6 +21,7 @@ import type { Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import {
   ApiBadRequestResponse,
+  ApiAcceptedResponse,
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
@@ -32,6 +34,7 @@ import {
   ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
+  ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger';
 import { createPaginatedResult } from '@platform/http/api/pagination/paginated-result';
@@ -46,6 +49,7 @@ import { IAM_ROLE_CODES } from '../domain/role-permissions';
 import type { UserPresenceStatus } from '../domain/user-presence';
 import {
   AuditSequenceConflictError,
+  SetupEmailUnavailableError,
   UserProvisioningService,
 } from '../application/user-provisioning.service';
 import {
@@ -57,6 +61,10 @@ import {
   UserAdministrationService,
   UserNotFoundError,
 } from '../application/user-administration.service';
+import {
+  SetupAccountUnavailableError,
+  UserSetupService,
+} from '../application/user-setup.service';
 import type { AuthenticatedHumanPrincipal } from '../application/ports/human-session-access.port';
 import { RequirePermissions } from './authorization.decorators';
 
@@ -218,6 +226,7 @@ export class UsersController {
   constructor(
     private readonly provisioning: UserProvisioningService,
     @Optional() private readonly administration?: UserAdministrationService,
+    @Optional() private readonly userSetup?: UserSetupService,
   ) {}
 
   @Post()
@@ -226,24 +235,16 @@ export class UsersController {
   @ApiOperation({ summary: 'Provision a user account' })
   @ApiBody({ schema: createUserRequestSchema })
   @ApiCreatedResponse({
-    description:
-      'User created; generated temporary password is returned once. Response is no-store.',
-    schema: singleResponseSchema({
-      ...userSchema,
-      required: [...(userSchema.required ?? []), 'temporary_password'],
-      properties: {
-        ...userSchema.properties,
-        temporary_password: {
-          type: 'string',
-          description: 'One-time credential; never persist or log it.',
-        },
-      },
-    }),
+    description: 'User created and setup email queued. Response is no-store.',
+    schema: singleResponseSchema(userSchema),
   })
   @ApiBadRequestResponse({ description: 'User request is invalid.' })
   @ApiConflictResponse({
     description:
       'Username or email already exists, or account changed concurrently.',
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Account setup email delivery is not configured.',
   })
   async create(
     @Req() request: AuthenticatedHumanRequest,
@@ -278,13 +279,64 @@ export class UsersController {
         must_change_password: user.mustChangePassword,
         created_at: user.createdAt.toISOString(),
         updated_at: user.updatedAt.toISOString(),
-        temporary_password: user.temporaryPassword,
       };
     } catch (error) {
       if (isDuplicateKeyError(error))
         throw new ConflictException('Username or email already exists');
       if (error instanceof AuditSequenceConflictError)
         throw new ConflictException('Account changed concurrently');
+      if (error instanceof SetupEmailUnavailableError)
+        throw new ServiceUnavailableException(
+          'Account setup email is unavailable',
+        );
+      throw error;
+    }
+  }
+
+  @Post(':user_id/setup-email/resend')
+  @RequirePermissions('user:manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: 'Resend initial account setup email' })
+  @ApiParam({ name: 'user_id', required: true })
+  @ApiAcceptedResponse({
+    description: 'Setup email queued; response is no-store.',
+    schema: singleResponseSchema({
+      type: 'object',
+      required: ['expires_at'],
+      properties: { expires_at: { type: 'string', format: 'date-time' } },
+    }),
+  })
+  @ApiNotFoundResponse({ description: 'Account is not available for setup.' })
+  @ApiConflictResponse({
+    description: 'A setup email request changed concurrently.',
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Account setup email delivery is not configured.',
+  })
+  async resendSetupEmail(
+    @Req() request: AuthenticatedHumanRequest,
+    @Param() rawParams: UserIdParamsDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await this.setup().resendSetupEmail({
+        actorUserId: request.user.userId,
+        userId: parse(userIdSchema, rawParams.user_id, 'Invalid user ID'),
+      });
+      return { expires_at: result.expiresAt.toISOString() };
+    } catch (error) {
+      if (error instanceof SetupAccountUnavailableError) {
+        throw new NotFoundException('Account is not available for setup');
+      }
+      if (error instanceof SetupEmailUnavailableError) {
+        throw new ServiceUnavailableException(
+          'Account setup email is unavailable',
+        );
+      }
+      if (isDuplicateKeyError(error)) {
+        throw new ConflictException('Setup email request changed concurrently');
+      }
       throw error;
     }
   }
@@ -643,6 +695,11 @@ export class UsersController {
     if (!this.administration)
       throw new Error('IAM administration provider is unavailable');
     return this.administration;
+  }
+
+  private setup(): UserSetupService {
+    if (!this.userSetup) throw new Error('User setup is not configured');
+    return this.userSetup;
   }
 
   private mapAdministrationError(error: unknown): never {

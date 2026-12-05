@@ -5,6 +5,7 @@ import type {
 } from '@platform/events';
 import type { PasswordHasherPort } from '../ports/password-hasher.port';
 import type { UserAdministrationStorePort } from '../ports/user-administration-store.port';
+import type { UserSetupTokenStorePort } from '../ports/user-setup-token-store.port';
 import {
   LastActiveItAdminError,
   SelfUserPermissionChangeError,
@@ -63,6 +64,14 @@ describe('UserAdministrationService', () => {
     const unitOfWork: UnitOfWorkPort = {
       run: jest.fn((operation) => operation(context)),
     };
+    const setupTokens: UserSetupTokenStorePort = {
+      isPending: jest.fn(),
+      revokePendingForUser: jest.fn().mockResolvedValue(undefined),
+      create: jest.fn(),
+      findPendingDelivery: jest.fn(),
+      markDelivered: jest.fn(),
+      consume: jest.fn(),
+    };
     const service = new UserAdministrationService(
       store as unknown as UserAdministrationStorePort,
       passwords,
@@ -70,6 +79,7 @@ describe('UserAdministrationService', () => {
       outbox,
       () => now,
       () => 'temporary-credential',
+      setupTokens,
     );
     return {
       service,
@@ -79,6 +89,7 @@ describe('UserAdministrationService', () => {
       passwords,
       unitOfWork,
       user,
+      setupTokens,
     };
   }
 
@@ -118,6 +129,28 @@ describe('UserAdministrationService', () => {
         ],
       },
     });
+  });
+
+  test('revokes a pending setup token in the same transaction when the email changes', async () => {
+    const pendingSetupUser = {
+      ...createHarness().user,
+      mustChangePassword: true,
+    };
+    const { service, setupTokens } = createHarness({
+      findUser: jest.fn().mockResolvedValue(pendingSetupUser),
+    });
+
+    await service.updateProfile({
+      actorUserId: 'admin-1',
+      userId: 'user-2',
+      email: 'corrected@example.test',
+    });
+
+    expect(setupTokens.revokePendingForUser).toHaveBeenCalledWith(
+      'user-2',
+      now,
+      context,
+    );
   });
 
   /** An administrator cannot change their own additional permission grants. */

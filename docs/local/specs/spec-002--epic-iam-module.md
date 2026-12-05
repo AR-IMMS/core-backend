@@ -184,7 +184,7 @@ Invariants:
 - `userId` (unique), `passwordHash`, `mustChangePassword`, `passwordChangedAt`, optional `credentialVersion`.
 - Argon2id preferred; never store or emit plaintext passwords or password hashes.
 - The initial IT Admin MUST be created by a controlled seed outside the public API. The seed MUST read the initial password from deployment secret management, MUST NOT contain or log a fixed password, and MUST safely do nothing when an IT Admin already exists. The operator delivers the configured initial credential through an approved secure channel.
-- Admin provisioning MUST use a secure first-use credential process. Admin-created temporary credentials are returned once over the protected response with `Cache-Control: no-store`; the user MUST change the credential at first login.
+- Admin provisioning MUST use an email-based secure first-use credential process. The system stores only a SHA-256 token hash for redemption and a short-lived AES-256-GCM encrypted copy for asynchronous delivery. The raw token MUST NOT be returned to the administrator or persisted in plaintext. Setup tokens are single use and expire after 24 hours by default.
 - Password reset revokes existing sessions, and the user must establish a new credential before normal access.
 - First-login password-change restriction MUST be enforced server-side, not only by UI. A user with `mustChangePassword` may access only the password-change and logout operations until the change succeeds.
 
@@ -271,7 +271,9 @@ Login and refresh endpoints MUST have configurable practical rate limits and gen
 
 ## 9. User administration and business rules
 
-- **Create user:** IT Admin supplies account identity and role; system creates credentials securely, returns the generated temporary password once without caching, and audits creation. The initial admin is provisioned via a controlled bootstrap command, not a public route; that seed reads its initial password from deployment secret management and never emits it.
+- **Create user:** IT Admin supplies account identity and role; system creates an active account with `mustChangePassword=true`, an unusable random credential, a hashed setup token, an encrypted delivery copy, and audit/setup-request facts in one transaction. The admin response contains no credential material. The asynchronous IAM email consumer renders and sends the setup link. The initial admin is provisioned via a controlled bootstrap command, not a public route; that seed reads its initial password from deployment secret management and never emits it.
+- **Complete initial setup:** The user redeems the single-use email token at `POST /auth/account-setup` and sets a password. Token consumption, password update, clearing `mustChangePassword`, and credential audit fact are transactional. Email ownership is demonstrated by successful access to the delivered link; no separate `email_verified` field or account status is added.
+- **Resend initial setup email:** `user:manage` can rotate a pending setup token only while the account remains active and still requires its first password. The old token is revoked atomically with the new token and outbox facts.
 - **Update user:** Allowlisted profile fields only; role, status and additional permissions are not writable via generic profile update.
 - **Change role:** Requires `user:grant`; clears additional permissions; audits old/new role and the cleared permissions without violating scalar-only audit change rules.
 - **Set additional permissions:** Requires `user:grant`; accepts the full desired set, validates catalog and restricted grants, removes role-baseline duplicates, and computes grants/revocations for audit.
@@ -290,12 +292,14 @@ Routes below describe the public IAM contract and are implemented incrementally;
 
 | Method | Route                                     | Access             | Purpose                                        |
 | ------ | ----------------------------------------- | ------------------ | ---------------------------------------------- |
+| POST   | `/users`                                  | `user:manage`      | Create user and queue initial setup email      |
+| POST   | `/auth/account-setup`                     | Public             | Redeem setup token and set initial password    |
+| POST   | `/users/{user_id}/setup-email/resend`     | `user:manage`      | Rotate token and resend setup email            |
 | POST   | `/auth/login`                             | Public             | Authenticate; create session                   |
 | POST   | `/auth/refresh`                           | Refresh credential | Rotate token                                   |
 | POST   | `/auth/logout`                            | Authenticated      | Revoke current session                         |
 | GET    | `/auth/me`                                | Authenticated      | Current profile and effective permissions      |
 | POST   | `/auth/change-password`                   | Authenticated      | Change own password                            |
-| POST   | `/users`                                  | `user:manage`      | Create user                                    |
 | GET    | `/users`                                  | `user:read`        | Search and filter users with cursor pagination |
 | GET    | `/users/{user_id}`                        | `user:read`        | Read user                                      |
 | PATCH  | `/users/{user_id}`                        | `user:manage`      | Update allowlisted profile fields              |
