@@ -132,7 +132,7 @@ async function main(): Promise<void> {
       assert.equal(stored?.auditSequence, 1);
       const token = await setupTokenModel
         .findOne({ userId: created.userId })
-        .select('+encryptedToken')
+        .select('+tokenHash +encryptedToken')
         .lean();
       assert.ok(token?.tokenHash);
       assert.ok(token?.encryptedToken?.ciphertext);
