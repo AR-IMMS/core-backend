@@ -36,12 +36,35 @@ describe('UsersController strict Zod validation integration', () => {
   afterAll(() => app.close());
 
   /** It validates the query through a declared Zod DTO before listing users. */
-  test('lists users with the strict global validation pipe enabled', async () => {
+  test('lists filtered users with the strict global validation pipe enabled', async () => {
     await request(app.getHttpServer() as Server)
-      .get('/api/v1/users?page_size=2')
+      .get(
+        '/api/v1/users?page_size=2&search=%20AlEx%20&role=OPERATOR&status=ACTIVE&presence_status=ONLINE',
+      )
       .expect(200);
 
-    expect(administration.listUsers).toHaveBeenCalledWith({ pageSize: 2 });
+    expect(administration.listUsers).toHaveBeenCalledWith({
+      pageSize: 2,
+      afterUserId: undefined,
+      search: 'alex',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      presenceStatus: 'ONLINE',
+    });
+  });
+
+  /** It rejects a search term shorter than the supported minimum. */
+  test('rejects undersized directory search terms', async () => {
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/users?search=a')
+      .expect(400);
+  });
+
+  /** It validates filters against their closed IAM enums. */
+  test('rejects unsupported directory filter values', async () => {
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/users?presence_status=AVAILABLE')
+      .expect(400);
   });
 
   /** It rejects unknown query keys as a client error instead of a schema declaration 500. */

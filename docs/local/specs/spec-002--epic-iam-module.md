@@ -288,28 +288,36 @@ Concurrency for last-admin protection and permission updates MUST be covered by 
 
 Routes below describe the public IAM contract and are implemented incrementally; verify runtime wiring rather than assuming every operation exists. OpenAPI source is `api/v1/iam.yaml`. Prefix is `/api/v1`; health endpoints remain excluded. Apply the existing JSON response envelope (`data`, `meta.request_id`, optional `pagination`) and `application/problem+json` error conventions.
 
-| Method | Route                                     | Access             | Purpose                                   |
-| ------ | ----------------------------------------- | ------------------ | ----------------------------------------- |
-| POST   | `/auth/login`                             | Public             | Authenticate; create session              |
-| POST   | `/auth/refresh`                           | Refresh credential | Rotate token                              |
-| POST   | `/auth/logout`                            | Authenticated      | Revoke current session                    |
-| GET    | `/auth/me`                                | Authenticated      | Current profile and effective permissions |
-| POST   | `/auth/change-password`                   | Authenticated      | Change own password                       |
-| POST   | `/users`                                  | `user:manage`      | Create user                               |
-| GET    | `/users`                                  | `user:read`        | List users with shared cursor pagination  |
-| GET    | `/users/{user_id}`                        | `user:read`        | Read user                                 |
-| PATCH  | `/users/{user_id}`                        | `user:manage`      | Update allowlisted profile fields         |
-| PUT    | `/users/{user_id}/role`                   | `user:grant`       | Replace role; clear extras                |
-| PUT    | `/users/{user_id}/additional-permissions` | `user:grant`       | Replace additional permission set         |
-| PUT    | `/users/{user_id}/status`                 | `user:manage`      | Enable/disable                            |
-| POST   | `/users/{user_id}/reset-password`         | `user:manage`      | Initiate admin reset                      |
-| POST   | `/users/{user_id}/revoke-sessions`        | `user:manage`      | Revoke target sessions                    |
-| GET    | `/iam/roles`                              | `user:read`        | Read fixed role catalog                   |
-| GET    | `/iam/permissions`                        | `user:read`        | Read fixed permission catalog             |
+| Method | Route                                     | Access             | Purpose                                        |
+| ------ | ----------------------------------------- | ------------------ | ---------------------------------------------- |
+| POST   | `/auth/login`                             | Public             | Authenticate; create session                   |
+| POST   | `/auth/refresh`                           | Refresh credential | Rotate token                                   |
+| POST   | `/auth/logout`                            | Authenticated      | Revoke current session                         |
+| GET    | `/auth/me`                                | Authenticated      | Current profile and effective permissions      |
+| POST   | `/auth/change-password`                   | Authenticated      | Change own password                            |
+| POST   | `/users`                                  | `user:manage`      | Create user                                    |
+| GET    | `/users`                                  | `user:read`        | Search and filter users with cursor pagination |
+| GET    | `/users/{user_id}`                        | `user:read`        | Read user                                      |
+| PATCH  | `/users/{user_id}`                        | `user:manage`      | Update allowlisted profile fields              |
+| PUT    | `/users/{user_id}/role`                   | `user:grant`       | Replace role; clear extras                     |
+| PUT    | `/users/{user_id}/additional-permissions` | `user:grant`       | Replace additional permission set              |
+| PUT    | `/users/{user_id}/status`                 | `user:manage`      | Enable/disable                                 |
+| POST   | `/users/{user_id}/reset-password`         | `user:manage`      | Initiate admin reset                           |
+| POST   | `/users/{user_id}/revoke-sessions`        | `user:manage`      | Revoke target sessions                         |
+| GET    | `/iam/roles`                              | `user:read`        | Read fixed role catalog                        |
+| GET    | `/iam/permissions`                        | `user:read`        | Read fixed permission catalog                  |
 
 ### 10.1 Contract conventions
 
 - Strict Zod request validation; reject unknown fields and malformed inputs.
+- `GET /users` accepts an optional `search` prefix (minimum 2, maximum 254
+  characters) over normalized username or email, plus optional `role`, account
+  `status`, and effective `presence_status` filters. Search is
+  case-insensitive; username/email matches are ORed, and all supplied filters
+  are combined with AND. Results are ordered by user ID ascending. Presence is
+  derived from account status, saved preference, and active session leases, and
+  presence filtering occurs before cursor pagination. Clients reset the cursor
+  when any search or filter value changes.
 - Public DTOs MUST never expose password hashes, refresh hashes, or internal session secrets.
 - Use `401` for missing/invalid authentication, `403` for insufficient permission, `404` for absent resources, `409` for uniqueness or concurrency conflicts, and `400`/`422` according to the established validation contract.
 - Use stable Problem Details error codes and the existing global exception filter; do not introduce IAM-specific response wrappers.

@@ -1,6 +1,7 @@
 import type { UnitOfWorkContext } from '@platform/events';
 import type { PermissionCode, RoleCode } from '../../domain/role-permissions';
 import type { UserStatus } from '../../domain/user';
+import type { UserPresenceStatus } from '../../domain/user-presence';
 
 /** Safe IAM user projection used by directory and administration operations. */
 export interface ManagedHumanUser {
@@ -17,6 +18,11 @@ export interface ManagedHumanUser {
   readonly auditSequence: number;
 }
 
+/** Directory projection with effective session-derived availability. */
+export interface ManagedHumanUserDirectoryEntry extends ManagedHumanUser {
+  readonly presenceStatus: UserPresenceStatus;
+}
+
 /** IAM-owned persistence boundary for administrative user mutations. */
 export interface UserAdministrationStorePort {
   findUser(
@@ -26,8 +32,12 @@ export interface UserAdministrationStorePort {
   listUsers(input: {
     readonly afterUserId?: string;
     readonly limit: number;
+    readonly search?: string;
+    readonly role?: RoleCode;
+    readonly status?: UserStatus;
+    readonly presenceStatus?: UserPresenceStatus;
   }): Promise<{
-    readonly items: readonly ManagedHumanUser[];
+    readonly items: readonly ManagedHumanUserDirectoryEntry[];
     readonly hasMore: boolean;
   }>;
   countActiveItAdmins(context: UnitOfWorkContext): Promise<number>;

@@ -323,9 +323,21 @@ describe('UserAdministrationService', () => {
 
   /** Cursor listing returns one page and a continuation from its last item. */
   test('lists users with a stable user-ID continuation cursor', async () => {
-    const first = { ...createHarness().user, userId: 'user-1' };
-    const second = { ...createHarness().user, userId: 'user-2' };
-    const third = { ...createHarness().user, userId: 'user-3' };
+    const first = {
+      ...createHarness().user,
+      userId: 'user-1',
+      presenceStatus: 'ONLINE' as const,
+    };
+    const second = {
+      ...createHarness().user,
+      userId: 'user-2',
+      presenceStatus: 'BUSY' as const,
+    };
+    const third = {
+      ...createHarness().user,
+      userId: 'user-3',
+      presenceStatus: 'OFFLINE' as const,
+    };
     const { service, store } = createHarness({
       listUsers: jest.fn().mockResolvedValue({
         items: [first, second, third],
@@ -334,14 +346,25 @@ describe('UserAdministrationService', () => {
     });
 
     await expect(
-      service.listUsers({ pageSize: 2, afterUserId: 'user-0' }),
+      service.listUsers({
+        pageSize: 2,
+        afterUserId: 'user-0',
+        search: 'alex',
+        role: 'OPERATOR',
+        status: 'ACTIVE',
+        presenceStatus: 'BUSY',
+      }),
     ).resolves.toMatchObject({
-      users: [{ id: 'user-1' }, { id: 'user-2' }],
+      users: [{ id: 'user-1' }, { id: 'user-2', presenceStatus: 'BUSY' }],
       nextCursorUserId: 'user-2',
     });
     expect(store.listUsers).toHaveBeenCalledWith({
       afterUserId: 'user-0',
       limit: 3,
+      search: 'alex',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      presenceStatus: 'BUSY',
     });
   });
 

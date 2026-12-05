@@ -196,6 +196,54 @@ describe('UsersController', () => {
 
   /** Cursor decoding remains opaque at HTTP and produces the next cursor metadata. */
   test('uses the cursor page envelope for user directory responses', async () => {
+    const listUsers = jest.fn().mockResolvedValue({
+      users: [
+        {
+          id: 'user-2',
+          username: 'Alex',
+          email: 'alex@example.test',
+          displayName: null,
+          role: 'OPERATOR',
+          additionalPermissions: [],
+          effectivePermissions: [],
+          status: 'ACTIVE',
+          mustChangePassword: false,
+          createdAt: new Date('2026-10-16T12:00:00.000Z'),
+          updatedAt: new Date('2026-10-16T12:00:00.000Z'),
+          presenceStatus: 'ONLINE',
+        },
+      ],
+      nextCursorUserId: null,
+    });
+    const controller = new UsersController(
+      { createUser: jest.fn() } as never,
+      { listUsers } as unknown as UserAdministrationService,
+    );
+
+    await expect(
+      controller.list({
+        page_size: 10,
+        search: 'alex',
+        role: 'OPERATOR',
+        status: 'ACTIVE',
+        presence_status: 'ONLINE',
+      }),
+    ).resolves.toMatchObject({
+      items: [{ id: 'user-2', presence_status: 'ONLINE' }],
+      pagination: { type: 'cursor', next_cursor: null },
+    });
+    expect(listUsers).toHaveBeenCalledWith({
+      pageSize: 10,
+      afterUserId: undefined,
+      search: 'alex',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      presenceStatus: 'ONLINE',
+    });
+  });
+
+  /** Search input is trimmed and normalized before reaching the use case. */
+  test('trims and lowercases a user directory search term', async () => {
     const listUsers = jest
       .fn()
       .mockResolvedValue({ users: [], nextCursorUserId: null });
@@ -204,14 +252,11 @@ describe('UsersController', () => {
       { listUsers } as unknown as UserAdministrationService,
     );
 
-    await expect(controller.list({ page_size: 10 })).resolves.toMatchObject({
-      items: [],
-      pagination: { type: 'cursor', next_cursor: null },
-    });
-    expect(listUsers).toHaveBeenCalledWith({
-      pageSize: 10,
-      afterUserId: undefined,
-    });
+    await controller.list({ page_size: 10, search: '  AlEx  ' });
+
+    expect(listUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ search: 'alex' }),
+    );
   });
 
   /** The fixed IAM catalogs declare user:read access and expose explicit routes. */

@@ -415,11 +415,46 @@ paths:
     get:
       operationId: listUsers
       summary: List human users
-      description: Requires `user:read`. Uses opaque cursor pagination; unknown query parameters are rejected.
+      description: |
+        Requires `user:read`. Uses opaque cursor pagination; unknown query
+        parameters are rejected. Search is a trimmed, case-normalized prefix
+        match against username or email; an exact value also matches. Search
+        matches username OR email, while supplied role, account status, and
+        effective presence filters are combined with AND. Results are ordered
+        by user ID ascending. Presence is evaluated before pagination from the
+        account status, presence preference, and live session leases. Clients
+        must omit the previous cursor whenever search or filters change.
       tags: [Users]
       security:
         - HumanAccessToken: []
       parameters:
+        - name: search
+          in: query
+          required: false
+          description: Trimmed, case-normalized username or email prefix; exact values also match.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 254
+          example: alex
+        - name: role
+          in: query
+          required: false
+          description: Filter by exact IAM role.
+          schema:
+            $ref: '#/components/schemas/RoleCode'
+        - name: status
+          in: query
+          required: false
+          description: Filter by account status.
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: presence_status
+          in: query
+          required: false
+          description: Filter by effective presence derived from account status, preference, and live session leases.
+          schema:
+            $ref: '#/components/schemas/UserPresenceStatus'
         - $ref: ../baseline.yaml#/components/parameters/PageSize
         - $ref: ../baseline.yaml#/components/parameters/Cursor
       responses:
@@ -435,9 +470,11 @@ paths:
                       data:
                         type: array
                         items:
-                          $ref: '#/components/schemas/User'
+                          $ref: '#/components/schemas/UserDirectoryEntry'
                       pagination:
                         $ref: ../baseline.yaml#/components/schemas/CursorPagination
+        '400':
+          $ref: ../baseline.yaml#/components/responses/Problem
         '401':
           $ref: ../baseline.yaml#/components/responses/Problem
         '403':
@@ -1084,6 +1121,8 @@ components:
             $ref: '#/components/schemas/PermissionCode'
         status:
           $ref: '#/components/schemas/UserStatus'
+        presence_status:
+          $ref: '#/components/schemas/UserPresenceStatus'
         must_change_password:
           type: boolean
         created_at:
@@ -1092,6 +1131,15 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    UserDirectoryEntry:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [presence_status]
+          properties:
+            presence_status:
+              $ref: '#/components/schemas/UserPresenceStatus'
 
     CreatedUser:
       type: object
