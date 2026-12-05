@@ -414,6 +414,77 @@ paths:
           $ref: ../baseline.yaml#/components/responses/Problem
       x-required-permissions: [user:manage]
 
+    get:
+      operationId: listUsers
+      summary: List human users
+      description: |
+        Requires `user:read`. Uses opaque cursor pagination; unknown query
+        parameters are rejected. Search is a trimmed, case-normalized prefix
+        match against username or email; an exact value also matches. Search
+        matches username OR email, while supplied role, account status, and
+        effective presence filters are combined with AND. Results are ordered
+        by user ID ascending. Effective presence is derived from account
+        status, presence preference, and live session leases. When
+        `presence_status` is supplied, its filter is applied before
+        pagination. Clients must omit the previous cursor whenever search or
+        filters change.
+      tags: [Users]
+      security:
+        - HumanAccessToken: []
+      parameters:
+        - name: search
+          in: query
+          required: false
+          description: Trimmed, case-normalized username or email prefix; exact values also match.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 254
+          example: alex
+        - name: role
+          in: query
+          required: false
+          description: Filter by exact IAM role.
+          schema:
+            $ref: '#/components/schemas/RoleCode'
+        - name: status
+          in: query
+          required: false
+          description: Filter by account status.
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: presence_status
+          in: query
+          required: false
+          description: Filter by effective presence derived from account status, preference, and live session leases.
+          schema:
+            $ref: '#/components/schemas/UserPresenceStatus'
+        - $ref: ../baseline.yaml#/components/parameters/PageSize
+        - $ref: ../baseline.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: A page of users.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/IamListResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/UserDirectoryEntry'
+                      pagination:
+                        $ref: ../baseline.yaml#/components/schemas/CursorPagination
+        '400':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '401':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '403':
+          $ref: ../baseline.yaml#/components/responses/Problem
+      x-required-permissions: [user:read]
+
   /api/v1/auth/account-setup:
     post:
       operationId: completeInitialAccountSetup
@@ -509,77 +580,6 @@ paths:
         '503':
           $ref: ../baseline.yaml#/components/responses/Problem
       x-required-permissions: [user:manage]
-
-    get:
-      operationId: listUsers
-      summary: List human users
-      description: |
-        Requires `user:read`. Uses opaque cursor pagination; unknown query
-        parameters are rejected. Search is a trimmed, case-normalized prefix
-        match against username or email; an exact value also matches. Search
-        matches username OR email, while supplied role, account status, and
-        effective presence filters are combined with AND. Results are ordered
-        by user ID ascending. Effective presence is derived from account
-        status, presence preference, and live session leases. When
-        `presence_status` is supplied, its filter is applied before
-        pagination. Clients must omit the previous cursor whenever search or
-        filters change.
-      tags: [Users]
-      security:
-        - HumanAccessToken: []
-      parameters:
-        - name: search
-          in: query
-          required: false
-          description: Trimmed, case-normalized username or email prefix; exact values also match.
-          schema:
-            type: string
-            minLength: 2
-            maxLength: 254
-          example: alex
-        - name: role
-          in: query
-          required: false
-          description: Filter by exact IAM role.
-          schema:
-            $ref: '#/components/schemas/RoleCode'
-        - name: status
-          in: query
-          required: false
-          description: Filter by account status.
-          schema:
-            $ref: '#/components/schemas/UserStatus'
-        - name: presence_status
-          in: query
-          required: false
-          description: Filter by effective presence derived from account status, preference, and live session leases.
-          schema:
-            $ref: '#/components/schemas/UserPresenceStatus'
-        - $ref: ../baseline.yaml#/components/parameters/PageSize
-        - $ref: ../baseline.yaml#/components/parameters/Cursor
-      responses:
-        '200':
-          description: A page of users.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/IamListResponse'
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/UserDirectoryEntry'
-                      pagination:
-                        $ref: ../baseline.yaml#/components/schemas/CursorPagination
-        '400':
-          $ref: ../baseline.yaml#/components/responses/Problem
-        '401':
-          $ref: ../baseline.yaml#/components/responses/Problem
-        '403':
-          $ref: ../baseline.yaml#/components/responses/Problem
-      x-required-permissions: [user:read]
 
   /api/v1/users/{user_id}:
     parameters:

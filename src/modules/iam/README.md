@@ -80,6 +80,11 @@ If an administrator changes the email while initial setup is pending, IAM
 revokes the old token in that profile-update transaction; the administrator
 must then resend setup email to the corrected address.
 
+Frontend implementation references: [account setup guide](../../../docs/local/engineering/account-setup-frontend-guide.md)
+and [scoped OpenAPI view](../../../api/v1/iam-account-setup.openapi.yaml).
+The full IAM contract remains authoritative for shared authentication and user
+profile operations used around this flow.
+
 The token expires after 24 hours by default (`IAM_SETUP_TOKEN_TTL_SECONDS`),
 and MongoDB removes the token record after expiry. The encrypted delivery copy
 is cleared after successful delivery or immediately when an admin resends or
