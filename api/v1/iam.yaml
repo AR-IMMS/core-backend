@@ -421,9 +421,11 @@ paths:
         match against username or email; an exact value also matches. Search
         matches username OR email, while supplied role, account status, and
         effective presence filters are combined with AND. Results are ordered
-        by user ID ascending. Presence is evaluated before pagination from the
-        account status, presence preference, and live session leases. Clients
-        must omit the previous cursor whenever search or filters change.
+        by user ID ascending. Effective presence is derived from account
+        status, presence preference, and live session leases. When
+        `presence_status` is supplied, its filter is applied before
+        pagination. Clients must omit the previous cursor whenever search or
+        filters change.
       tags: [Users]
       security:
         - HumanAccessToken: []
