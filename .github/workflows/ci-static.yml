@@ -27,5 +27,8 @@ jobs:
       - name: Architecture checker tests
         run: pnpm test:architecture
 
+      - name: Validate Ticket and IAM OpenAPI
+        run: pnpm exec redocly lint --extends spec api/v1/ticket.yaml api/v1/iam.yaml
+
       - name: Validate workflow syntax
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12

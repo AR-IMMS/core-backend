@@ -41,6 +41,19 @@ export const envSchema = z
       .max(5_000)
       .default(1_000),
 
+    // Optional until the Ticket integration module is composed. Its provider
+    // validates the complete configuration without exposing credential values.
+    TICKET_API_ENABLED: z.enum(['true', 'false']).optional(),
+    ZAMMAD_TICKET_CUSTOMER_ID: z.string().optional(),
+    ZAMMAD_SERVICE_USER_ID: z.string().optional(),
+    ZAMMAD_NON_HUMAN_USER_IDS: z.string().optional(),
+    ZAMMAD_INSTANCE_KEY: z.string().optional(),
+    ZAMMAD_PRIVATE_HTTP_ORIGIN: z.string().optional(),
+    ZAMMAD_BASE_URL: z.string().optional(),
+    ZAMMAD_API_TOKEN: z.string().optional(),
+    ZAMMAD_EXPECTED_GROUP_ID: z.string().optional(),
+    ZAMMAD_READ_TIMEOUT_MS: z.string().optional(),
+
     IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS: z.coerce
       .number()
       .int()
@@ -79,6 +92,8 @@ export const envSchema = z
       .default(30),
     IAM_BROWSER_ALLOWED_ORIGINS: z.string().default(''),
     IAM_BROWSER_COOKIE_SAME_SITE: z.enum(['lax', 'none']).default('lax'),
+    TICKET_EVIDENCE_DIRECTORY: z.string().min(1).optional(),
+    TICKET_EVIDENCE_SIGNING_KEY: z.string().min(32).optional(),
     IAM_BROWSER_CSRF_SECRET: z.string().min(32).optional(),
     IAM_BROWSER_CROSS_SITE_COMPATIBILITY_VALIDATED: z
       .enum(['true', 'false'])
