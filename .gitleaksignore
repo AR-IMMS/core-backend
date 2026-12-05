@@ -1,0 +1,2 @@
+# False positive: IAM authorization plan, non-secret documentation.
+fdbb1a6b217bbd22e81a1e679c90228a0d09d285:docs/superpowers/plans/2026-10-16-iam-http-authorization.md:generic-api-key:82

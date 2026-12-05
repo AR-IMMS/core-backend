@@ -1,0 +1,116 @@
+
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Allow reviewed release branches only
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/dev|refs/heads/main) ;;
+            *) echo 'Release requires dev or main' >&2; exit 1 ;;
+          esac
+
+  quality:
+    needs: validate-ref
+    uses: ./.github/workflows/ci.yml
+    with:
+      publish: true
+
+  publish:
+    name: Publish verified Docker image
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Download verified image
+        uses: actions/download-artifact@v4
+        with:
+          name: core-image
+          path: artifacts
+
+      - name: Load tested image
+        run: gzip -dc artifacts/core-image.tar.gz | docker load
+
+      - name: Authenticate GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish and record immutable digest
+        id: publish
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="${repository}:sha-${GITHUB_SHA}"
+
+          docker tag "core-ci:${GITHUB_SHA}" "$image"
+          docker push "$image"
+
+          digest=$(docker buildx imagetools inspect \
+            "$image" --format '{{json .Manifest}}' \
+            | jq -er '.digest')
+
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid registry manifest digest"
+            exit 1
+          fi
+
+          immutable="${repository}@${digest}"
+
+          printf "### Core release\n\n%s\n\n%s\n" \
+            "$image" "$immutable" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Published: $immutable"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Notify Infra of production image
+    if: github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint scoped Infra token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PROMOTION_APP_ID }}
+          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+          owner: AR-IMMS
+          repositories: ar-imms-infra
+          permission-contents: write
+      - name: Send immutable release event
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          jq -n --arg digest "$DIGEST" --arg commit "$GITHUB_SHA" \
+            '{event_type:"image-published",client_payload:{service:"core-backend",digest:$digest,commit:$commit,ref:"refs/heads/main"}}' \
+            | gh api --method POST repos/AR-IMMS/ar-imms-infra/dispatches --input -

@@ -1,62 +1,60 @@
+
 name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, feat/orchestration-platform]
   pull_request:
     branches: [main, dev]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      publish:
+        description: Export verified image for release
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: core-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  quality:
-    name: Quality gates
+  static:
+    uses: ./.github/workflows/ci-static.yml
+
+  unit:
+    uses: ./.github/workflows/ci-unit.yml
+
+  integration:
+    uses: ./.github/workflows/ci-integration.yml
+
+  security:
+    uses: ./.github/workflows/ci-security.yml
+
+  build:
+    uses: ./.github/workflows/ci-build.yml
+    with:
+      publish: ${{ inputs.publish || false }}
+
+  quality-gate:
+    name: quality-gate
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ always() }}
+    needs:
+      - static
+      - unit
+      - integration
+      - security
+      - build
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.9.0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22.22.3
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm exec eslint "{src,apps,libs,test}/**/*.ts"
-
-      - name: Unit tests
-        run: pnpm test:cov --runInBand
-
-      - name: Build
-        run: pnpm build
-
-      - name: Audit dependencies
-        run: pnpm audit --ignore-unfixable --audit-level moderate
-
-  secret-scan:
-    name: Scan pull request changes for secrets
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Check out pull request
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Scan commits introduced by this pull request
-        uses: trufflesecurity/trufflehog@main
-        with:
-          extra_args: --since-commit ${{ github.event.pull_request.base.sha }}
+      - name: Verify all quality gates
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e \
+            'all(.[]; .result == "success")'

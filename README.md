@@ -4,6 +4,48 @@ The Core Backend serves as the monolith backend for AR-IMMS. This repository foc
 
 > The repository is currently in its foundational bootstrap phase. Business modules will be added incrementally in vertical slices, complete with tests and corresponding contracts.
 
+### Documentation Structure
+
+```text
+docs/
+├── local/     # Repository-specific documentation
+└── shared/    # Shared documentation (Git Submodule)
+```
+
+- `docs/local/`: Documentation specific to this repository, such as implementation specs, module designs, technical notes, and repository-specific guides.
+- `docs/shared/`: Documentation shared across AR-IMMS repositories, such as product requirements, business flows, system architecture, API contracts, and common conventions.
+- Do not duplicate shared documentation in `docs/local/`.
+- Changes to shared documentation must be committed and pushed to the `shared-docs` repository.
+
+### Git Submodule Setup
+
+**Clone repository with submodules (recommended):**
+
+```bash
+git clone --recurse-submodules <repository-url>
+```
+
+**Initialize submodules after a normal clone:**
+
+```bash
+git submodule update --init --recursive
+```
+
+**Update shared documentation to the latest remote version:**
+
+```bash
+git submodule update --remote docs/shared
+```
+
+**After updating the submodule**, commit the new reference in the parent repository if the update is intended to be shared.
+
+```bash
+git add docs/shared
+git commit -m "docs: update shared documentation reference"
+```
+
+**Note:** `docs/shared` is pinned to a specific commit. Running `git pull` in the parent repository does not automatically update it to the latest upstream documentation.
+
 ## Initial Scope
 
 - **IAM** — Identity, authentication, and authorization.
@@ -61,6 +103,12 @@ pnpm install
 pnpm start:dev
 ```
 
+The Fleet integration is optional. To enable it, configure the Fleet HTTPS URL
+and paired client certificate/key settings described under [Local Fleet Manager
+integration](#local-fleet-manager-integration). Core validates business
+eligibility and stores operation and Asset–Agent association state; Fleet owns
+Agent enrollment, technical identity, credentials, and registry.
+
 Common verification commands:
 
 ```bash
@@ -68,30 +116,53 @@ pnpm lint
 pnpm test
 pnpm test:e2e
 pnpm build
+pnpm asset-topology:debug-room-map -- <room_id>
 ```
+
+For optional local demonstration data, run `pnpm db:migrate:mongo` against the
+configured MongoDB replica set, then `pnpm asset-topology:seed-example`. The
+seed adds two Sites, three Rooms, 18 placed Racks, and reserved walkway cells
+under the default Data Center. Rack names follow `R-<row>-<position>` within
+each Room (for example `R-E-02`); rack IDs remain globally unique. The command
+is repeatable: a complete existing example is left untouched, while partial
+example data causes an error rather than overwriting existing records. Inspect
+the maps with `pnpm asset-topology:debug-room-map -- example-room-main` (or
+`example-room-network` / `example-room-secondary`).
+
+The Room Map debug command reads the same Room-map query used by the API and prints a text grid, parent location names, and occupancy statistics. It is read-only and requires the configured database to be available.
 
 ### Local MongoDB and Readiness
 
-Docker Compose provides MongoDB for local development and readiness checks:
+Local deployment is managed by the separate `ar-imms-infra` repository. Use its
+`deploy/` Compose files and runbook to start the MongoDB `rs0` replica set.
+Core's `Dockerfile` remains the image build entrypoint; this repository does not
+own Compose stacks, PKI provisioning or persistent volumes.
 
-```bash
-docker compose up -d mongodb
-docker compose ps
+Configure the application with `MONGODB_URI=mongodb://localhost:27017/?replicaSet=rs0`
+and `MONGODB_DB_NAME=ar_imms_core` (or the values provided by Infra). Check
+`GET /health/ready` after starting the API.
+
+Transaction-backed integration/e2e tests use a separate database:
+
+```text
+MONGODB_TEST_URI=mongodb://localhost:27017/ar_imms_core_test?replicaSet=rs0
 ```
 
-The MongoDB health check waits for the database ping to succeed. Configure the
-application with `MONGODB_URI=mongodb://localhost:27017` and
-`MONGODB_DB_NAME=ar_imms_core`, then start the API and check
-`GET /health/ready`. Readiness reports healthy only when the MongoDB ping
-succeeds. Stop the local database with `docker compose down`; its data remains
-in the named `mongodb-data` volume.
+The e2e setup rejects URIs without a replica set or a database name ending in
+`_test`. Use the Infra isolated durability deployment for distributed tests;
+its MongoDB host port is `37017`. Never delete shared deployment volumes from Core.
 
 ### Logging
 
 The application uses Pino structured JSON logging on `stdout`, including HTTP
-request logs. Request serialization omits query strings and sensitive headers
-are redacted. Logs are available through the container or process output;
-centralized aggregation with Loki/Grafana is deferred to a later phase.
+request logs. Access logs include the method, query-stripped path, response
+status, content type, and duration for successful requests. Set `LOG_LEVEL` to
+`debug` to also log standard HTTP response envelopes for inspection; secret-like
+fields such as tokens, passwords, credentials, cookies, and API keys are
+redacted. Set `LOG_LEVEL` to `info` to disable response detail logs. Sensitive
+request headers are redacted at every level. Logs are available through the
+container or process output; centralized aggregation with Loki/Grafana is
+deferred to a later phase.
 
 ### Continuous Integration
 
@@ -136,3 +207,11 @@ Pull requests should target `dev`, including a brief description of changes and 
 - Do not place business logic into `shared` or `platform` purely for convenience of importing.
 - Update OpenAPI, README, or related documentation within the same Pull Request whenever contracts or setup instructions change.
 - Avoid adding abstractions before an actual use case explicitly requires them.
+
+### Deployment ownership
+
+Use `ar-imms-infra/deploy` for the combined Core, Fleet, MongoDB, Restate and
+observability deployment. Follow Infra's environment templates and runbook for
+TLS, service discovery, signing identity, deployment registration and local ports.
+Core provides the application Dockerfile and an isolated test-caller Dockerfile
+under `test/integration/fleet-durability/`; neither starts dependencies itself.

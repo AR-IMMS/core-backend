@@ -1,6 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 
 import type { LogLevel } from '@platform/config/logging.config';
+import type { RuntimeEnvironment } from '@platform/config/env-files';
 import { REQUEST_ID_HEADER } from '@platform/http/http.constants';
 
 interface SerializedRequest {
@@ -10,23 +13,62 @@ interface SerializedRequest {
 }
 
 interface SerializedResponse {
-  statusCode: number;
+  statusCode: number | null;
+  contentType?: string;
 }
 
-export function createPinoHttpOptions(level: LogLevel) {
+interface PinoSerializedResponse {
+  statusCode: number | null;
+  headers?: Record<string, number | string | string[] | undefined>;
+}
+
+export function createPinoHttpOptions(
+  level: LogLevel,
+  environment: RuntimeEnvironment = 'production',
+) {
   return {
     level,
+    customSuccessMessage: (
+      request: IncomingMessage,
+      response: ServerResponse,
+      responseTime: number,
+    ): string => {
+      const contentType = response.getHeader('content-type');
+      const responseType =
+        typeof contentType === 'string'
+          ? ` ${contentType.split(';', 1)[0]}`
+          : '';
+
+      return `${request.method ?? 'UNKNOWN'} ${stripQueryString(request.url)} -> ${response.statusCode}${responseType} (${Math.round(responseTime)} ms)`;
+    },
+    ...(environment === 'development'
+      ? {
+          transport: {
+            target: resolve(
+              process.cwd(),
+              'src/platform/observability/logging/pino-pretty.transport.cjs',
+            ),
+            options: {
+              colorize: true,
+              ignore: 'pid,hostname,context',
+              singleLine: true,
+              translateTime: 'SYS:HH:MM:ss',
+            },
+          },
+        }
+      : {}),
 
     genReqId: (_request: IncomingMessage, response: ServerResponse): string => {
       const requestId = response.getHeader(REQUEST_ID_HEADER);
 
-      if (typeof requestId !== 'string') {
-        throw new Error(
-          'Request context must set the request ID before Pino HTTP logging',
-        );
+      if (typeof requestId === 'string') {
+        return requestId;
       }
 
-      return requestId;
+      const generatedRequestId = randomUUID();
+      response.setHeader(REQUEST_ID_HEADER, generatedRequestId);
+
+      return generatedRequestId;
     },
 
     serializers: {
@@ -79,10 +121,13 @@ export function serializeRequest(
 }
 
 export function serializeResponse(
-  response: ServerResponse,
+  response: PinoSerializedResponse,
 ): SerializedResponse {
+  const contentType = response.headers?.['content-type'];
+
   return {
     statusCode: response.statusCode,
+    ...(typeof contentType === 'string' ? { contentType } : {}),
   };
 }
 

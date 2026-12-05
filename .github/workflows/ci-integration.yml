@@ -1,0 +1,44 @@
+name: Integration Tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-node
+
+      - name: Start isolated MongoDB replica set
+        run: |
+          docker compose -p core-ci -f test/fixtures/compose.mongo.yml up -d --wait --wait-timeout 180
+
+      - name: Run real MongoDB integration scripts serially
+        env:
+          MONGODB_TEST_URI: mongodb://127.0.0.1:27017/ar_imms_ci_test?replicaSet=rs0&directConnection=true
+          TS_NODE_TRANSPILE_ONLY: 'true'
+        run: |
+          set -euo pipefail
+          for script in test/*.integration.ts; do
+            # These two scripts are already exercised by the Jest E2E wrappers.
+            case "$script" in test/iam-provisioning.integration.ts|test/platform-events.integration.ts) continue ;; esac
+            echo "Running $script"
+            pnpm exec ts-node -r tsconfig-paths/register "$script"
+          done
+
+      - name: MongoDB E2E tests
+        env:
+          MONGODB_TEST_URI: mongodb://127.0.0.1:27017/ar_imms_ci_test?replicaSet=rs0&directConnection=true
+        run: pnpm test:e2e --runInBand
+
+      - name: Cleanup isolated infrastructure
+        if: always()
+        run: docker compose -p core-ci -f test/fixtures/compose.mongo.yml down -v

@@ -11,6 +11,129 @@ export const envSchema = z
       .default('info'),
 
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+    FLEET_MANAGER_BASE_URL: z
+      .string()
+      .trim()
+      .url()
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          url.protocol === 'https:' &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash
+        );
+      }, 'FLEET_MANAGER_BASE_URL must use HTTPS without credentials, query, or fragment')
+      .optional(),
+    FLEET_CLIENT_CERTIFICATE: z.string().min(1).optional(),
+    FLEET_CLIENT_KEY: z.string().min(1).optional(),
+    FLEET_CA_CERTIFICATE: z.string().min(1).optional(),
+    FLEET_CLIENT_CERTIFICATE_FILE: z.string().min(1).optional(),
+    FLEET_CLIENT_KEY_FILE: z.string().min(1).optional(),
+    FLEET_CA_CERTIFICATE_FILE: z.string().min(1).optional(),
+    FLEET_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
+    FLEET_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+    FLEET_MAX_RETRY_DELAY_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .max(5_000)
+      .default(1_000),
+
+    IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(30),
+
+    IAM_PRESENCE_LEASE_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(90),
+
+    IAM_JWT_PRIVATE_KEY: z.string().trim().min(1).optional(),
+    IAM_JWT_PUBLIC_KEY: z.string().trim().min(1).optional(),
+    IAM_JWT_ISSUER: z.string().trim().min(1).default('core-backend'),
+    IAM_JWT_AUDIENCE: z.string().trim().min(1).default('ar-imms-clients'),
+    IAM_ACCESS_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(900),
+    IAM_REFRESH_SESSION_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(604_800),
+    IAM_LOGIN_RATE_LIMIT_PER_MINUTE: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(5),
+    IAM_REFRESH_RATE_LIMIT_PER_MINUTE: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(30),
+    IAM_BROWSER_ALLOWED_ORIGINS: z.string().default(''),
+    IAM_BROWSER_COOKIE_SAME_SITE: z.enum(['lax', 'none']).default('lax'),
+    IAM_BROWSER_CSRF_SECRET: z.string().min(32).optional(),
+    IAM_BROWSER_CROSS_SITE_COMPATIBILITY_VALIDATED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+
+    IAM_BOOTSTRAP_USER_ID: z.string().trim().min(1).optional(),
+    IAM_BOOTSTRAP_USERNAME: z.string().trim().min(1).optional(),
+    IAM_BOOTSTRAP_EMAIL: z.string().trim().email().optional(),
+    IAM_BOOTSTRAP_PASSWORD: z.string().min(12).optional(),
+
+    MAIL_DRIVER: z.enum(['disabled', 'smtp', 'resend']).default('disabled'),
+    MAIL_FROM: z.string().trim().min(1).optional(),
+    MAIL_SMTP_HOST: z.string().trim().min(1).optional(),
+    MAIL_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    MAIL_SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+    MAIL_SMTP_USER: z.string().trim().min(1).optional(),
+    MAIL_SMTP_PASSWORD: z.string().min(1).optional(),
+    MAIL_API_KEY: z.string().trim().min(1).optional(),
+    MAIL_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+    IAM_ACCOUNT_SETUP_URL: z
+      .string()
+      .trim()
+      .url()
+      .refine((value) => {
+        const url = new URL(value);
+        const localHttpUrl =
+          url.protocol === 'http:' &&
+          (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+        return (
+          (url.protocol === 'https:' || localHttpUrl) &&
+          !url.username &&
+          !url.password &&
+          !url.hash
+        );
+      }, 'IAM_ACCOUNT_SETUP_URL must use HTTPS (or local HTTP) without credentials or fragment')
+      .optional(),
+    IAM_SETUP_TOKEN_ENCRYPTION_KEY: z
+      .string()
+      .regex(/^[A-Fa-f0-9]{64}$/)
+      .optional(),
+    IAM_SETUP_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(300)
+      .max(604_800)
+      .default(86_400),
+    IAM_ACCOUNT_SETUP_RATE_LIMIT_PER_MINUTE: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10),
 
     MONGODB_URI: z
       .string()
@@ -52,14 +175,248 @@ export const envSchema = z
         typeof value === 'string' && value.trim() === '' ? undefined : value,
       z.string().trim().url().optional(),
     ),
+
+    FLEET_UNLINK_API_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    FLEET_OPERATION_SUBMISSION_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/)
+      .optional(),
+    FLEET_ENROLLMENT_EVENT_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/)
+      .optional(),
+
+    // Restate orchestration configuration
+    RESTATE_INGRESS_URL: z
+      .string()
+      .trim()
+      .url()
+      .default('http://127.0.0.1:8080'),
+
+    RESTATE_HOST_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+
+    RESTATE_HOST_ADDRESS: z.string().trim().min(1).default('127.0.0.1'),
+
+    RESTATE_HOST_PORT: z.coerce.number().int().min(1).max(65535).default(9080),
+
+    RESTATE_SHUTDOWN_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10_000),
+
+    RESTATE_IDENTITY_KEYS: z
+      .string()
+      .default('')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((key) => key.trim())
+          .filter(Boolean),
+      ),
+
+    RESTATE_ALLOW_UNSIGNED_REQUESTS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
   })
   .superRefine((env, context) => {
+    const emailEnabled = env.MAIL_DRIVER !== 'disabled';
+    if (env.MAIL_DRIVER === 'smtp' && !env.MAIL_SMTP_HOST) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_SMTP_HOST'],
+        message: 'SMTP delivery requires MAIL_SMTP_HOST',
+      });
+    }
+    if (Boolean(env.MAIL_SMTP_USER) !== Boolean(env.MAIL_SMTP_PASSWORD)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_SMTP_USER'],
+        message:
+          'MAIL_SMTP_USER and MAIL_SMTP_PASSWORD must be configured together',
+      });
+    }
+    if (emailEnabled && !env.MAIL_FROM) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_FROM'],
+        message: 'Outbound email requires MAIL_FROM',
+      });
+    }
+    if (env.MAIL_DRIVER === 'resend' && !env.MAIL_API_KEY) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_API_KEY'],
+        message: 'Resend delivery requires MAIL_API_KEY',
+      });
+    }
+    if (emailEnabled && !env.IAM_ACCOUNT_SETUP_URL) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_ACCOUNT_SETUP_URL'],
+        message: 'Email setup delivery requires IAM_ACCOUNT_SETUP_URL',
+      });
+    }
+    if (emailEnabled && !env.IAM_SETUP_TOKEN_ENCRYPTION_KEY) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_SETUP_TOKEN_ENCRYPTION_KEY'],
+        message: 'Email setup delivery requires IAM_SETUP_TOKEN_ENCRYPTION_KEY',
+      });
+    }
+    if (
+      env.FLEET_UNLINK_API_ENABLED &&
+      (!env.FLEET_OPERATION_SUBMISSION_KEY ||
+        !env.RESTATE_HOST_ENABLED ||
+        env.RESTATE_ALLOW_UNSIGNED_REQUESTS)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_UNLINK_API_ENABLED'],
+        message:
+          'Unlink API requires authenticated submission and a signed Restate host',
+      });
+    }
+    if (
+      env.FLEET_ENROLLMENT_EVENT_KEY &&
+      (!env.RESTATE_HOST_ENABLED || env.RESTATE_ALLOW_UNSIGNED_REQUESTS)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_ENROLLMENT_EVENT_KEY'],
+        message: 'Enrollment events require a signed Restate host',
+      });
+    }
+    const inlineCertificate = Boolean(env.FLEET_CLIENT_CERTIFICATE);
+    const inlineKey = Boolean(env.FLEET_CLIENT_KEY);
+    const fileCertificate = Boolean(env.FLEET_CLIENT_CERTIFICATE_FILE);
+    const fileKey = Boolean(env.FLEET_CLIENT_KEY_FILE);
+    const hasInlineCredentials = inlineCertificate || inlineKey;
+    const hasFileCredentials = fileCertificate || fileKey;
+
+    if (inlineCertificate !== inlineKey || fileCertificate !== fileKey) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_CLIENT_CERTIFICATE'],
+        message:
+          'FLEET_CLIENT_CERTIFICATE and FLEET_CLIENT_KEY must be configured together',
+      });
+    }
+    if (hasInlineCredentials && hasFileCredentials) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_CLIENT_CERTIFICATE'],
+        message:
+          'Configure Fleet client credentials either inline or as files, not both',
+      });
+    }
+    if (env.FLEET_CA_CERTIFICATE && env.FLEET_CA_CERTIFICATE_FILE) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_CA_CERTIFICATE'],
+        message: 'Configure only one Fleet CA certificate source',
+      });
+    }
+    if (
+      env.FLEET_MANAGER_BASE_URL &&
+      !((inlineCertificate && inlineKey) || (fileCertificate && fileKey))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_MANAGER_BASE_URL'],
+        message:
+          'Fleet integration requires FLEET_CLIENT_CERTIFICATE and FLEET_CLIENT_KEY',
+      });
+    }
+    const browserOrigins = env.IAM_BROWSER_ALLOWED_ORIGINS.split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    for (const origin of browserOrigins) {
+      try {
+        const parsed = new URL(origin);
+        const localHttpOrigin =
+          parsed.protocol === 'http:' &&
+          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+        if (
+          parsed.origin !== origin ||
+          (parsed.protocol !== 'https:' && !localHttpOrigin)
+        ) {
+          throw new Error(
+            'origin must be an exact HTTPS origin (or local HTTP origin for development)',
+          );
+        }
+      } catch {
+        context.addIssue({
+          code: 'custom',
+          path: ['IAM_BROWSER_ALLOWED_ORIGINS'],
+          message:
+            'IAM_BROWSER_ALLOWED_ORIGINS must contain comma-separated exact HTTPS origins',
+        });
+        break;
+      }
+    }
+    if (browserOrigins.length > 0 && !env.IAM_BROWSER_CSRF_SECRET) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_BROWSER_CSRF_SECRET'],
+        message:
+          'Browser authentication origins require IAM_BROWSER_CSRF_SECRET',
+      });
+    }
+    if (
+      env.IAM_BROWSER_COOKIE_SAME_SITE === 'none' &&
+      !env.IAM_BROWSER_CROSS_SITE_COMPATIBILITY_VALIDATED
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_BROWSER_CROSS_SITE_COMPATIBILITY_VALIDATED'],
+        message:
+          'Cross-site browser cookies require explicit compatibility validation',
+      });
+    }
+    if (Boolean(env.IAM_JWT_PRIVATE_KEY) !== Boolean(env.IAM_JWT_PUBLIC_KEY)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_JWT_PRIVATE_KEY'],
+        message:
+          'IAM_JWT_PRIVATE_KEY and IAM_JWT_PUBLIC_KEY must be configured together',
+      });
+    }
+    if (
+      env.IAM_PRESENCE_LEASE_TTL_SECONDS <=
+      env.IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_PRESENCE_LEASE_TTL_SECONDS'],
+        message:
+          'IAM_PRESENCE_LEASE_TTL_SECONDS must exceed IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS',
+      });
+    }
     if (env.POSTGRES_POOL_MIN_SIZE > env.POSTGRES_POOL_MAX_SIZE) {
       context.addIssue({
         code: 'custom',
         path: ['POSTGRES_POOL_MIN_SIZE'],
         message:
           'POSTGRES_POOL_MIN_SIZE must not exceed POSTGRES_POOL_MAX_SIZE',
+      });
+    }
+    if (
+      env.RESTATE_ALLOW_UNSIGNED_REQUESTS &&
+      ['staging', 'production'].includes(env.NODE_ENV)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['RESTATE_ALLOW_UNSIGNED_REQUESTS'],
+        message:
+          'Unsigned Restate requests are not allowed in staging or production',
       });
     }
   });

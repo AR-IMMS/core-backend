@@ -1,0 +1,618 @@
+openapi: 3.1.0
+info:
+  title: AR-IMMS Fleet Management API
+  version: 1.0.0
+  description: Human-facing Fleet APIs. Enrollment synchronizes automatically after durable event delivery.
+    All endpoints require agent:manage.
+servers:
+- url: https://core.example.com
+  description: Example Core deployment; use the configured trusted origin
+components:
+  securitySchemes:
+    HumanAccessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Human IAM authentication; actual browser-cookie transport may also be supported by
+        Core.
+  schemas:
+    ProblemDetails:
+      type: object
+      description: Core Problem Details (RFC 9457) with a stable application error code.
+      required:
+      - type
+      - title
+      - status
+      - code
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        request_id:
+          type: string
+  responses:
+    Problem:
+      description: Failure described by the response status and application code
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://docs.ar-imms.dev/problems/fleet-unavailable
+            title: Fleet unavailable
+            status: 503
+            code: FLEET_UNAVAILABLE
+            detail: Fleet could not complete the requested operation.
+            request_id: req_01JEXAMPLE
+    RateLimitedProblem:
+      description: 'Optional response from a deployment edge when it applies rate limits.
+
+        Core does not implement rate limiting for these operations. Callers
+
+        should respect Retry-After when present.
+
+        '
+      headers:
+        Retry-After:
+          schema:
+            type: string
+          description: Number of seconds or HTTP-date
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+security:
+- HumanAccessToken: []
+paths:
+  /api/v1/fleet/invitations:
+    post:
+      operationId: requestFleetInvitation
+      summary: Create or replay an enrollment invitation
+      responses:
+        '201':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required:
+                    - operation_id
+                    - status
+                    properties:
+                      operation_id:
+                        type: string
+                        format: uuid
+                      invitation_id:
+                        type: string
+                      node_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum:
+                        - REQUEST_PENDING
+                        - PENDING
+                        - REDEEMED
+                        - CANCELLED
+                        - EXPIRED
+                        - REVOKED
+                        - UNKNOWN
+                      expires_at:
+                        type: string
+                        format: date-time
+                      invitation_token:
+                        type: string
+                        description: Present only while the invitation is pending and unexpired.
+                      installation_id:
+                        type: string
+                        format: uuid
+                  meta: &id003
+                    type: object
+                    properties:
+                      request_id: &id001
+                        type: string
+                    required:
+                    - request_id
+                required:
+                - data
+                - meta
+          headers:
+            Cache-Control:
+              schema: *id001
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+          pattern: ^[A-Za-z0-9._:-]+$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                node_id:
+                  type: string
+                  format: uuid
+              required:
+              - node_id
+  /api/v1/fleet/invitations/{invitationId}:
+    get:
+      operationId: getFleetInvitation
+      summary: Read progress without mutation or secrets
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      invitation_id: *id001
+                      operation_id: *id001
+                      node_id: *id001
+                      status:
+                        type: string
+                        enum:
+                        - REQUEST_PENDING
+                        - INVITATION_ISSUED
+                        - SYNC_PENDING
+                        - BOUND
+                        - REVOKED
+                        - CANCELLED
+                        - EXPIRED
+                        - UNKNOWN
+                      installation_id: &id002
+                        type:
+                        - string
+                        - 'null'
+                      binding_id: *id002
+                      expires_at: &id005
+                        type:
+                        - string
+                        - 'null'
+                        format: date-time
+                    required:
+                    - invitation_id
+                    - operation_id
+                    - node_id
+                    - status
+                    - installation_id
+                    - binding_id
+                    - expires_at
+                  meta: *id003
+                required:
+                - data
+                - meta
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: invitationId
+        in: path
+        required: true
+        schema: *id001
+  /api/v1/fleet/installations:
+    get:
+      operationId: listFleetInstallations
+      summary: List canonical Fleet installations with Core context
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: &id004
+                      type: object
+                      properties:
+                        installation_id: *id001
+                        status:
+                          type: string
+                          enum:
+                          - ACTIVE
+                          - REVOKED
+                          - UNKNOWN
+                        node:
+                          oneOf:
+                          - type: object
+                            properties:
+                              id: *id001
+                              name: *id002
+                            required:
+                            - id
+                            - name
+                          - type: 'null'
+                        binding:
+                          oneOf:
+                          - type: object
+                            properties:
+                              id: *id001
+                              status:
+                                type: string
+                                enum:
+                                - active
+                                - revoked
+                            required:
+                            - id
+                            - status
+                          - type: 'null'
+                      required:
+                      - installation_id
+                      - status
+                      - node
+                      - binding
+                  meta: *id003
+                  pagination: &id006
+                    type: object
+                    properties:
+                      type:
+                        const: cursor
+                      next_cursor: *id002
+                    required:
+                    - type
+                    - next_cursor
+                required:
+                - data
+                - meta
+                - pagination
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - &id007
+        name: node_id
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - &id008
+        name: cursor
+        in: query
+        schema: *id001
+      - &id009
+        name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - REVOKED
+  /api/v1/fleet/installations/{installationId}:
+    get:
+      operationId: getFleetInstallation
+      summary: Read one canonical installation
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: *id004
+                  meta: *id003
+                required:
+                - data
+                - meta
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: installationId
+        in: path
+        required: true
+        schema: *id001
+  /api/v1/fleet/bindings:
+    get:
+      operationId: listFleetBindings
+      summary: List Core business associations
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: &id010
+                      type: object
+                      properties:
+                        binding_id: *id001
+                        invitation_id: *id001
+                        installation_id: *id001
+                        node_id: *id001
+                        status:
+                          type: string
+                          enum:
+                          - active
+                          - revoked
+                        created_at: &id013
+                          type: string
+                          format: date-time
+                        revoked_at: *id005
+                        revocation_operation_id: *id002
+                      required:
+                      - binding_id
+                      - invitation_id
+                      - installation_id
+                      - node_id
+                      - status
+                      - created_at
+                      - revoked_at
+                      - revocation_operation_id
+                  meta: *id003
+                  pagination: *id006
+                required:
+                - data
+                - meta
+                - pagination
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - *id007
+      - *id008
+      - *id009
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - active
+          - revoked
+      - name: installation_id
+        in: query
+        schema: *id001
+  /api/v1/fleet/bindings/{bindingId}:
+    get:
+      operationId: getFleetBinding
+      summary: Read exact business association
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: *id010
+                  meta: *id003
+                required:
+                - data
+                - meta
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: bindingId
+        in: path
+        required: true
+        schema: *id001
+  /api/v1/fleet/bindings/{bindingId}/unlink:
+    post:
+      operationId: requestFleetUnlink
+      summary: Submit or return the existing unlink operation
+      responses:
+        '202':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      operation_id: &id011
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                      binding_id: *id001
+                      status: &id012
+                        type: string
+                        enum:
+                        - ACCEPTED
+                        - RUNNING
+                        - COMPLETED
+                        - REJECTED
+                        - REQUIRES_ATTENTION
+                    required:
+                    - operation_id
+                    - binding_id
+                    - status
+                  meta: *id003
+                required:
+                - data
+                - meta
+          headers:
+            Location:
+              schema: *id001
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: bindingId
+        in: path
+        required: true
+        schema: *id001
+  /api/v1/fleet/operations/{operationId}:
+    get:
+      operationId: getFleetOperation
+      summary: Read retained execution status
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      operation_id: *id011
+                      type:
+                        const: AGENT_UNLINK
+                      target:
+                        type: object
+                        properties:
+                          type:
+                            const: BINDING
+                          id: *id001
+                        required:
+                        - type
+                        - id
+                      status: *id012
+                      requested_at: *id013
+                      completed_at: *id005
+                      error:
+                        oneOf:
+                        - type: object
+                          properties:
+                            code: *id001
+                          required:
+                          - code
+                        - type: 'null'
+                    required:
+                    - operation_id
+                    - type
+                    - target
+                    - status
+                    - requested_at
+                    - completed_at
+                    - error
+                  meta: *id003
+                required:
+                - data
+                - meta
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: operationId
+        in: path
+        required: true
+        schema: *id011
