@@ -3,6 +3,8 @@ name: Release
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -33,6 +35,8 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
 
     permissions:
       contents: read
@@ -56,6 +60,7 @@ jobs:
             -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Publish and record immutable digest
+        id: publish
         shell: bash
         run: |
           set -euo pipefail
@@ -81,3 +86,31 @@ jobs:
             "$image" "$immutable" >> "$GITHUB_STEP_SUMMARY"
 
           echo "Published: $immutable"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Notify Infra of production image
+    if: github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint scoped Infra token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PROMOTION_APP_ID }}
+          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+          owner: AR-IMMS
+          repositories: ar-imms-infra
+          permission-contents: write
+      - name: Send immutable release event
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          jq -n --arg digest "$DIGEST" --arg commit "$GITHUB_SHA" \
+            '{event_type:"image-published",client_payload:{service:"core-backend",digest:$digest,commit:$commit,ref:"refs/heads/main"}}' \
+            | gh api --method POST repos/AR-IMMS/ar-imms-infra/dispatches --input -
