@@ -14,6 +14,14 @@ export interface BusinessFactSubscription<
   readonly eventVersion: TVersion;
 }
 
+/** Optional finite retry schedule for one consumer; delay index 0 follows attempt 1. */
+export interface EventConsumerRetryPolicy {
+  /** Total attempts, including the initial delivery. */
+  readonly maxAttempts: number;
+  /** Delay after each non-terminal attempt; length must equal maxAttempts - 1. */
+  readonly retryDelaysMs: readonly number[];
+}
+
 /**
  * Consumer port for one typed Business Fact at a time.
  * @example `class AuditConsumer implements EventConsumerPort<AuditFact> { ... }`
@@ -28,6 +36,8 @@ export interface EventConsumerPort<
     TFact['event_type'],
     TFact['event_version']
   >[];
+  /** Omit to retain the platform relay's existing unbounded backoff policy. */
+  readonly retryPolicy?: EventConsumerRetryPolicy;
 
   /**
    * Applies the fact and resolves only after its durable effect has committed.
@@ -44,6 +54,7 @@ export interface EventConsumerRegistration {
   readonly consumerId: string;
   /** Exact event subscriptions used to initialize delivery progress. */
   readonly subscriptions: readonly BusinessFactSubscription[];
+  readonly retryPolicy?: EventConsumerRetryPolicy;
 }
 
 /**

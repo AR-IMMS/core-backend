@@ -4,7 +4,7 @@ import {
   businessFactVersion,
   type BusinessFactEnvelope,
 } from '../../../domain/business-fact-envelope';
-import { OutboxEntrySchema } from '../outbox.schema';
+import { OUTBOX_DELIVERY_STATES, OutboxEntrySchema } from '../outbox.schema';
 import { MongoOutboxStore, type MongoOutboxModel } from '../mongo-outbox.store';
 
 jest.mock('node:crypto', () => ({ randomUUID: () => 'claim-1' }));
@@ -210,7 +210,7 @@ describe('MongoOutboxStore', () => {
       deliveries: {
         $elemMatch: {
           consumerId: 'audit',
-          state: { $ne: 'delivered' },
+          state: { $nin: ['delivered', 'failed'] },
         },
       },
     });
@@ -376,6 +376,53 @@ describe('MongoOutboxStore', () => {
           'deliveries.$.state': 'retryable',
           'deliveries.$.failedAt': failedAt,
           'deliveries.$.nextAttemptAt': nextAttemptAt,
+          'deliveries.$.claimId': null,
+          'deliveries.$.leaseExpiresAt': null,
+        },
+      },
+    );
+  });
+
+  test('records terminal delivery failure with only a safe error code', async () => {
+    const updateOne = jest.fn().mockReturnValue({
+      exec: () =>
+        Promise.resolve({
+          acknowledged: true,
+          matchedCount: 1,
+          modifiedCount: 1,
+        }),
+    });
+    const store = new MongoOutboxStore({
+      updateOne,
+    } as unknown as MongoOutboxModel);
+    const claim = {
+      claimId: 'claim-3',
+      fact,
+      consumerId: 'email',
+      attemptCount: 4,
+      leaseExpiresAt: new Date('2026-10-08T00:01:00.000Z'),
+    };
+    const failedAt = new Date('2026-10-08T00:00:25.000Z');
+
+    await store.markFailed(claim, { failedAt, errorCode: 'SMTP_UNAVAILABLE' });
+
+    expect(OUTBOX_DELIVERY_STATES).toContain('failed');
+    expect(updateOne).toHaveBeenCalledWith(
+      {
+        'fact.event_id': fact.event_id,
+        deliveries: {
+          $elemMatch: {
+            consumerId: 'email',
+            claimId: 'claim-3',
+            state: 'claimed',
+          },
+        },
+      },
+      {
+        $set: {
+          'deliveries.$.state': 'failed',
+          'deliveries.$.failedAt': failedAt,
+          'deliveries.$.lastErrorCode': 'SMTP_UNAVAILABLE',
           'deliveries.$.claimId': null,
           'deliveries.$.leaseExpiresAt': null,
         },

@@ -11,6 +11,7 @@ export class EventConsumerRegistry implements EventConsumerDispatchPort {
     string,
     {
       readonly subscriptions: readonly EventConsumerPort['subscriptions'][number][];
+      readonly retryPolicy?: EventConsumerPort['retryPolicy'];
       readonly handle: EventConsumerPort['handle'];
     }
   >();
@@ -56,6 +57,20 @@ export class EventConsumerRegistry implements EventConsumerDispatchPort {
           eventVersion: subscription.eventVersion,
         };
       });
+      const retryPolicy = consumer.retryPolicy;
+      if (
+        retryPolicy &&
+        (!Number.isSafeInteger(retryPolicy.maxAttempts) ||
+          retryPolicy.maxAttempts < 1 ||
+          retryPolicy.retryDelaysMs.length !== retryPolicy.maxAttempts - 1 ||
+          retryPolicy.retryDelaysMs.some(
+            (delay) => !Number.isSafeInteger(delay) || delay < 1,
+          ))
+      ) {
+        throw new TypeError(
+          `Consumer "${consumerId}" has an invalid retry policy`,
+        );
+      }
       const subscriptionKeys = subscriptions.map(
         ({ eventType, eventVersion }) => `${eventType}:${eventVersion}`,
       );
@@ -67,9 +82,28 @@ export class EventConsumerRegistry implements EventConsumerDispatchPort {
 
       this.consumersById.set(consumerId, {
         subscriptions,
+        ...(retryPolicy === undefined
+          ? {}
+          : {
+              retryPolicy: {
+                maxAttempts: retryPolicy.maxAttempts,
+                retryDelaysMs: [...retryPolicy.retryDelaysMs],
+              },
+            }),
         handle: (fact) => consumer.handle(fact),
       });
-      registrations.push({ consumerId, subscriptions });
+      registrations.push({
+        consumerId,
+        subscriptions,
+        ...(retryPolicy === undefined
+          ? {}
+          : {
+              retryPolicy: {
+                maxAttempts: retryPolicy.maxAttempts,
+                retryDelaysMs: [...retryPolicy.retryDelaysMs],
+              },
+            }),
+      });
     }
 
     this.consumerRegistrations = registrations;
@@ -86,6 +120,14 @@ export class EventConsumerRegistry implements EventConsumerDispatchPort {
         eventType: subscription.eventType,
         eventVersion: subscription.eventVersion,
       })),
+      ...(registration.retryPolicy === undefined
+        ? {}
+        : {
+            retryPolicy: {
+              maxAttempts: registration.retryPolicy.maxAttempts,
+              retryDelaysMs: [...registration.retryPolicy.retryDelaysMs],
+            },
+          }),
     }));
   }
 

@@ -122,6 +122,7 @@ describe('Platform Events contracts', () => {
       claimEligibleDeliveries: () => Promise.resolve([claim]),
       markDelivered,
       markRetryableFailure: () => Promise.resolve(),
+      markFailed: () => Promise.resolve(),
     };
 
     const [delivery] = await deliveryPort.claimEligibleDeliveries({

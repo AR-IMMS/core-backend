@@ -8,6 +8,7 @@ import type {
   OutboxDeliveryClaim,
   OutboxDeliveryPort,
   RetryableDeliveryFailure,
+  TerminalDeliveryFailure,
 } from '../../application/ports/outbox-delivery.port';
 import type { OutboxWriterPort } from '../../application/ports/outbox-writer.port';
 import type { UnitOfWorkContext } from '../../application/ports/unit-of-work.port';
@@ -295,6 +296,38 @@ export class MongoOutboxStore implements OutboxWriterPort, OutboxDeliveryPort {
     this.ensureClaimWasUpdated(updateResult.matchedCount);
   }
 
+  /** @inheritdoc */
+  async markFailed(
+    claim: OutboxDeliveryClaim,
+    failure: TerminalDeliveryFailure,
+  ): Promise<void> {
+    const updateResult = await this.outboxModel
+      .updateOne(
+        {
+          'fact.event_id': claim.fact.event_id,
+          deliveries: {
+            $elemMatch: {
+              consumerId: claim.consumerId,
+              claimId: claim.claimId,
+              state: 'claimed',
+            },
+          },
+        },
+        {
+          $set: {
+            'deliveries.$.state': 'failed',
+            'deliveries.$.failedAt': failure.failedAt,
+            'deliveries.$.lastErrorCode': failure.errorCode,
+            'deliveries.$.claimId': null,
+            'deliveries.$.leaseExpiresAt': null,
+          },
+        },
+      )
+      .exec();
+
+    this.ensureClaimWasUpdated(updateResult.matchedCount);
+  }
+
   private async initializeConsumerDeliveries(
     query: EligibleDeliveryQuery,
     matchingFactsFilter: MongoFilter,
@@ -349,7 +382,7 @@ export class MongoOutboxStore implements OutboxWriterPort, OutboxDeliveryPort {
         deliveries: {
           $elemMatch: {
             consumerId,
-            state: { $ne: 'delivered' },
+            state: { $nin: ['delivered', 'failed'] },
           },
         },
       })
