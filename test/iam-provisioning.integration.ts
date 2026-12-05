@@ -94,7 +94,10 @@ async function main(): Promise<void> {
         let nextId = 0;
         return () => `iam-provisioning-${++nextId}`;
       })(),
-      () => 'setup-token-for-integration',
+      (() => {
+        let nextTokenId = 0;
+        return () => `setup-token-for-integration-${++nextTokenId}`;
+      })(),
       undefined,
       () => 'unusable-password-for-integration',
     );
