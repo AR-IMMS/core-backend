@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/unbound-method -- Jest matchers inspect mocked methods. */
 import type {
   EventConsumerDispatchPort,
   EventConsumerRegistration,
@@ -62,6 +63,7 @@ describe('OutboxRelayService', () => {
       claimEligibleDeliveries: jest.fn().mockResolvedValue([delivery]),
       markDelivered: jest.fn().mockResolvedValue(undefined),
       markRetryableFailure: jest.fn().mockResolvedValue(undefined),
+      markFailed: jest.fn().mockResolvedValue(undefined),
     };
     const dispatch: jest.Mocked<EventConsumerDispatchPort> = {
       registrations: jest.fn().mockReturnValue([consumer('audit')]),
@@ -90,6 +92,7 @@ describe('OutboxRelayService', () => {
         .mockResolvedValueOnce([claim(event, 'search', 2)]),
       markDelivered: jest.fn().mockResolvedValue(undefined),
       markRetryableFailure: jest.fn().mockResolvedValue(undefined),
+      markFailed: jest.fn().mockResolvedValue(undefined),
     };
     const dispatch: jest.Mocked<EventConsumerDispatchPort> = {
       registrations: jest
@@ -123,6 +126,98 @@ describe('OutboxRelayService', () => {
     expect(outbox.markDelivered.mock.calls).toHaveLength(2);
   });
 
+  test('uses a consumer retry schedule and marks its final failed attempt terminally', async () => {
+    const delivery = claim(fact('event-email', 'setup-1', 1), 'email', 4);
+    const markFailed = jest.fn().mockResolvedValue(undefined);
+    const policy = {
+      maxAttempts: 4,
+      retryDelaysMs: [3_000, 6_000, 12_000],
+    } as const;
+    const outbox = {
+      claimEligibleDeliveries: jest.fn().mockResolvedValue([delivery]),
+      markDelivered: jest.fn().mockResolvedValue(undefined),
+      markRetryableFailure: jest.fn().mockResolvedValue(undefined),
+      markFailed,
+    } as unknown as OutboxDeliveryPort;
+    const dispatch: EventConsumerDispatchPort = {
+      registrations: () => [
+        {
+          ...consumer('email'),
+          retryPolicy: policy,
+        },
+      ],
+      dispatch: jest.fn().mockRejectedValue(new Error('SMTP secret leaked')),
+    };
+    const relay = new OutboxRelayService(outbox, dispatch, 10);
+
+    const result = await relay.runOnce(startTime);
+
+    expect(result).toEqual({ claimed: 1, delivered: 0, failed: 1 });
+    expect(markFailed).toHaveBeenCalledWith(delivery, {
+      failedAt: startTime,
+      errorCode: 'DELIVERY_FAILED',
+    });
+  });
+
+  test('schedules the configured delay after each non-terminal email failure', async () => {
+    const deliveries = [1, 2, 3].map((attempt) =>
+      claim(fact('event-email', 'setup-1', 1), 'email', attempt),
+    );
+    const outbox = {
+      claimEligibleDeliveries: jest
+        .fn()
+        .mockResolvedValueOnce([deliveries[0]])
+        .mockResolvedValueOnce([deliveries[1]])
+        .mockResolvedValueOnce([deliveries[2]]),
+      markDelivered: jest.fn().mockResolvedValue(undefined),
+      markRetryableFailure: jest.fn().mockResolvedValue(undefined),
+      markFailed: jest.fn().mockResolvedValue(undefined),
+    } as unknown as OutboxDeliveryPort;
+    const policy = {
+      maxAttempts: 4,
+      retryDelaysMs: [3_000, 6_000, 12_000],
+    } as const;
+    const dispatch: EventConsumerDispatchPort = {
+      registrations: () => [
+        {
+          ...consumer('email'),
+          retryPolicy: policy,
+        },
+      ],
+      dispatch: jest.fn().mockRejectedValue(new Error('temporary failure')),
+    };
+    const relay = new OutboxRelayService(outbox, dispatch, 10);
+
+    await relay.runOnce(startTime);
+    await relay.runOnce(startTime);
+    await relay.runOnce(startTime);
+
+    expect(outbox.markRetryableFailure).toHaveBeenNthCalledWith(
+      1,
+      deliveries[0],
+      {
+        failedAt: startTime,
+        nextAttemptAt: new Date(startTime.getTime() + 3_000),
+      },
+    );
+    expect(outbox.markRetryableFailure).toHaveBeenNthCalledWith(
+      2,
+      deliveries[1],
+      {
+        failedAt: startTime,
+        nextAttemptAt: new Date(startTime.getTime() + 6_000),
+      },
+    );
+    expect(outbox.markRetryableFailure).toHaveBeenNthCalledWith(
+      3,
+      deliveries[2],
+      {
+        failedAt: startTime,
+        nextAttemptAt: new Date(startTime.getTime() + 12_000),
+      },
+    );
+  });
+
   test('does not turn acknowledgement persistence failure into a handler failure', async () => {
     const delivery = claim(fact('event-1', 'asset-1', 1), 'audit');
     const outbox: jest.Mocked<OutboxDeliveryPort> = {
@@ -131,6 +226,7 @@ describe('OutboxRelayService', () => {
         .fn()
         .mockRejectedValue(new Error('Mongo unavailable')),
       markRetryableFailure: jest.fn().mockResolvedValue(undefined),
+      markFailed: jest.fn().mockResolvedValue(undefined),
     };
     const dispatch: jest.Mocked<EventConsumerDispatchPort> = {
       registrations: jest.fn().mockReturnValue([consumer('audit')]),
@@ -149,6 +245,7 @@ describe('OutboxRelayService', () => {
       claimEligibleDeliveries: jest.fn().mockResolvedValue([]),
       markDelivered: jest.fn().mockResolvedValue(undefined),
       markRetryableFailure: jest.fn().mockResolvedValue(undefined),
+      markFailed: jest.fn().mockResolvedValue(undefined),
     };
     const dispatch: jest.Mocked<EventConsumerDispatchPort> = {
       registrations: jest.fn().mockReturnValue([consumer('audit')]),

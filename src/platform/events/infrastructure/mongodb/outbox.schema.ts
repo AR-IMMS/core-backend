@@ -11,6 +11,7 @@ export const OUTBOX_DELIVERY_STATES = [
   'claimed',
   'retryable',
   'delivered',
+  'failed',
 ] as const;
 
 export type OutboxDeliveryState = (typeof OUTBOX_DELIVERY_STATES)[number];
@@ -49,6 +50,9 @@ export class OutboxDeliveryRecord {
 
   @Prop({ type: Date, default: null })
   completedAt!: Date | null;
+
+  @Prop({ type: String, default: null })
+  lastErrorCode!: string | null;
 }
 
 export const OutboxDeliverySchema =

@@ -90,6 +90,51 @@ export const envSchema = z
     IAM_BOOTSTRAP_EMAIL: z.string().trim().email().optional(),
     IAM_BOOTSTRAP_PASSWORD: z.string().min(12).optional(),
 
+    MAIL_DRIVER: z.enum(['disabled', 'smtp', 'resend']).default('disabled'),
+    MAIL_FROM: z.string().trim().min(1).optional(),
+    MAIL_SMTP_HOST: z.string().trim().min(1).optional(),
+    MAIL_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    MAIL_SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+    MAIL_SMTP_USER: z.string().trim().min(1).optional(),
+    MAIL_SMTP_PASSWORD: z.string().min(1).optional(),
+    MAIL_API_KEY: z.string().trim().min(1).optional(),
+    MAIL_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+    IAM_ACCOUNT_SETUP_URL: z
+      .string()
+      .trim()
+      .url()
+      .refine((value) => {
+        const url = new URL(value);
+        const localHttpUrl =
+          url.protocol === 'http:' &&
+          (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+        return (
+          (url.protocol === 'https:' || localHttpUrl) &&
+          !url.username &&
+          !url.password &&
+          !url.hash
+        );
+      }, 'IAM_ACCOUNT_SETUP_URL must use HTTPS (or local HTTP) without credentials or fragment')
+      .optional(),
+    IAM_SETUP_TOKEN_ENCRYPTION_KEY: z
+      .string()
+      .regex(/^[A-Fa-f0-9]{64}$/)
+      .optional(),
+    IAM_SETUP_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(300)
+      .max(604_800)
+      .default(86_400),
+    IAM_ACCOUNT_SETUP_RATE_LIMIT_PER_MINUTE: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10),
+
     MONGODB_URI: z
       .string()
       .trim()
@@ -182,6 +227,50 @@ export const envSchema = z
       .transform((value) => value === 'true'),
   })
   .superRefine((env, context) => {
+    const emailEnabled = env.MAIL_DRIVER !== 'disabled';
+    if (env.MAIL_DRIVER === 'smtp' && !env.MAIL_SMTP_HOST) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_SMTP_HOST'],
+        message: 'SMTP delivery requires MAIL_SMTP_HOST',
+      });
+    }
+    if (Boolean(env.MAIL_SMTP_USER) !== Boolean(env.MAIL_SMTP_PASSWORD)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_SMTP_USER'],
+        message:
+          'MAIL_SMTP_USER and MAIL_SMTP_PASSWORD must be configured together',
+      });
+    }
+    if (emailEnabled && !env.MAIL_FROM) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_FROM'],
+        message: 'Outbound email requires MAIL_FROM',
+      });
+    }
+    if (env.MAIL_DRIVER === 'resend' && !env.MAIL_API_KEY) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAIL_API_KEY'],
+        message: 'Resend delivery requires MAIL_API_KEY',
+      });
+    }
+    if (emailEnabled && !env.IAM_ACCOUNT_SETUP_URL) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_ACCOUNT_SETUP_URL'],
+        message: 'Email setup delivery requires IAM_ACCOUNT_SETUP_URL',
+      });
+    }
+    if (emailEnabled && !env.IAM_SETUP_TOKEN_ENCRYPTION_KEY) {
+      context.addIssue({
+        code: 'custom',
+        path: ['IAM_SETUP_TOKEN_ENCRYPTION_KEY'],
+        message: 'Email setup delivery requires IAM_SETUP_TOKEN_ENCRYPTION_KEY',
+      });
+    }
     if (
       env.FLEET_UNLINK_API_ENABLED &&
       (!env.FLEET_OPERATION_SUBMISSION_KEY ||

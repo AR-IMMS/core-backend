@@ -67,6 +67,28 @@ describe('EventConsumerRegistry', () => {
     ]);
   });
 
+  test('exposes a defensive copy of consumer retry policy in registration', () => {
+    const retryPolicy = {
+      maxAttempts: 4,
+      retryDelaysMs: [3_000, 6_000, 12_000],
+    } as const;
+    const emailConsumer = {
+      ...makeConsumer('email', [
+        { eventType: 'asset.updated', eventVersion: versionOne },
+      ]),
+      retryPolicy,
+    };
+    const registry = new EventConsumerRegistry([emailConsumer]);
+
+    const registration = registry.registrations()[0];
+
+    expect(registration?.retryPolicy).toEqual(retryPolicy);
+    expect(registration?.retryPolicy).not.toBe(retryPolicy);
+    expect(registration?.retryPolicy?.retryDelaysMs).not.toBe(
+      retryPolicy.retryDelaysMs,
+    );
+  });
+
   test('rejects a fact version the selected consumer does not declare', async () => {
     const handle = jest.fn().mockResolvedValue(undefined);
     const registry = new EventConsumerRegistry([

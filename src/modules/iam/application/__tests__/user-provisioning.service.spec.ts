@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- Jest asymmetric matchers are typed as any. */
+/* eslint-disable @typescript-eslint/unbound-method -- Jest matchers inspect mocked methods. */
 import type { OutboxWriterPort } from '@platform/events';
 import type { UnitOfWorkPort } from '@platform/events';
 
@@ -7,15 +8,24 @@ import type {
   HumanSessionStorePort,
 } from '../ports/human-auth-store.port';
 import type { PasswordHasherPort } from '../ports/password-hasher.port';
+import type { UserSetupTokenStorePort } from '../ports/user-setup-token-store.port';
+import type { SetupTokenCipherPort } from '../ports/setup-token-cipher.port';
 import { UserProvisioningService } from '../user-provisioning.service';
 
 describe('UserProvisioningService', () => {
   /** It persists only a password hash and atomically audits a provisioned user. */
-  test('creates an admin-provisioned user with a one-time temporary password', async () => {
+  test('creates a user and setup email fact without returning a temporary password', async () => {
     const context = {} as Parameters<Parameters<UnitOfWorkPort['run']>[0]>[0];
     const store = makeStore();
     const hasher = makeHasher();
     const outbox = { append: jest.fn().mockResolvedValue(undefined) };
+    const setupTokens = makeSetupTokenStore();
+    const cipher: SetupTokenCipherPort = {
+      encrypt: jest
+        .fn()
+        .mockReturnValue({ ciphertext: 'sealed', iv: 'iv', authTag: 'tag' }),
+      decrypt: jest.fn(),
+    };
     const unitOfWork: UnitOfWorkPort = {
       run: jest.fn(async (operation) => operation(context)),
     };
@@ -24,9 +34,15 @@ describe('UserProvisioningService', () => {
       hasher,
       unitOfWork,
       outbox as OutboxWriterPort,
+      setupTokens,
+      cipher,
+      true,
+      86_400,
       () => new Date('2026-10-15T12:00:00.000Z'),
       () => 'user-2',
-      () => 'temporary-secret',
+      () => 'raw-setup-token',
+      () => 'setup-request-1',
+      () => 'unusable-random-password',
     );
 
     const result = await service.createUser({
@@ -43,11 +59,9 @@ describe('UserProvisioningService', () => {
       role: 'OPERATOR',
       status: 'ACTIVE',
       mustChangePassword: true,
-      temporaryPassword: 'temporary-secret',
     });
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- Jest inspects the mock function and never invokes it without its owner.
     expect(jest.mocked(hasher.hash).mock.calls).toContainEqual([
-      'temporary-secret',
+      'unusable-random-password',
     ]);
     expect(store.createProvisionedUser).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -82,6 +96,28 @@ describe('UserProvisioningService', () => {
       }),
       context,
     );
+    expect(setupTokens.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        setupRequestId: 'setup-request-1',
+        userId: 'user-2',
+        email: 'new@example.test',
+        tokenHash: expect.any(String),
+        encryptedToken: { ciphertext: 'sealed', iv: 'iv', authTag: 'tag' },
+      }),
+      context,
+    );
+    expect(outbox.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: 'iam.user.setup_requested',
+        resource: {
+          type: 'iam.user.setup_request',
+          id: 'setup-request-1',
+          sequence: 1,
+        },
+        payload: expect.not.objectContaining({ token: expect.anything() }),
+      }),
+      context,
+    );
   });
 
   /** It stops before writing account data when the user sequence has changed. */
@@ -102,6 +138,29 @@ describe('UserProvisioningService', () => {
     expect(outbox.append).not.toHaveBeenCalled();
   });
 
+  test('does not create an account while email delivery is disabled', async () => {
+    const store = makeStore();
+    const service = new UserProvisioningService(
+      store,
+      makeHasher(),
+      { run: jest.fn() },
+      { append: jest.fn() },
+      makeSetupTokenStore(),
+      { encrypt: jest.fn(), decrypt: jest.fn() },
+      false,
+    );
+
+    await expect(
+      service.createUser({
+        actorUserId: 'admin-1',
+        username: 'Operator',
+        email: 'operator@example.test',
+        role: 'OPERATOR',
+      }),
+    ).rejects.toThrow('Account setup email delivery is not configured');
+    expect(store.createProvisionedUser).not.toHaveBeenCalled();
+  });
+
   /** It makes initial-admin bootstrap idempotent if any IT Admin already exists. */
   test('does not create or audit a second initial administrator', async () => {
     const store = makeStore();
@@ -113,7 +172,6 @@ describe('UserProvisioningService', () => {
     await expect(service.bootstrapInitialAdmin({})).resolves.toBe(
       'already-exists',
     );
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- Jest inspects the mock function and never invokes it without its owner.
     expect(jest.mocked(hasher.hash).mock.calls).toHaveLength(0);
     expect(store.createInitialAdmin).not.toHaveBeenCalled();
     expect(outbox.append).not.toHaveBeenCalled();
@@ -247,7 +305,6 @@ describe('UserProvisioningService', () => {
         role: 'AGENT' as never,
       }),
     ).rejects.toThrow('Unsupported IAM role');
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- Jest inspects the mock function and never invokes it without its owner.
     expect(jest.mocked(hasher.hash).mock.calls).toHaveLength(0);
   });
 });
@@ -265,10 +322,32 @@ function makeService(
     hasher,
     unitOfWork,
     outbox as OutboxWriterPort,
+    makeSetupTokenStore(),
+    {
+      encrypt: jest
+        .fn()
+        .mockReturnValue({ ciphertext: 'sealed', iv: 'iv', authTag: 'tag' }),
+      decrypt: jest.fn(),
+    },
+    true,
+    86_400,
     () => new Date('2026-10-15T12:00:00.000Z'),
     () => 'user-2',
-    () => 'temporary-secret',
+    () => 'raw-setup-token',
+    () => 'setup-request-1',
+    () => 'unusable-random-password',
   );
+}
+
+function makeSetupTokenStore(): UserSetupTokenStorePort {
+  return {
+    isPending: jest.fn(),
+    revokePendingForUser: jest.fn().mockResolvedValue(undefined),
+    create: jest.fn().mockResolvedValue(undefined),
+    findPendingDelivery: jest.fn(),
+    markDelivered: jest.fn(),
+    consume: jest.fn(),
+  };
 }
 
 function makeStore(): HumanAuthStorePort &

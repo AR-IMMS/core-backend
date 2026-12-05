@@ -5,6 +5,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 
 import { PlatformConfigModule } from '@platform/config';
+import { EmailModule, MAIL_TRANSPORT_PORT } from '@platform/email';
 import { OUTBOX_WRITER_PORT, UNIT_OF_WORK_PORT } from '@platform/events';
 import { IAM_USER_PRESENCE_PORT } from './application/ports/user-presence.port.token';
 import { IAM_USER_PRESENCE_STORE } from './application/ports/user-presence-store.token';
@@ -20,6 +21,8 @@ import {
 } from './application/ports/human-session-access.token';
 import { UserPresenceService } from './application/user-presence.service';
 import { UserProvisioningService } from './application/user-provisioning.service';
+import { UserSetupEmailConsumer } from './application/user-setup-email.consumer';
+import { UserSetupService } from './application/user-setup.service';
 import { UserAdministrationService } from './application/user-administration.service';
 import { AuthService } from './application/auth.service';
 import {
@@ -73,11 +76,27 @@ import {
   type MongoUserAdministrationModel,
   type MongoUserAdministrationSessionModel,
 } from './infrastructure/mongodb/mongo-user-administration.store';
+import {
+  IAM_USER_SETUP_TOKEN_MODEL,
+  IamUserSetupTokenSchema,
+} from './infrastructure/mongodb/user-setup-token.schema';
+import {
+  IAM_USER_SETUP_TOKEN_STORE,
+  type UserSetupTokenStorePort,
+} from './application/ports/user-setup-token-store.port';
+import { IAM_SETUP_TOKEN_CIPHER } from './application/ports/setup-token-cipher.port';
+import {
+  MongoUserSetupTokenStore,
+  type MongoUserSetupTokenModel,
+} from './infrastructure/mongodb/mongo-user-setup-token.store';
+import { AesGcmSetupTokenCipher } from './infrastructure/crypto/aes-gcm-setup-token-cipher';
+import { AccountSetupController } from './presentation/account-setup.controller';
 
 /** Composes IAM-owned identity/presence persistence and public contracts. */
 @Module({
   imports: [
     PlatformConfigModule,
+    EmailModule,
     PermissionCatalogModule,
     JwtModule.registerAsync({
       imports: [PlatformConfigModule],
@@ -101,6 +120,7 @@ import {
     MongooseModule.forFeature([
       { name: IAM_USER_MODEL, schema: IamUserSchema },
       { name: IAM_SESSION_MODEL, schema: IamSessionSchema },
+      { name: IAM_USER_SETUP_TOKEN_MODEL, schema: IamUserSetupTokenSchema },
     ]),
   ],
   controllers: [
@@ -109,9 +129,24 @@ import {
     CurrentUserController,
     UsersController,
     IamCatalogController,
+    AccountSetupController,
   ],
   providers: [
     { provide: IAM_AUTH_RATE_LIMITER, useClass: InMemoryAuthRateLimiter },
+    {
+      provide: IAM_USER_SETUP_TOKEN_STORE,
+      useFactory: (model: MongoUserSetupTokenModel) =>
+        new MongoUserSetupTokenStore(model),
+      inject: [getModelToken(IAM_USER_SETUP_TOKEN_MODEL)],
+    },
+    {
+      provide: IAM_SETUP_TOKEN_CIPHER,
+      useFactory: (config: ConfigService) =>
+        new AesGcmSetupTokenCipher(
+          config.get<string>('IAM_SETUP_TOKEN_ENCRYPTION_KEY'),
+        ),
+      inject: [ConfigService],
+    },
     {
       provide: IAM_BROWSER_AUTH_CONFIG,
       useFactory: (config: ConfigService) => ({
@@ -212,12 +247,90 @@ import {
         passwords: ConstructorParameters<typeof UserProvisioningService>[1],
         unitOfWork: ConstructorParameters<typeof UserProvisioningService>[2],
         outbox: ConstructorParameters<typeof UserProvisioningService>[3],
-      ) => new UserProvisioningService(users, passwords, unitOfWork, outbox),
+        setupTokens: ConstructorParameters<typeof UserProvisioningService>[4],
+        cipher: ConstructorParameters<typeof UserProvisioningService>[5],
+        config: ConfigService,
+      ) =>
+        new UserProvisioningService(
+          users,
+          passwords,
+          unitOfWork,
+          outbox,
+          setupTokens,
+          cipher,
+          config.get<string>('MAIL_DRIVER', 'disabled') !== 'disabled',
+          config.get<number>('IAM_SETUP_TOKEN_TTL_SECONDS', 86_400),
+        ),
       inject: [
         IAM_HUMAN_AUTH_STORE,
         IAM_PASSWORD_HASHER,
         UNIT_OF_WORK_PORT,
         OUTBOX_WRITER_PORT,
+        IAM_USER_SETUP_TOKEN_STORE,
+        IAM_SETUP_TOKEN_CIPHER,
+        ConfigService,
+      ],
+    },
+    {
+      provide: UserSetupService,
+      useFactory: (
+        users: ConstructorParameters<typeof UserSetupService>[0],
+        passwords: ConstructorParameters<typeof UserSetupService>[1],
+        unitOfWork: ConstructorParameters<typeof UserSetupService>[2],
+        outbox: ConstructorParameters<typeof UserSetupService>[3],
+        tokens: ConstructorParameters<typeof UserSetupService>[4],
+        cipher: ConstructorParameters<typeof UserSetupService>[5],
+        config: ConfigService,
+        rateLimiter: ConstructorParameters<typeof UserSetupService>[11],
+      ) =>
+        new UserSetupService(
+          users,
+          passwords,
+          unitOfWork,
+          outbox,
+          tokens,
+          cipher,
+          config.get<string>('MAIL_DRIVER', 'disabled') !== 'disabled',
+          config.get<number>('IAM_SETUP_TOKEN_TTL_SECONDS', 86_400),
+          undefined,
+          undefined,
+          undefined,
+          rateLimiter,
+          config.get<number>('IAM_ACCOUNT_SETUP_RATE_LIMIT_PER_MINUTE', 10),
+        ),
+      inject: [
+        IAM_HUMAN_AUTH_STORE,
+        IAM_PASSWORD_HASHER,
+        UNIT_OF_WORK_PORT,
+        OUTBOX_WRITER_PORT,
+        IAM_USER_SETUP_TOKEN_STORE,
+        IAM_SETUP_TOKEN_CIPHER,
+        ConfigService,
+        IAM_AUTH_RATE_LIMITER,
+      ],
+    },
+    {
+      provide: UserSetupEmailConsumer,
+      useFactory: (
+        tokens: UserSetupTokenStorePort,
+        cipher: ConstructorParameters<typeof UserSetupEmailConsumer>[1],
+        mail: ConstructorParameters<typeof UserSetupEmailConsumer>[2],
+        config: ConfigService,
+      ) =>
+        new UserSetupEmailConsumer(
+          tokens,
+          cipher,
+          mail,
+          config.get<string>(
+            'IAM_ACCOUNT_SETUP_URL',
+            'http://localhost/account/setup',
+          ),
+        ),
+      inject: [
+        IAM_USER_SETUP_TOKEN_STORE,
+        IAM_SETUP_TOKEN_CIPHER,
+        MAIL_TRANSPORT_PORT,
+        ConfigService,
       ],
     },
     {
@@ -235,12 +348,23 @@ import {
         passwords: ConstructorParameters<typeof UserAdministrationService>[1],
         unitOfWork: ConstructorParameters<typeof UserAdministrationService>[2],
         outbox: ConstructorParameters<typeof UserAdministrationService>[3],
-      ) => new UserAdministrationService(users, passwords, unitOfWork, outbox),
+        setupTokens: ConstructorParameters<typeof UserAdministrationService>[6],
+      ) =>
+        new UserAdministrationService(
+          users,
+          passwords,
+          unitOfWork,
+          outbox,
+          undefined,
+          undefined,
+          setupTokens,
+        ),
       inject: [
         IAM_USER_ADMINISTRATION_STORE,
         IAM_PASSWORD_HASHER,
         UNIT_OF_WORK_PORT,
         OUTBOX_WRITER_PORT,
+        IAM_USER_SETUP_TOKEN_STORE,
       ],
     },
     {
@@ -283,6 +407,7 @@ import {
     IAM_USER_PRESENCE_PORT,
     IAM_HUMAN_ACCESS_PORT,
     PermissionCatalogModule,
+    UserSetupEmailConsumer,
   ],
 })
 export class IamModule {}

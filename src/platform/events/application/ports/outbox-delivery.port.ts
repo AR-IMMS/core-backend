@@ -35,6 +35,12 @@ export interface RetryableDeliveryFailure {
   readonly nextAttemptAt: Date;
 }
 
+/** Safe terminal failure metadata; do not persist raw provider error text. */
+export interface TerminalDeliveryFailure {
+  readonly failedAt: Date;
+  readonly errorCode: string;
+}
+
 /**
  * Persistence-facing delivery operations used by the relay. Implementations
  * keep progress independent for each event and consumer pair.
@@ -69,5 +75,11 @@ export interface OutboxDeliveryPort {
   markRetryableFailure(
     claim: OutboxDeliveryClaim,
     failure: RetryableDeliveryFailure,
+  ): Promise<void>;
+
+  /** Stops retrying a consumer delivery after its configured attempt limit. */
+  markFailed(
+    claim: OutboxDeliveryClaim,
+    failure: TerminalDeliveryFailure,
   ): Promise<void>;
 }

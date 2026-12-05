@@ -86,6 +86,59 @@ describe('validated runtime configuration', () => {
     expect(envSchema.safeParse({}).success).toBe(true);
   });
 
+  test('defaults outbound email to disabled and validates SMTP setup settings', () => {
+    expect(envSchema.parse({}).MAIL_DRIVER).toBe('disabled');
+    expect(
+      envSchema.safeParse({
+        MAIL_DRIVER: 'smtp',
+      }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({
+        MAIL_DRIVER: 'smtp',
+        MAIL_SMTP_HOST: 'smtp.ethereal.email',
+        MAIL_SMTP_PORT: 587,
+        MAIL_FROM: 'Internal <no-reply@system.local>',
+        IAM_ACCOUNT_SETUP_URL: 'http://localhost:3000/account/setup',
+        IAM_SETUP_TOKEN_ENCRYPTION_KEY: 'a'.repeat(64),
+      }).success,
+    ).toBe(true);
+  });
+
+  test('requires a Resend API key and sender when the Resend driver is enabled', () => {
+    expect(
+      envSchema.safeParse({
+        MAIL_DRIVER: 'resend',
+        MAIL_FROM: 'no-reply@example.com',
+        IAM_ACCOUNT_SETUP_URL: 'https://app.example.com/account/setup',
+        IAM_SETUP_TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+      }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({
+        MAIL_DRIVER: 'resend',
+        MAIL_API_KEY: 're_test_key',
+        MAIL_FROM: 'no-reply@example.com',
+        IAM_ACCOUNT_SETUP_URL: 'https://app.example.com/account/setup',
+        IAM_SETUP_TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+      }).success,
+    ).toBe(true);
+  });
+
+  test('rejects insecure or credential-bearing account setup URLs', () => {
+    for (const url of [
+      'http://app.example.com/account/setup',
+      'https://user:password@app.example.com/account/setup',
+      'https://app.example.com/account/setup#token',
+    ]) {
+      expect(
+        envSchema.safeParse({
+          IAM_ACCOUNT_SETUP_URL: url,
+        }).success,
+      ).toBe(false);
+    }
+  });
+
   /** It rejects lease settings that can expire before the next heartbeat. */
   test('requires presence lease lifetime to exceed heartbeat interval', () => {
     const result = envSchema.safeParse({

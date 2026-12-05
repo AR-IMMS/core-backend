@@ -373,11 +373,11 @@ paths:
       operationId: createUser
       summary: Create a human user
       description: |
-        Creates an account and a generated temporary password. The password is
-        returned once in this response only, is never logged or persisted in
-        plaintext, and must be changed at first login. The response must use
-        `Cache-Control: no-store`. Creation is audited atomically with the user
-        record. New accounts start in the `ACTIVE` status.
+        Creates an active account with an unusable random credential and
+        `must_change_password: true`. The setup token hash, encrypted delivery
+        copy, audit fact, and setup-request fact are committed with the user.
+        The raw token is sent asynchronously by the IAM email consumer and is
+        never returned by this API. The response uses `Cache-Control: no-store`.
       tags: [Users]
       security:
         - HumanAccessToken: []
@@ -389,7 +389,7 @@ paths:
               $ref: '#/components/schemas/CreateUserRequest'
       responses:
         '201':
-          description: User created; temporary credential is returned once.
+          description: User created and initial setup email queued.
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
@@ -409,6 +409,8 @@ paths:
         '403':
           $ref: ../baseline.yaml#/components/responses/Problem
         '409':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '503':
           $ref: ../baseline.yaml#/components/responses/Problem
       x-required-permissions: [user:manage]
 
@@ -482,6 +484,102 @@ paths:
         '403':
           $ref: ../baseline.yaml#/components/responses/Problem
       x-required-permissions: [user:read]
+
+  /api/v1/auth/account-setup:
+    post:
+      operationId: completeInitialAccountSetup
+      summary: Set an initial password using the one-time email token
+      description: |
+        Consumes a single-use token that expires after 24 hours by default,
+        sets the initial password, clears `must_change_password`, and writes
+        the credential audit fact in the same transaction. Token material is
+        never logged or returned. Responses use `Cache-Control: no-store`.
+      tags: [IAM Authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteAccountSetupRequest'
+      responses:
+        '200':
+          description: Initial password set.
+          headers:
+            Cache-Control:
+              $ref: ../baseline.yaml#/components/headers/NoStore
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/IamSingleResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [changed]
+                        properties:
+                          changed:
+                            type: boolean
+                            const: true
+        '400':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '429':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '409':
+          $ref: ../baseline.yaml#/components/responses/Problem
+
+  /api/v1/users/{user_id}/setup-email/resend:
+    post:
+      operationId: resendUserSetupEmail
+      summary: Resend initial account setup email
+      description: |
+        Rotates the pending setup token for an active account that still
+        requires initial password setup. The previous token is revoked in the
+        transaction that writes the new token and outbox facts. Requires
+        `user:manage`.
+      tags: [Users]
+      security:
+        - HumanAccessToken: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        '202':
+          description: Setup email queued.
+          headers:
+            Cache-Control:
+              $ref: ../baseline.yaml#/components/headers/NoStore
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/IamSingleResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [expires_at]
+                        properties:
+                          expires_at:
+                            type: string
+                            format: date-time
+        '401':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '403':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '409':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '404':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '503':
+          $ref: ../baseline.yaml#/components/responses/Problem
+      x-required-permissions: [user:manage]
 
   /api/v1/users/{user_id}:
     parameters:
@@ -1158,7 +1256,6 @@ components:
           must_change_password,
           created_at,
           updated_at,
-          temporary_password,
         ]
       properties:
         id:
@@ -1195,9 +1292,22 @@ components:
         updated_at:
           type: string
           format: date-time
-        temporary_password:
+
+    CompleteAccountSetupRequest:
+      type: object
+      additionalProperties: false
+      required: [token, new_password]
+      properties:
+        token:
           type: string
-          description: Generated one-time credential; shown once and never persisted or logged in plaintext.
+          minLength: 32
+          maxLength: 512
+          writeOnly: true
+        new_password:
+          type: string
+          minLength: 12
+          maxLength: 256
+          writeOnly: true
 
     TemporaryCredentialResult:
       type: object

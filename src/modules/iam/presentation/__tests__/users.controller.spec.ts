@@ -7,7 +7,7 @@ import type { UserAdministrationService } from '../../application/user-administr
 import { IamCatalogController, UsersController } from '../users.controller';
 
 describe('UsersController', () => {
-  /** It returns the one-time credential once and disables response caching. */
+  /** It queues setup email without returning credential material and disables caching. */
   test('creates a user for a principal with user:manage', async () => {
     const provisioning = {
       createUser: jest.fn().mockResolvedValue({
@@ -48,9 +48,9 @@ describe('UsersController', () => {
 
     expect(result).toMatchObject({
       id: 'user-1',
-      temporary_password: 'single-use-secret',
       must_change_password: true,
     });
+    expect(result).not.toHaveProperty('temporary_password');
     // eslint-disable-next-line @typescript-eslint/unbound-method -- Jest inspects the mock function and never invokes it without its owner.
     expect(jest.mocked(response.setHeader)).toHaveBeenCalledWith(
       'Cache-Control',
@@ -114,6 +114,7 @@ describe('UsersController', () => {
     ['setStatus', 'permissions', ['user:manage']],
     ['resetPassword', 'permissions', ['user:manage']],
     ['revokeSessions', 'permissions', ['user:manage']],
+    ['resendSetupEmail', 'permissions', ['user:manage']],
   ] as const)(
     'declares the required policy on %s',
     (method, kind, permissions) => {
