@@ -65,6 +65,9 @@ describe('UserSetupEmailConsumer', () => {
     expect(sentEmail.html).toContain('Contact your administrator.');
     expect(sentEmail.html).toContain('max-width:600px');
     expect(sentEmail.html).toContain('@media screen and (max-width:600px)');
+    expect(sentEmail.html).toContain('class="email-illustration"');
+    expect(sentEmail.html).toContain('transform:skewX(22deg)');
+    expect(sentEmail.html).toContain('background-color:#e7e5ff');
     expect(sentEmail.text).toContain('Create your account:');
     expect(sentEmail.text).toContain(
       'Create a password to finish setting it up.',
