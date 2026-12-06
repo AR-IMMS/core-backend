@@ -109,6 +109,7 @@ export class ListAssetsUseCase {
     readonly assetTypeId?: string;
     readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
     readonly rackId?: string;
+    readonly isPlaced?: boolean;
     readonly search?: string;
   }): Promise<{
     readonly assets: readonly Asset[];
@@ -124,6 +125,7 @@ export class ListAssetsUseCase {
       assetTypeId: input.assetTypeId,
       lifecycleState: input.lifecycleState,
       assetIds,
+      isPlaced: input.isPlaced,
       search: input.search,
     });
     const activePlacements = await this.placements.listActiveByAssetIds(

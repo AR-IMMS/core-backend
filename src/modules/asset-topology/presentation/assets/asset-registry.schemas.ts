@@ -30,6 +30,12 @@ export const assetListQuerySchema = z.strictObject({
   asset_type: z.enum(ASSET_TYPE_CODES).optional(),
   lifecycle_state: z.enum(['ACTIVE', 'MAINTENANCE', 'RETIRED']).optional(),
   rack_id: id.optional(),
+  is_placed: z
+    .union([
+      z.boolean(),
+      z.enum(['true', 'false']).transform((value) => value === 'true'),
+    ])
+    .optional(),
   search: z.string().trim().min(1).max(128).optional(),
 });
 

@@ -14,6 +14,7 @@ import {
   ASSET_MODEL_MODEL,
   ASSET_TYPE_MODEL,
 } from './asset.schema';
+import { ASSET_TOPOLOGY_ASSET_LOCATION_COLLECTION } from './asset-placement.schema';
 
 interface LeanQuery<T> {
   exec(): Promise<T>;
@@ -24,6 +25,9 @@ interface MongoQuery<T> {
   sort(fields: Record<string, 1 | -1>): MongoQuery<T>;
   limit(count: number): MongoQuery<T>;
   lean(): LeanQuery<T>;
+  exec(): Promise<T>;
+}
+interface MongoAggregate<T> {
   exec(): Promise<T>;
 }
 interface AssetDocument {
@@ -41,6 +45,9 @@ interface CatalogDocument {
   assetTypeId?: string;
 }
 interface Model<T> {
+  aggregate<R>(
+    pipeline: readonly Record<string, unknown>[],
+  ): MongoAggregate<R[]>;
   findOne(filter: Record<string, unknown>): MongoQuery<T | null>;
   find(filter: Record<string, unknown>): MongoQuery<T[]>;
   findOneAndUpdate(
@@ -135,6 +142,7 @@ export class MongoAssetStore implements AssetStorePort, AssetCatalogStorePort {
     readonly assetTypeId?: string;
     readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
     readonly assetIds?: readonly string[];
+    readonly isPlaced?: boolean;
     readonly search?: string;
   }): Promise<{ readonly items: readonly Asset[]; readonly hasMore: boolean }> {
     const filter: Record<string, unknown> = {};
@@ -151,12 +159,45 @@ export class MongoAssetStore implements AssetStorePort, AssetCatalogStorePort {
         { serialNumber: { $regex: escaped, $options: 'i' } },
       ];
     }
-    const found = await this.assets
-      .find(filter)
-      .sort({ id: 1 })
-      .limit(input.limit + 1)
-      .lean()
-      .exec();
+    const found =
+      input.isPlaced === undefined
+        ? await this.assets
+            .find(filter)
+            .sort({ id: 1 })
+            .limit(input.limit + 1)
+            .lean()
+            .exec()
+        : await this.assets
+            .aggregate<AssetDocument>([
+              { $match: filter },
+              { $sort: { id: 1 } },
+              {
+                $lookup: {
+                  from: ASSET_TOPOLOGY_ASSET_LOCATION_COLLECTION,
+                  let: { assetId: '$id' },
+                  pipeline: [
+                    {
+                      $match: {
+                        $expr: { $eq: ['$assetId', '$$assetId'] },
+                        validTo: { $exists: false },
+                      },
+                    },
+                    { $limit: 1 },
+                  ],
+                  as: 'activePlacement',
+                },
+              },
+              {
+                $match: {
+                  'activePlacement.0': {
+                    $exists: input.isPlaced,
+                  },
+                },
+              },
+              { $limit: input.limit + 1 },
+              { $unset: 'activePlacement' },
+            ])
+            .exec();
     return {
       items: found.slice(0, input.limit).map(toAsset),
       hasMore: found.length > input.limit,
