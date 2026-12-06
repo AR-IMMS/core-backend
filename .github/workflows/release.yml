@@ -4,7 +4,7 @@ name: Release
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -90,7 +90,7 @@ jobs:
 
   promote:
     name: Notify Infra of production image
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -111,6 +111,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          jq -n --arg digest "$DIGEST" --arg commit "$GITHUB_SHA" \
-            '{event_type:"image-published",client_payload:{service:"core-backend",digest:$digest,commit:$commit,ref:"refs/heads/main"}}' \
+          jq -n \
+            --arg digest "$DIGEST" \
+            --arg commit "$GITHUB_SHA" \
+            --arg ref "$GITHUB_REF" \
+            '{event_type:"image-published",client_payload:{service:"core-backend",digest:$digest,commit:$commit,ref:$ref}}' \
             | gh api --method POST repos/AR-IMMS/ar-imms-infra/dispatches --input -
