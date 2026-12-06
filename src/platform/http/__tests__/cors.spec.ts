@@ -5,7 +5,7 @@ import request from 'supertest';
 import { enableCoreCors } from '../cors';
 
 describe('Core CORS preflight', () => {
-  test('allows browser observability headers for an allowed origin', async () => {
+  test('allows Asset & Topology headers and exposes layout ETags', async () => {
     const moduleRef = await Test.createTestingModule({}).compile();
     const app = moduleRef.createNestApplication<NestExpressApplication>();
     enableCoreCors(app, ['http://localhost:3000']);
@@ -18,7 +18,7 @@ describe('Core CORS preflight', () => {
         .set('Access-Control-Request-Method', 'POST')
         .set(
           'Access-Control-Request-Headers',
-          'content-type,traceparent,x-request-id',
+          'content-type,if-match,if-match-source,idempotency-key,traceparent,x-request-id',
         );
 
       expect(response.status).toBe(204);
@@ -29,6 +29,15 @@ describe('Core CORS preflight', () => {
         response.headers['access-control-allow-headers'].toLowerCase();
       expect(allowedHeaders).toContain('traceparent');
       expect(allowedHeaders).toContain('x-request-id');
+      expect(allowedHeaders).toContain('if-match');
+      expect(allowedHeaders).toContain('if-match-source');
+      expect(allowedHeaders).toContain('idempotency-key');
+      expect(response.headers['access-control-expose-headers']).toContain(
+        'ETag',
+      );
+      expect(response.headers['access-control-expose-headers']).toContain(
+        'ETag-Source',
+      );
     } finally {
       await app.close();
     }
