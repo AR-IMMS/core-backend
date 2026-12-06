@@ -42,6 +42,7 @@ interface WriteQuery {
   exec(): Promise<{
     readonly matchedCount?: number;
     readonly modifiedCount?: number;
+    readonly deletedCount?: number;
   }>;
 }
 
@@ -61,12 +62,17 @@ export interface MongoUserAdministrationModel {
       readonly timestamps?: boolean;
     },
   ): WriteQuery;
+  deleteOne(
+    filter: Record<string, unknown>,
+    options?: { readonly session?: ClientSession },
+  ): WriteQuery;
 }
 
 interface SessionWriteQuery {
   exec(): Promise<{
     readonly matchedCount?: number;
     readonly modifiedCount?: number;
+    readonly deletedCount?: number;
   }>;
 }
 
@@ -79,6 +85,10 @@ export interface MongoUserAdministrationSessionModel {
       readonly session?: ClientSession;
       readonly timestamps?: boolean;
     },
+  ): SessionWriteQuery;
+  deleteMany(
+    filter: Record<string, unknown>,
+    options?: { readonly session?: ClientSession },
   ): SessionWriteQuery;
 }
 
@@ -351,6 +361,28 @@ export class MongoUserAdministrationStore implements UserAdministrationStorePort
     );
   }
 
+  async deleteUser(
+    input: { readonly userId: string; readonly expectedSequence: number },
+    context: UnitOfWorkContext,
+  ): Promise<number | null> {
+    const result = await this.userModel
+      .deleteOne(
+        { userId: input.userId, auditSequence: input.expectedSequence },
+        { session: context as unknown as ClientSession },
+      )
+      .exec();
+    return result.deletedCount === 1 ? input.expectedSequence + 1 : null;
+  }
+
+  async deleteSessions(
+    userId: string,
+    context: UnitOfWorkContext,
+  ): Promise<number> {
+    const result = await this.sessionModel
+      .deleteMany({ userId }, { session: context as unknown as ClientSession })
+      .exec();
+    return result.deletedCount ?? 0;
+  }
   async revokeSessions(
     userId: string,
     at: Date,

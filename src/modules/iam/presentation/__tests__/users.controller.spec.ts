@@ -109,6 +109,8 @@ describe('UsersController', () => {
     ['list', 'permissions', ['user:read']],
     ['get', 'permissions', ['user:read']],
     ['updateProfile', 'permissions', ['user:manage']],
+    ['deleteUser', 'permissions', ['user:manage']],
+
     ['replaceRole', 'permissions', ['user:grant']],
     ['replaceAdditionalPermissions', 'permissions', ['user:grant']],
     ['setStatus', 'permissions', ['user:manage']],
@@ -282,4 +284,28 @@ describe('UsersController', () => {
       }
     },
   );
+
+  test('permanently removes a selected account as the authenticated IT Admin', async () => {
+    const administration = {
+      deleteUser: jest.fn().mockResolvedValue(undefined),
+    };
+    const controller = new UsersController(
+      {} as UserProvisioningService,
+      administration as unknown as UserAdministrationService,
+    );
+
+    await expect(
+      controller.deleteUser(
+        {
+          user: { userId: 'admin-1', effectivePermissions: ['user:manage'] },
+        } as never,
+        { user_id: 'user-2' },
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(administration.deleteUser).toHaveBeenCalledWith({
+      actorUserId: 'admin-1',
+      userId: 'user-2',
+    });
+  });
 });

@@ -46,6 +46,11 @@ export interface UserAdministrationStorePort {
     excludingUserId: string,
     context: UnitOfWorkContext,
   ): Promise<boolean>;
+  deleteUser(
+    input: { readonly userId: string; readonly expectedSequence: number },
+    context: UnitOfWorkContext,
+  ): Promise<number | null>;
+  deleteSessions(userId: string, context: UnitOfWorkContext): Promise<number>;
   updateProfile(
     input: {
       readonly userId: string;

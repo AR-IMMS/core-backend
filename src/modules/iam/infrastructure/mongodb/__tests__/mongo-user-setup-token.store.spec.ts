@@ -99,4 +99,21 @@ describe('MongoUserSetupTokenStore', () => {
       { $set: { deliveredAt, encryptedToken: null } },
     );
   });
+
+  test('permanently removes all setup tokens for a user within the transaction', async () => {
+    const session = {};
+    const context = session as UnitOfWorkContext;
+    const query = { exec: jest.fn().mockResolvedValue({ deletedCount: 3 }) };
+    const model = {
+      deleteMany: jest.fn().mockReturnValue(query),
+    } as unknown as MongoUserSetupTokenModel;
+    const store = new MongoUserSetupTokenStore(model);
+
+    await expect(store.deleteForUser('user-1', context)).resolves.toBe(3);
+
+    expect(model.deleteMany).toHaveBeenCalledWith(
+      { userId: 'user-1' },
+      { session },
+    );
+  });
 });

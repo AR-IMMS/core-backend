@@ -610,6 +610,32 @@ paths:
           $ref: ../baseline.yaml#/components/responses/Problem
       x-required-permissions: [user:read]
 
+    delete:
+      operationId: deleteUser
+      summary: Permanently remove a user account
+      description: |
+        Deletes the IAM identity, active sessions, and account setup tokens in
+        one transaction. Append-only Audit records and historical business
+        records are retained with references to the deleted user ID. Users
+        cannot remove their own account, and the last active IT Admin cannot
+        be removed.
+      tags: [Users]
+      security:
+        - HumanAccessToken: []
+      responses:
+        '204':
+          description: The user account was removed.
+        '400':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '401':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '403':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '404':
+          $ref: ../baseline.yaml#/components/responses/Problem
+        '409':
+          $ref: ../baseline.yaml#/components/responses/Problem
+      x-required-permissions: [user:manage]
     patch:
       operationId: updateUserProfile
       summary: Update allowlisted user profile fields

@@ -17,6 +17,7 @@ export interface SetupDeliveryRecord {
 
 export interface UserSetupTokenStorePort {
   isPending(tokenHash: string, now: Date): Promise<boolean>;
+  deleteForUser(userId: string, context: UnitOfWorkContext): Promise<number>;
   revokePendingForUser(
     userId: string,
     revokedAt: Date,
