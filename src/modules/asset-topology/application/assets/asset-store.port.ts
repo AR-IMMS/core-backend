@@ -10,6 +10,7 @@ export interface AssetStorePort {
     readonly assetTypeId?: string;
     readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
     readonly assetIds?: readonly string[];
+    readonly isPlaced?: boolean;
     readonly search?: string;
   }): Promise<{ readonly items: readonly Asset[]; readonly hasMore: boolean }>;
 }
