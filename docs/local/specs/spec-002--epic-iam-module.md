@@ -103,27 +103,27 @@ A single required permission means membership. Where an endpoint requires severa
 
 This catalog is provisional and version-controlled. It contains **19** permissions and intentionally excludes Agent Management.
 
-| Domain      | Permission             | Capability                                                     |
-| ----------- | ---------------------- | -------------------------------------------------------------- |
-| IAM         | `user:read`            | View user directory and administrative user details            |
-| IAM         | `user:manage`          | Create/update/disable/enable users and admin-reset credentials |
-| IAM         | `user:grant`           | Assign role and manage additional permissions                  |
-| Asset       | `asset:read`           | View asset hierarchy/topology                                  |
-| Asset       | `asset:manage`         | Create/update/remove assets and mappings                       |
-| Monitoring  | `monitoring:read`      | View monitoring status, metrics and alerts                     |
-| Monitoring  | `monitoring:manage`    | Manage monitoring configuration and alert rules                |
-| Incident    | `incident:read`        | View incidents, episodes and evidence                          |
-| Incident    | `incident:investigate` | Record investigation and request AI investigation              |
-| Incident    | `incident:manage`      | Manage incident decisions and lifecycle                        |
-| Ticket      | `ticket:read`          | View tickets and processing history                            |
-| Ticket      | `ticket:create`        | Create a ticket                                                |
-| Ticket      | `ticket:manage`        | Classify, update and assign tickets                            |
-| Ticket      | `ticket:close`         | Conclude and close tickets, subject to owner policy            |
-| Maintenance | `maintenance:read`     | View maintenance activities and checklists                     |
-| Maintenance | `maintenance:manage`   | Plan/create/assign activities                                  |
-| Maintenance | `maintenance:execute`  | Perform and record field maintenance                           |
-| Maintenance | `maintenance:verify`   | Verify maintenance results                                     |
-| Audit       | `audit:read`           | Read audit records through protected query APIs                |
+| Domain      | Permission             | Capability                                                             |
+| ----------- | ---------------------- | ---------------------------------------------------------------------- |
+| IAM         | `user:read`            | View user directory and administrative user details                    |
+| IAM         | `user:manage`          | Create/update/remove users, manage status, and admin-reset credentials |
+| IAM         | `user:grant`           | Assign role and manage additional permissions                          |
+| Asset       | `asset:read`           | View asset hierarchy/topology                                          |
+| Asset       | `asset:manage`         | Create/update/remove assets and mappings                               |
+| Monitoring  | `monitoring:read`      | View monitoring status, metrics and alerts                             |
+| Monitoring  | `monitoring:manage`    | Manage monitoring configuration and alert rules                        |
+| Incident    | `incident:read`        | View incidents, episodes and evidence                                  |
+| Incident    | `incident:investigate` | Record investigation and request AI investigation                      |
+| Incident    | `incident:manage`      | Manage incident decisions and lifecycle                                |
+| Ticket      | `ticket:read`          | View tickets and processing history                                    |
+| Ticket      | `ticket:create`        | Create a ticket                                                        |
+| Ticket      | `ticket:manage`        | Classify, update and assign tickets                                    |
+| Ticket      | `ticket:close`         | Conclude and close tickets, subject to owner policy                    |
+| Maintenance | `maintenance:read`     | View maintenance activities and checklists                             |
+| Maintenance | `maintenance:manage`   | Plan/create/assign activities                                          |
+| Maintenance | `maintenance:execute`  | Perform and record field maintenance                                   |
+| Maintenance | `maintenance:verify`   | Verify maintenance results                                             |
+| Audit       | `audit:read`           | Read audit records through protected query APIs                        |
 
 Permission names describe business capabilities, not controller methods. Splitting a permission later requires a concrete least-privilege reason.
 
@@ -175,7 +175,7 @@ Invariants:
 - No self-service privilege escalation.
 - A disabled user cannot authenticate or authorize requests.
 - The last active IT Admin cannot be disabled or demoted. Enforce atomically or with a concurrency-safe administrative operation.
-- User records are not hard-deleted in PoC; disabling preserves business attribution and audit history.
+- IT Admins may permanently delete a user identity. Removal deletes the IAM user, sessions, and setup tokens in one transaction; immutable Audit records and historical business records remain, keyed by the deleted user ID. The last active IT Admin cannot be removed, and administrators cannot remove their own account.
 - Changing a role clears additional permissions in the same transaction.
 - Privilege changes take effect for subsequent authorization checks, not merely at access-token expiry.
 
@@ -279,6 +279,7 @@ Login and refresh endpoints MUST have configurable practical rate limits and gen
 - **Set additional permissions:** Requires `user:grant`; accepts the full desired set, validates catalog and restricted grants, removes role-baseline duplicates, and computes grants/revocations for audit.
 - **Disable user:** Requires `user:manage`; reject self-disable and last-active-admin disable; revoke sessions and audit in a consistent operation.
 - **Enable user:** Requires `user:manage`; audit state transition; enabling does not restore revoked sessions.
+- **Permanently remove user:** Requires `user:manage`; reject self-removal and removal of the last active IT Admin. Delete the user, sessions, and setup tokens in one transaction, and append `iam.user.deleted`; retain immutable Audit records and historical business references.
 - **Admin password reset:** Requires `user:manage`; invalidate sessions and record a sanitized audit fact without password/hash values.
 - **Self-service change password:** Authenticated user with valid current password (or first-use/reset flow); revoke other sessions as appropriate; audit without secret values.
 - **Self-modification:** An administrator MUST NOT change their own role or additional permissions through admin endpoints. Profile/password changes follow separate policies.
@@ -290,26 +291,27 @@ Concurrency for last-admin protection and permission updates MUST be covered by 
 
 Routes below describe the public IAM contract and are implemented incrementally; verify runtime wiring rather than assuming every operation exists. OpenAPI source is `api/v1/iam.yaml`. Prefix is `/api/v1`; health endpoints remain excluded. Apply the existing JSON response envelope (`data`, `meta.request_id`, optional `pagination`) and `application/problem+json` error conventions.
 
-| Method | Route                                     | Access             | Purpose                                        |
-| ------ | ----------------------------------------- | ------------------ | ---------------------------------------------- |
-| POST   | `/users`                                  | `user:manage`      | Create user and queue initial setup email      |
-| POST   | `/auth/account-setup`                     | Public             | Redeem setup token and set initial password    |
-| POST   | `/users/{user_id}/setup-email/resend`     | `user:manage`      | Rotate token and resend setup email            |
-| POST   | `/auth/login`                             | Public             | Authenticate; create session                   |
-| POST   | `/auth/refresh`                           | Refresh credential | Rotate token                                   |
-| POST   | `/auth/logout`                            | Authenticated      | Revoke current session                         |
-| GET    | `/auth/me`                                | Authenticated      | Current profile and effective permissions      |
-| POST   | `/auth/change-password`                   | Authenticated      | Change own password                            |
-| GET    | `/users`                                  | `user:read`        | Search and filter users with cursor pagination |
-| GET    | `/users/{user_id}`                        | `user:read`        | Read user                                      |
-| PATCH  | `/users/{user_id}`                        | `user:manage`      | Update allowlisted profile fields              |
-| PUT    | `/users/{user_id}/role`                   | `user:grant`       | Replace role; clear extras                     |
-| PUT    | `/users/{user_id}/additional-permissions` | `user:grant`       | Replace additional permission set              |
-| PUT    | `/users/{user_id}/status`                 | `user:manage`      | Enable/disable                                 |
-| POST   | `/users/{user_id}/reset-password`         | `user:manage`      | Initiate admin reset                           |
-| POST   | `/users/{user_id}/revoke-sessions`        | `user:manage`      | Revoke target sessions                         |
-| GET    | `/iam/roles`                              | `user:read`        | Read fixed role catalog                        |
-| GET    | `/iam/permissions`                        | `user:read`        | Read fixed permission catalog                  |
+| Method | Route                                     | Access             | Purpose                                         |
+| ------ | ----------------------------------------- | ------------------ | ----------------------------------------------- |
+| POST   | `/users`                                  | `user:manage`      | Create user and queue initial setup email       |
+| POST   | `/auth/account-setup`                     | Public             | Redeem setup token and set initial password     |
+| POST   | `/users/{user_id}/setup-email/resend`     | `user:manage`      | Rotate token and resend setup email             |
+| POST   | `/auth/login`                             | Public             | Authenticate; create session                    |
+| POST   | `/auth/refresh`                           | Refresh credential | Rotate token                                    |
+| POST   | `/auth/logout`                            | Authenticated      | Revoke current session                          |
+| GET    | `/auth/me`                                | Authenticated      | Current profile and effective permissions       |
+| POST   | `/auth/change-password`                   | Authenticated      | Change own password                             |
+| GET    | `/users`                                  | `user:read`        | Search and filter users with cursor pagination  |
+| GET    | `/users/{user_id}`                        | `user:read`        | Read user                                       |
+| PATCH  | `/users/{user_id}`                        | `user:manage`      | Update allowlisted profile fields               |
+| DELETE | `/users/{user_id}`                        | `user:manage`      | Permanently remove IAM identity and credentials |
+| PUT    | `/users/{user_id}/role`                   | `user:grant`       | Replace role; clear extras                      |
+| PUT    | `/users/{user_id}/additional-permissions` | `user:grant`       | Replace additional permission set               |
+| PUT    | `/users/{user_id}/status`                 | `user:manage`      | Enable/disable                                  |
+| POST   | `/users/{user_id}/reset-password`         | `user:manage`      | Initiate admin reset                            |
+| POST   | `/users/{user_id}/revoke-sessions`        | `user:manage`      | Revoke target sessions                          |
+| GET    | `/iam/roles`                              | `user:read`        | Read fixed role catalog                         |
+| GET    | `/iam/permissions`                        | `user:read`        | Read fixed permission catalog                   |
 
 ### 10.1 Contract conventions
 
@@ -462,6 +464,7 @@ Presence heartbeats, lease expiry/derived status, and presence-preference change
 | User created                       | `iam.user.created`                  |
 | User profile changed               | `iam.user.updated`                  |
 | User enabled/disabled              | `iam.user.status_changed`           |
+| User permanently removed           | `iam.user.deleted`                  |
 | Role replaced                      | `iam.user.role_changed`             |
 | Additional permission set replaced | `iam.user.permissions_changed` (v2) |
 | Admin credential reset             | `iam.credential.reset`              |
@@ -474,7 +477,7 @@ Failed login attempts, logout, and refresh-token reuse SHOULD use sanitized secu
 
 ### 12.4 Ordering and concurrency
 
-Event resource sequences MUST increase per resource and remain unique under concurrent mutations. IAM uses an atomic expected-sequence compare-and-increment within the same MongoDB transaction as state and Outbox writes. Retry the complete transaction up to three times for OCC/transient transaction conflicts; after exhaustion return a stable `409 Conflict`. Protect concurrent last-active-admin demotions by writing a shared guard record in the transaction before demotion. At-least-once delivery means consumers must remain idempotent; Audit `appendIfAbsent(event_id)` preserves the originating version.
+Event resource sequences MUST increase per resource and remain unique under concurrent mutations. IAM uses an atomic expected-sequence compare-and-increment within the same MongoDB transaction as state and Outbox writes. Retry the complete transaction up to three times for OCC/transient transaction conflicts; after exhaustion return a stable `409 Conflict`. Protect concurrent last-active-admin demotions and removals by writing a shared guard record in the transaction before the operation. At-least-once delivery means consumers must remain idempotent; Audit `appendIfAbsent(event_id)` preserves the originating version.
 
 ### 12.5 Audit query compatibility
 
@@ -543,6 +546,7 @@ JWT keys/secrets, password hashing configuration, refresh lifetimes, rate limits
 - Audit consumer appends once on duplicate delivery.
 - Sensitive values never appear in fact payloads.
 - Event sequence remains valid under concurrent updates.
+- Account removal deletes the IAM identity, sessions, and setup tokens atomically and retains audit/business history.
 - Relay scheduling is provided by the host; IAM does not start a duplicate relay.
 - Audit records are eventually queryable after relay/consumer completion (once Audit queries exist).
 

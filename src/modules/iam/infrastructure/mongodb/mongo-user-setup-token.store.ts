@@ -41,6 +41,10 @@ export interface MongoUserSetupTokenModel {
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
   ): TokenWriteQuery;
+  deleteMany(
+    filter: Record<string, unknown>,
+    options: { session: ClientSession },
+  ): { exec(): Promise<{ readonly deletedCount?: number }> };
 }
 
 /** Mongo persistence for one-time setup tokens and their short-lived delivery copy. */
@@ -75,6 +79,15 @@ export class MongoUserSetupTokenStore implements UserSetupTokenStorePort {
       .exec();
   }
 
+  async deleteForUser(
+    userId: string,
+    context: UnitOfWorkContext,
+  ): Promise<number> {
+    const result = await this.model
+      .deleteMany({ userId }, { session: context as unknown as ClientSession })
+      .exec();
+    return result.deletedCount ?? 0;
+  }
   async create(
     input: SetupDeliveryRecord & {
       readonly tokenHash: string;

@@ -221,4 +221,35 @@ describe('MongoUserAdministrationStore', () => {
       { session: context as unknown as ClientSession, timestamps: false },
     );
   });
+
+  test('deletes a user conditionally and removes their sessions in the transaction', async () => {
+    const context = {} as UnitOfWorkContext;
+    const deleteUserQuery = {
+      exec: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+    };
+    const deleteSessionQuery = {
+      exec: jest.fn().mockResolvedValue({ deletedCount: 2 }),
+    };
+    const userModel = { deleteOne: jest.fn().mockReturnValue(deleteUserQuery) };
+    const sessionModel = {
+      deleteMany: jest.fn().mockReturnValue(deleteSessionQuery),
+    };
+    const store = new MongoUserAdministrationStore(
+      userModel as never,
+      sessionModel as never,
+    );
+
+    await expect(
+      store.deleteUser({ userId: 'user-2', expectedSequence: 7 }, context),
+    ).resolves.toBe(8);
+    await expect(store.deleteSessions('user-2', context)).resolves.toBe(2);
+    expect(userModel.deleteOne).toHaveBeenCalledWith(
+      { userId: 'user-2', auditSequence: 7 },
+      { session: context as unknown as ClientSession },
+    );
+    expect(sessionModel.deleteMany).toHaveBeenCalledWith(
+      { userId: 'user-2' },
+      { session: context as unknown as ClientSession },
+    );
+  });
 });

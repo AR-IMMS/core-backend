@@ -112,6 +112,7 @@ async function main(): Promise<void> {
       outbox,
       () => new Date('2026-10-16T12:00:00.000Z'),
       () => 'temporary-admin-reset-secret',
+      setupTokens,
     );
 
     await runCase('provision and audit commit atomically', async () => {
@@ -527,6 +528,77 @@ async function main(): Promise<void> {
     );
 
     await runCase(
+      'account removal atomically deletes IAM credentials and preserves history',
+      async () => {
+        const target = await service.createUser({
+          actorUserId: 'admin-1',
+          username: 'Removal Target',
+          email: 'removal-target@example.test',
+          role: 'OPERATOR',
+        });
+        await store.create({
+          sessionId: 'iam-removal-target-session',
+          userId: target.userId,
+          refreshTokenHash: hashRefreshToken('D'.repeat(43)),
+          expiresAt: new Date('2026-10-22T12:00:00.000Z'),
+        });
+
+        const failingAdministration = new UserAdministrationService(
+          administrationStore,
+          passwords,
+          unitOfWork,
+          { append: () => Promise.reject(new Error('outbox unavailable')) },
+          () => new Date('2026-10-16T12:00:00.000Z'),
+          () => 'temporary-admin-reset-secret',
+          setupTokens,
+        );
+        await assert.rejects(
+          failingAdministration.deleteUser({
+            actorUserId: 'admin-1',
+            userId: target.userId,
+          }),
+          /outbox unavailable/,
+        );
+        assert.ok(await users.findOne({ userId: target.userId }).lean());
+        assert.equal(
+          await sessions.countDocuments({ userId: target.userId }),
+          1,
+        );
+        assert.equal(
+          await setupTokenModel.countDocuments({ userId: target.userId }),
+          1,
+        );
+
+        await administration.deleteUser({
+          actorUserId: 'admin-1',
+          userId: target.userId,
+        });
+        assert.equal(
+          await users.findOne({ userId: target.userId }).lean(),
+          null,
+        );
+        assert.equal(
+          await sessions.countDocuments({ userId: target.userId }),
+          0,
+        );
+        assert.equal(
+          await setupTokenModel.countDocuments({ userId: target.userId }),
+          0,
+        );
+        const deletionFact = await outboxModel
+          .findOne({
+            'fact.resource.id': target.userId,
+            'fact.payload.action': 'iam.user.deleted',
+          })
+          .lean();
+        assert.equal(deletionFact?.fact.resource.sequence, 2);
+        assert.equal(
+          JSON.stringify(deletionFact?.fact).includes(target.email),
+          false,
+        );
+      },
+    );
+    await runCase(
       'concurrent admin demotions cannot remove the last active IT Admin',
       async () => {
         const firstAdmin = await users
@@ -553,6 +625,47 @@ async function main(): Promise<void> {
             actorUserId: actor.userId,
             userId: secondAdmin.userId,
             status: 'INACTIVE',
+          }),
+        ]);
+        assert.equal(
+          outcomes.filter((outcome) => outcome.status === 'fulfilled').length,
+          1,
+        );
+        assert.equal(
+          outcomes.filter((outcome) => outcome.status === 'rejected').length,
+          1,
+        );
+        assert.equal(
+          await users.countDocuments({ role: 'IT_ADMIN', status: 'ACTIVE' }),
+          1,
+        );
+      },
+    );
+    await runCase(
+      'concurrent IT Admin deletions retain one active administrator',
+      async () => {
+        const firstAdmin = await users
+          .findOne({ role: 'IT_ADMIN', status: 'ACTIVE' })
+          .lean();
+        assert.ok(firstAdmin);
+        const actor = await users
+          .findOne({ role: 'OPERATOR', status: 'ACTIVE' })
+          .lean();
+        assert.ok(actor);
+        const secondAdmin = await service.createUser({
+          actorUserId: actor.userId,
+          username: 'Concurrent Delete Admin',
+          email: 'concurrent-delete-admin@example.test',
+          role: 'IT_ADMIN',
+        });
+        const outcomes = await Promise.allSettled([
+          administration.deleteUser({
+            actorUserId: actor.userId,
+            userId: firstAdmin.userId,
+          }),
+          administration.deleteUser({
+            actorUserId: actor.userId,
+            userId: secondAdmin.userId,
           }),
         ]);
         assert.equal(

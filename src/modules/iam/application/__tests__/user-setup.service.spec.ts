@@ -182,6 +182,7 @@ function makeUsers(): HumanAuthStorePort {
 function makeTokens(): UserSetupTokenStorePort {
   return {
     isPending: jest.fn().mockResolvedValue(true),
+    deleteForUser: jest.fn().mockResolvedValue(0),
     revokePendingForUser: jest.fn().mockResolvedValue(undefined),
     create: jest.fn().mockResolvedValue(undefined),
     findPendingDelivery: jest.fn(),
