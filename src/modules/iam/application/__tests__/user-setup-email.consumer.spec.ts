@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/unbound-method -- Jest matchers inspect mocked methods. */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- Jest asymmetric matchers are typed as any. */
-import type { MailTransportPort } from '@platform/email';
+import type { MailTransportMessage, MailTransportPort } from '@platform/email';
 import { createUserSetupRequestedFact } from '../../contracts/user-setup-requested.fact';
 import type { SetupTokenCipherPort } from '../ports/setup-token-cipher.port';
 import type { UserSetupTokenStorePort } from '../ports/user-setup-token-store.port';
@@ -22,9 +22,10 @@ describe('UserSetupEmailConsumer', () => {
       decrypt: jest.fn().mockReturnValue('secret-token'),
       encrypt: jest.fn(),
     };
-    const mail: MailTransportPort = {
-      send: jest.fn().mockResolvedValue(undefined),
-    };
+    const send = jest
+      .fn<Promise<void>, [MailTransportMessage]>()
+      .mockResolvedValue(undefined);
+    const mail: MailTransportPort = { send };
     const consumer = new UserSetupEmailConsumer(
       tokens,
       cipher,
@@ -49,6 +50,31 @@ describe('UserSetupEmailConsumer', () => {
         html: expect.stringContaining('&lt;Operator &amp; Co&gt;'),
       }),
     );
+    const sentEmail = send.mock.calls[0]?.[0];
+    expect(sentEmail.html).toContain('Hello &lt;Operator &amp; Co&gt;,');
+    expect(sentEmail.html).toContain('Create my account');
+    expect(sentEmail.html).toContain(
+      'Create a password to finish setting it up.',
+    );
+    expect(sentEmail.html).toContain(
+      'This link expires at December 6, 2026 at 12:00 AM UTC and can be used once.',
+    );
+    expect(sentEmail.html).toContain(
+      'If you weren’t expecting this email, you can ignore it.',
+    );
+    expect(sentEmail.html).toContain('Contact your administrator.');
+    expect(sentEmail.html).toContain('max-width:600px');
+    expect(sentEmail.html).toContain('@media screen and (max-width:600px)');
+    expect(sentEmail.text).toContain('Create your account:');
+    expect(sentEmail.text).toContain(
+      'Create a password to finish setting it up.',
+    );
+    expect(sentEmail.text).toContain(
+      'This link expires at December 6, 2026 at 12:00 AM UTC and can be used once.',
+    );
+    expect(sentEmail.text).toContain('Need help? Contact your administrator.');
+    expect(sentEmail.html).not.toContain('Choose your password');
+    expect(sentEmail.text).not.toContain('Choose your password');
     expect(mail.send).toHaveBeenCalledWith(
       expect.objectContaining({
         html: expect.stringContaining(
