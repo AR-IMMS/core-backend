@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -28,6 +29,7 @@ import {
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
@@ -55,6 +57,7 @@ import {
 import {
   LastActiveItAdminError,
   SelfDisableError,
+  SelfUserDeletionError,
   SelfUserPermissionChangeError,
   SelfUserRoleChangeError,
   UserAdministrationConflictError,
@@ -439,6 +442,34 @@ export class UsersController {
     return serializeUser(user);
   }
 
+  @Delete(':user_id')
+  @RequirePermissions('user:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Permanently remove a user account' })
+  @ApiParam({ name: 'user_id', required: true })
+  @ApiNoContentResponse({ description: 'The user account was removed.' })
+  @ApiBadRequestResponse({ description: 'User ID is invalid.' })
+  @ApiForbiddenResponse({
+    description: 'Self-removal is forbidden or the caller lacks user:manage.',
+  })
+  @ApiNotFoundResponse({ description: 'User not found.' })
+  @ApiConflictResponse({
+    description:
+      'The last active IT Admin cannot be removed, or the account changed concurrently.',
+  })
+  async deleteUser(
+    @Req() request: AuthenticatedHumanRequest,
+    @Param() rawParams: UserIdParamsDto,
+  ): Promise<void> {
+    try {
+      await this.admin().deleteUser({
+        actorUserId: request.user.userId,
+        userId: parse(userIdSchema, rawParams.user_id, 'Invalid user ID'),
+      });
+    } catch (error) {
+      this.mapAdministrationError(error);
+    }
+  }
   @Patch(':user_id')
   @RequirePermissions('user:manage')
   @ApiOperation({ summary: 'Update allowlisted user profile fields' })
@@ -714,7 +745,8 @@ export class UsersController {
     if (
       error instanceof SelfUserRoleChangeError ||
       error instanceof SelfUserPermissionChangeError ||
-      error instanceof SelfDisableError
+      error instanceof SelfDisableError ||
+      error instanceof SelfUserDeletionError
     ) {
       throw new ForbiddenException(error.message);
     }

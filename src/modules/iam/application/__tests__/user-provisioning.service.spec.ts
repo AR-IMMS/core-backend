@@ -342,6 +342,7 @@ function makeService(
 function makeSetupTokenStore(): UserSetupTokenStorePort {
   return {
     isPending: jest.fn(),
+    deleteForUser: jest.fn().mockResolvedValue(0),
     revokePendingForUser: jest.fn().mockResolvedValue(undefined),
     create: jest.fn().mockResolvedValue(undefined),
     findPendingDelivery: jest.fn(),

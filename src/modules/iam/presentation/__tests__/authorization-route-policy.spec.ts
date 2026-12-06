@@ -40,6 +40,10 @@ describe('HTTP route policy assignments', () => {
       kind: 'permissions',
       permissions: ['user:manage'],
     });
+    expect(policy(UsersController, 'deleteUser')).toEqual({
+      kind: 'permissions',
+      permissions: ['user:manage'],
+    });
     expect(policy(AuditController)).toEqual({
       kind: 'permissions',
       permissions: ['audit:read'],

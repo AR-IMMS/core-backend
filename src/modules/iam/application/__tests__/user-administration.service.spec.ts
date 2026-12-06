@@ -43,6 +43,8 @@ describe('UserAdministrationService', () => {
       setStatus: jest.fn().mockResolvedValue(3),
       resetCredential: jest.fn().mockResolvedValue(3),
       revokeSessions: jest.fn().mockResolvedValue(1),
+      deleteUser: jest.fn().mockResolvedValue(3),
+      deleteSessions: jest.fn().mockResolvedValue(2),
       ...overrides,
     };
     const append = jest
@@ -64,14 +66,15 @@ describe('UserAdministrationService', () => {
     const unitOfWork: UnitOfWorkPort = {
       run: jest.fn((operation) => operation(context)),
     };
-    const setupTokens: UserSetupTokenStorePort = {
+    const setupTokens = {
       isPending: jest.fn(),
       revokePendingForUser: jest.fn().mockResolvedValue(undefined),
       create: jest.fn(),
       findPendingDelivery: jest.fn(),
       markDelivered: jest.fn(),
       consume: jest.fn(),
-    };
+      deleteForUser: jest.fn().mockResolvedValue(3),
+    } as UserSetupTokenStorePort;
     const service = new UserAdministrationService(
       store as unknown as UserAdministrationStorePort,
       passwords,
@@ -201,6 +204,93 @@ describe('UserAdministrationService', () => {
     expect(append).not.toHaveBeenCalled();
   });
 
+  /** Permanently removes IAM credentials and writes the deletion audit fact atomically. */
+  test('deletes the user, all sessions and setup tokens, then audits the removal', async () => {
+    const { service, store, appendedFacts, setupTokens } = createHarness();
+
+    await service.deleteUser({ actorUserId: 'admin-1', userId: 'user-2' });
+
+    expect(store.deleteUser).toHaveBeenCalledWith(
+      { userId: 'user-2', expectedSequence: 2 },
+      context,
+    );
+    expect(store.deleteSessions).toHaveBeenCalledWith('user-2', context);
+    expect(setupTokens.deleteForUser).toHaveBeenCalledWith('user-2', context);
+    expect(appendedFacts[0]).toMatchObject({
+      event_version: 2,
+      resource: { type: 'iam.user', id: 'user-2', sequence: 3 },
+      payload: { action: 'iam.user.deleted' },
+    });
+    expect(JSON.stringify(appendedFacts[0])).not.toContain('tech@example.test');
+  });
+
+  test('serializes deletion of an active IT Admin against the remaining admin set', async () => {
+    const admin = {
+      userId: 'user-2',
+      username: 'Admin',
+      email: 'admin@example.test',
+      displayName: null,
+      role: 'IT_ADMIN' as const,
+      status: 'ACTIVE' as const,
+      additionalPermissions: [] as const,
+      mustChangePassword: false,
+      createdAt: now,
+      updatedAt: now,
+      auditSequence: 2,
+    };
+    const { service, store } = createHarness({
+      findUser: jest.fn().mockResolvedValue(admin),
+      countActiveItAdmins: jest.fn().mockResolvedValue(2),
+      guardActiveAdminSet: jest.fn().mockResolvedValue(true),
+    });
+
+    await service.deleteUser({ actorUserId: 'admin-1', userId: 'user-2' });
+
+    expect(store.guardActiveAdminSet).toHaveBeenCalledWith('user-2', context);
+    expect(store.deleteUser).toHaveBeenCalledWith(
+      { userId: 'user-2', expectedSequence: 2 },
+      context,
+    );
+  });
+  /** An IT Admin cannot remove their own account and strand an active session. */
+  test('rejects removing the actor account', async () => {
+    const { service, store, append } = createHarness();
+
+    await expect(
+      service.deleteUser({ actorUserId: 'user-2', userId: 'user-2' }),
+    ).rejects.toThrow('Administrators cannot delete their own account');
+
+    expect(store.deleteUser).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  /** Removing the last active IT Admin would make future administration impossible. */
+  test('rejects removing the last active IT Admin', async () => {
+    const admin = {
+      userId: 'user-2',
+      username: 'Admin',
+      email: 'admin@example.test',
+      displayName: null,
+      role: 'IT_ADMIN' as const,
+      status: 'ACTIVE' as const,
+      additionalPermissions: [] as const,
+      mustChangePassword: false,
+      createdAt: now,
+      updatedAt: now,
+      auditSequence: 2,
+    };
+    const { service, store, append } = createHarness({
+      findUser: jest.fn().mockResolvedValue(admin),
+      countActiveItAdmins: jest.fn().mockResolvedValue(1),
+    });
+
+    await expect(
+      service.deleteUser({ actorUserId: 'admin-1', userId: 'user-2' }),
+    ).rejects.toBeInstanceOf(LastActiveItAdminError);
+
+    expect(store.deleteUser).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
   /** Role replacement clears prior grants and places both changes in v2. */
   test('replaces a role and clears grants in the same v2 fact', async () => {
     const user = {

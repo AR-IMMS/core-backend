@@ -79,6 +79,12 @@ export class SelfDisableError extends Error {
     this.name = 'SelfDisableError';
   }
 }
+export class SelfUserDeletionError extends Error {
+  constructor() {
+    super('Administrators cannot delete their own account');
+    this.name = 'SelfUserDeletionError';
+  }
+}
 
 export class LastActiveItAdminError extends Error {
   constructor() {
@@ -439,6 +445,46 @@ export class UserAdministrationService {
     });
   }
 
+  async deleteUser(input: {
+    readonly actorUserId: string;
+    readonly userId: string;
+  }): Promise<void> {
+    if (input.actorUserId === input.userId) throw new SelfUserDeletionError();
+    const setupTokens = this.setupTokens;
+    if (!setupTokens) throw new Error('User setup token store is unavailable');
+
+    await this.withOccRetry(async (context) => {
+      const current = await this.requireUser(input.userId, context);
+      if (current.role === 'IT_ADMIN' && current.status === 'ACTIVE') {
+        const activeAdminCount = await this.users.countActiveItAdmins(context);
+        if (activeAdminCount <= 1) throw new LastActiveItAdminError();
+        if (!(await this.users.guardActiveAdminSet(input.userId, context))) {
+          throw new UserMutationConcurrencyError();
+        }
+      }
+
+      await setupTokens.deleteForUser(input.userId, context);
+      await this.users.deleteSessions(input.userId, context);
+      const occurredAt = this.now();
+      const sequence = await this.users.deleteUser(
+        { userId: input.userId, expectedSequence: current.auditSequence },
+        context,
+      );
+      if (sequence === null) throw new UserMutationConcurrencyError();
+
+      await this.outbox.append(
+        createAuditFactV2({
+          actorUserId: input.actorUserId,
+          userId: input.userId,
+          sequence,
+          action: 'iam.user.deleted',
+          changes: [{ field: 'account', before: 'present', after: 'deleted' }],
+          occurredAt,
+        }),
+        context,
+      );
+    });
+  }
   async resetPassword(input: {
     readonly actorUserId: string;
     readonly userId: string;
@@ -526,7 +572,8 @@ export class UserAdministrationService {
   listPermissions() {
     const capability: Record<PermissionCode, string> = {
       'user:read': 'View user directory and administrative details',
-      'user:manage': 'Create and update users, status, and credentials',
+      'user:manage':
+        'Create, update, and remove users; manage status and credentials',
       'user:grant': 'Assign roles and additional permissions',
       'asset:read': 'View asset hierarchy and topology',
       'asset:manage': 'Create, update, and remove assets and mappings',
