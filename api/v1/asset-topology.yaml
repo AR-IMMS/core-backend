@@ -39,6 +39,11 @@ paths:
           in: query
           required: false
           schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: is_placed
+          in: query
+          required: false
+          description: Filter by current Rack placement. Omit to include all Assets; true includes placed Assets and false includes unplaced Assets.
+          schema: { type: boolean }
         - name: search
           in: query
           required: false

@@ -63,6 +63,13 @@ export class AssetReadController {
   })
   @ApiQuery({ name: 'rack_id', required: false, type: String })
   @ApiQuery({
+    name: 'is_placed',
+    required: false,
+    type: Boolean,
+    description:
+      'Filter by current Rack placement. Omit to include all Assets; true includes placed Assets and false includes unplaced Assets.',
+  })
+  @ApiQuery({
     name: 'search',
     required: false,
     description:
@@ -87,6 +94,7 @@ export class AssetReadController {
         : undefined,
       lifecycleState: query.lifecycle_state,
       rackId: query.rack_id,
+      isPlaced: query.is_placed,
       search: query.search,
     });
     return createPaginatedResult(
