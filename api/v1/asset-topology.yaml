@@ -871,6 +871,20 @@ paths:
         in: path
         required: true
         schema: { type: string, minLength: 1, maxLength: 128 }
+    get:
+      operationId: getAssetQr
+      summary: Read the active Asset QR mapping
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:read]
+      responses:
+        '200':
+          description: Current active QR mapping for the Asset.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QrMappingEnvelope' }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
     post:
       operationId: assignAssetQr
       summary: Generate or replace an Asset QR mapping
@@ -908,6 +922,20 @@ paths:
         in: path
         required: true
         schema: { type: string, minLength: 1, maxLength: 128 }
+    get:
+      operationId: getRackQr
+      summary: Read the active Rack QR mapping
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:read]
+      responses:
+        '200':
+          description: Current active QR mapping for the Rack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QrMappingEnvelope' }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
     post:
       operationId: assignRackQr
       summary: Generate or replace a Rack QR mapping

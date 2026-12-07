@@ -57,6 +57,16 @@ class QrValueParamsDto extends createZodDto(qrValueParamsSchema) {}
 export class QrMappingController {
   constructor(private readonly mappings: QrMappingUseCases) {}
 
+  @Get('assets/:asset_id/qr')
+  @RequirePermissions('asset:read')
+  @ApiOperation({ summary: 'Read the active Asset QR mapping' })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
+  @ApiOkResponse({ description: 'Current active QR mapping for the Asset.' })
+  @ApiNotFoundResponse({ description: 'Asset has no active QR mapping.' })
+  getAssetMapping(@Param() params: AssetQrParamsDto) {
+    return this.readActiveMapping('asset', params.asset_id);
+  }
+
   @Post('assets/:asset_id/qr')
   @HttpCode(200)
   @RequirePermissions('asset:manage')
@@ -72,6 +82,16 @@ export class QrMappingController {
   @ApiParam({ name: 'asset_id', required: true, type: String })
   deactivateAsset(@Req() request: Request, @Param() params: AssetQrParamsDto) {
     return this.mutate(request, 'asset', params.asset_id, true);
+  }
+
+  @Get('racks/:rack_id/qr')
+  @RequirePermissions('asset:read')
+  @ApiOperation({ summary: 'Read the active Rack QR mapping' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
+  @ApiOkResponse({ description: 'Current active QR mapping for the Rack.' })
+  @ApiNotFoundResponse({ description: 'Rack has no active QR mapping.' })
+  getRackMapping(@Param() params: RackQrParamsDto) {
+    return this.readActiveMapping('rack', params.rack_id);
   }
 
   @Post('racks/:rack_id/qr')
@@ -105,6 +125,24 @@ export class QrMappingController {
     return {
       ...result,
       target: serializeQrTarget(result.target_type, result.target),
+    };
+  }
+
+  private async readActiveMapping(type: QrTargetType, id: string) {
+    const mapping = await this.mappings.getActiveMapping(type, id);
+    if (
+      !mapping ||
+      !mapping.active ||
+      mapping.targetType !== type ||
+      mapping.targetId !== id
+    ) {
+      throw new NotFoundException('Active QR mapping was not found');
+    }
+    return {
+      target_type: mapping.targetType,
+      target_id: mapping.targetId,
+      qr_value: mapping.value,
+      active: true,
     };
   }
 

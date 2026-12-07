@@ -97,7 +97,7 @@
 
 ## 3. [MEDIUM] Không có API / field đọc lại active QR mapping sau khi reload trang
 
-- **Status:** Open (there is no GET-by-target QR route or active QR field in the entity response).
+- **Status:** Fixed (`GET /assets/{asset_id}/qr` and `GET /racks/{rack_id}/qr` now return the active mapping; otherwise they return `404`).
 - **Endpoints liên quan:** `GET /assets/{asset_id}`, `GET /racks/{rack_id}`, `GET /assets/{asset_id}/qr`, `GET /racks/{rack_id}/qr`
 - **Bằng chứng live:**
   - `GET /api/v1/asset-topology/racks/{id}/qr` → `404 Cannot GET ...` (`request_id: b41a44f8-e70a-4e5b-88f6-38a5badf7569`).
