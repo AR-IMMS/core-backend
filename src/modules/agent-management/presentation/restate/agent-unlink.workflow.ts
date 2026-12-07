@@ -176,7 +176,7 @@ export class AgentUnlinkWorkflow implements RestateDefinitionProvider {
     }
 
     const request: CloseGateRequest = {
-      schema_version: 1,
+      schema_version: 2,
       node_id: prepared.target.nodeId,
       operation_id: operationId,
     };

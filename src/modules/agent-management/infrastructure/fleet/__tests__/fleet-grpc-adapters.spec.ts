@@ -21,6 +21,9 @@ const actor = { actorId: 'actor-1', requestId: 'req-1' };
 const agentId = '11111111-1111-4111-8111-111111111111';
 const enrollmentId = '22222222-2222-4222-8222-222222222222';
 
+const unknownAbsentId = '33333333-3333-4333-8333-333333333333';
+const unknownInvalidId = '44444444-4444-4444-8444-444444444444';
+
 function makeServiceError(code: status, message = 'boom'): ServiceError {
   const error = new Error(message) as ServiceError;
   error.code = code;
@@ -160,19 +163,19 @@ describe('Fleet gRPC adapters', () => {
   test('maps getAgent including TRUST_STATUS_UNKNOWN absent fields, getActiveAgentByNode, and listAgents', async () => {
     const stub = makeStub({
       getAgent: (req, _md, _opts, cb) => {
-        if (req.agentId === 'unknown-absent') {
+        if (req.agentId === unknownAbsentId) {
           cb(null, {
             agent: {
-              agentId: 'unknown-absent',
+              agentId: unknownAbsentId,
               trustStatus: TrustStatus.TRUST_STATUS_UNKNOWN,
             },
           });
           return {} as never;
         }
-        if (req.agentId === 'unknown-invalid') {
+        if (req.agentId === unknownInvalidId) {
           cb(null, {
             agent: {
-              agentId: 'unknown-invalid',
+              agentId: unknownInvalidId,
               enrollmentId,
               trustStatus: TrustStatus.TRUST_STATUS_UNKNOWN,
             },
@@ -213,15 +216,15 @@ describe('Fleet gRPC adapters', () => {
     const adapter = new FleetInstallationGrpcAdapter(makeClient(stub));
 
     await expect(
-      adapter.findById({ installationId: 'unknown-absent', actor }),
+      adapter.findById({ installationId: unknownAbsentId, actor }),
     ).resolves.toEqual({
-      installationId: 'unknown-absent',
+      installationId: unknownAbsentId,
       nodeId: null,
       status: 'UNKNOWN',
     });
 
     await expect(
-      adapter.findById({ installationId: 'unknown-invalid', actor }),
+      adapter.findById({ installationId: unknownInvalidId, actor }),
     ).rejects.toBeInstanceOf(FleetProtocolError);
 
     await expect(

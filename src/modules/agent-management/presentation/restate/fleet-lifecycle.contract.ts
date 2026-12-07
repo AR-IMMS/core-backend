@@ -2,7 +2,7 @@ import type * as restate from '@restatedev/restate-sdk';
 
 export type GateState = 'OPEN' | 'CLOSED';
 export interface CloseGateRequest {
-  schema_version: 1;
+  schema_version: 2;
   node_id: string;
   operation_id: string;
 }
@@ -58,13 +58,22 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function validIdentity(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= 128 &&
-    value.trim() === value
-  );
+const SAFE_BOUNDED_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const CANONICAL_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID_V4 =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function validBoundedId(value: unknown): value is string {
+  return typeof value === 'string' && SAFE_BOUNDED_ID.test(value);
+}
+
+function validCanonicalUuid(value: unknown): value is string {
+  return typeof value === 'string' && CANONICAL_UUID.test(value);
+}
+
+function validUuidV4(value: unknown): value is string {
+  return typeof value === 'string' && UUID_V4.test(value);
 }
 
 /** Validate the exact immutable snapshot before passing a fence back to Go. */
@@ -74,6 +83,8 @@ export function assertCloseResponse(
 ): asserts response is CloseGateResponse {
   if (
     !isRecord(response) ||
+    !validBoundedId(response.node_id) ||
+    !validBoundedId(response.operation_id) ||
     response.node_id !== request.node_id ||
     response.operation_id !== request.operation_id ||
     typeof response.version !== 'number' ||
@@ -83,8 +94,8 @@ export function assertCloseResponse(
       response.previous_state !== 'CLOSED') ||
     (response.active_binding !== null &&
       (!isRecord(response.active_binding) ||
-        !validIdentity(response.active_binding.installation_id) ||
-        !validIdentity(response.active_binding.binding_id)))
+        !validCanonicalUuid(response.active_binding.installation_id) ||
+        !validUuidV4(response.active_binding.binding_id)))
   ) {
     throw new Error('Invalid Fleet acquisition snapshot');
   }

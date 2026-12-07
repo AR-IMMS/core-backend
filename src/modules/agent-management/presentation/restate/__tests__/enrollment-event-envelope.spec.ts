@@ -2,18 +2,20 @@ import { createHmac } from 'node:crypto';
 import { decodeEnrollmentEvent } from '../enrollment-event-envelope';
 import { signSubmission, verifySubmission } from '../operation-submission-auth';
 
+const agentId = '11111111-1111-4111-8111-111111111111';
+const enrollmentId = '22222222-2222-4222-8222-222222222222';
 const key = 'ab'.repeat(32);
 const event = {
   event_id: 'enrollment:invite-1',
   event_type: 'fleet.enrollment.completed',
-  schema_version: 1,
+  schema_version: 2,
   occurred_at: '2026-12-01T00:00:00Z',
   data: {
     operation_id: 'op-1',
     invitation_id: 'invite-1',
-    installation_id: 'agent-1',
+    installation_id: agentId,
     node_id: 'node-1',
-    fleet_binding_id: 'generation-1',
+    fleet_binding_id: enrollmentId,
   },
 };
 function signed(value: unknown) {
@@ -26,7 +28,7 @@ function signed(value: unknown) {
   };
 }
 describe('Authenticated enrollment event envelope', () => {
-  test('accepts the exact signed event', () =>
+  test('accepts the exact signed v2 event', () =>
     expect(decodeEnrollmentEvent(signed(event), key)).toEqual(event));
   test('rejects missing, wrong or forged credentials', () => {
     expect(decodeEnrollmentEvent(signed(event))).toBeNull();
@@ -35,10 +37,12 @@ describe('Authenticated enrollment event envelope', () => {
       decodeEnrollmentEvent({ ...signed(event), payload: 'e30' }, key),
     ).toBeNull();
   });
-  test('rejects signed invalid identity, schema and secret fields', () => {
+  test('rejects signed invalid identity, v1 schema, non-UUIDv4 binding and secret fields', () => {
     for (const value of [
       { ...event, event_id: 'other' },
-      { ...event, schema_version: 2 },
+      { ...event, schema_version: 1 },
+      { ...event, data: { ...event.data, installation_id: 'agent-1' } },
+      { ...event, data: { ...event.data, fleet_binding_id: 'credential-1' } },
       { ...event, data: { ...event.data, credential: 'secret' } },
       { ...event, occurred_at: 'invalid' },
     ])

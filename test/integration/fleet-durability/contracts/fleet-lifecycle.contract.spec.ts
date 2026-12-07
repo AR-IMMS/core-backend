@@ -6,7 +6,7 @@ import {
 } from './fleet-lifecycle.contract';
 
 const request: CloseGateRequest = {
-  schema_version: 1,
+  schema_version: 2,
   node_id: 'node-1',
   operation_id: 'operation-1',
 };
@@ -29,8 +29,8 @@ describe('Fleet lifecycle wire contract', () => {
         {
           ...response,
           active_binding: {
-            installation_id: 'agent',
-            binding_id: 'credential',
+            installation_id: '11111111-1111-4111-8111-111111111111',
+            binding_id: '22222222-2222-4222-8222-222222222222',
           },
         },
         request,

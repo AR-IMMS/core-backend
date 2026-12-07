@@ -13,7 +13,7 @@ import type { Enrollment } from './enrollment.fixture';
 import { invoke } from './invocation.client';
 
 export function acquisitionRequest(nodeId: string): CloseGateRequest {
-  return { schema_version: 1, node_id: nodeId, operation_id: randomUUID() };
+  return { schema_version: 2, node_id: nodeId, operation_id: randomUUID() };
 }
 export async function acquire(
   e: Enrollment,
@@ -31,7 +31,7 @@ export async function acquire(
 }
 export function closeRequest(s: CloseGateResponse): CloseGateRequest {
   return {
-    schema_version: 1,
+    schema_version: 2,
     node_id: s.node_id,
     operation_id: s.operation_id,
   };

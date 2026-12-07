@@ -12,7 +12,8 @@ import type {
 import { FleetGrpcClient } from './fleet-grpc-client';
 import {
   assertBoundedId,
-  assertNonEmptyString,
+  assertCanonicalUuid,
+  assertUuidV4,
   mapGateState,
   parseSafeGateVersion,
 } from './fleet-grpc-validation';
@@ -48,8 +49,8 @@ export class FleetNodeEnrollmentGateGrpcAdapter implements FleetNodeEnrollmentGa
     const previousState = mapGateState(res.previousState);
     const activeBinding = res.activeEnrollment
       ? {
-          installationId: assertNonEmptyString(res.activeEnrollment.agentId),
-          bindingId: assertNonEmptyString(res.activeEnrollment.enrollmentId),
+          installationId: assertCanonicalUuid(res.activeEnrollment.agentId),
+          bindingId: assertUuidV4(res.activeEnrollment.enrollmentId),
         }
       : null;
 

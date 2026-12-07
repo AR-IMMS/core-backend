@@ -78,7 +78,7 @@ async function eventFor(
   return {
     event_id: id,
     event_type: 'fleet.enrollment.completed',
-    schema_version: 1,
+    schema_version: 2,
     occurred_at: event.occurred_at.toISOString(),
     data: {
       operation_id: data.operation_id,

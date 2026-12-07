@@ -15,7 +15,9 @@ import type {
 import { FleetGrpcClient } from './fleet-grpc-client';
 import {
   assertBoundedId,
+  assertCanonicalUuid,
   assertNonEmptyString,
+  assertUuidV4,
   assertValidDate,
   mapOperationStatus,
 } from './fleet-grpc-validation';
@@ -97,8 +99,8 @@ export class FleetInvitationGrpcAdapter implements FleetInvitationPort {
       }
       const status = mapOperationStatus(op.status);
       if (status === 'REDEEMED') {
-        const installationId = assertNonEmptyString(op.agentId);
-        const fleetBindingId = assertNonEmptyString(op.enrollmentId);
+        const installationId = assertCanonicalUuid(op.agentId);
+        const fleetBindingId = assertUuidV4(op.enrollmentId);
         return {
           invitationId,
           operationId,

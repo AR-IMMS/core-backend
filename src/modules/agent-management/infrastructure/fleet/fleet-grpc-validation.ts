@@ -12,9 +12,27 @@ import type {
 
 const MAX_SAFE_JS_BIGINT = 9007199254740991n;
 const SAFE_BOUNDED_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const CANONICAL_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID_V4 =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export function assertBoundedId(value: string | undefined): string {
   if (!value || !SAFE_BOUNDED_ID.test(value)) {
+    throw new FleetProtocolError();
+  }
+  return value;
+}
+
+export function assertCanonicalUuid(value: string | undefined): string {
+  if (!value || !CANONICAL_UUID.test(value)) {
+    throw new FleetProtocolError();
+  }
+  return value;
+}
+
+export function assertUuidV4(value: string | undefined): string {
+  if (!value || !UUID_V4.test(value)) {
     throw new FleetProtocolError();
   }
   return value;
@@ -94,7 +112,7 @@ export function mapAgentView(
   if (!agent) {
     throw new FleetProtocolError();
   }
-  const installationId = assertNonEmptyString(agent.agentId);
+  const installationId = assertCanonicalUuid(agent.agentId);
   const status = mapTrustStatus(agent.trustStatus);
   if (status === 'UNKNOWN') {
     if (agent.enrollmentId !== undefined || agent.nodeId !== undefined) {
@@ -102,7 +120,7 @@ export function mapAgentView(
     }
     return { installationId, nodeId: null, status };
   }
-  const enrollmentId = assertNonEmptyString(agent.enrollmentId);
+  const enrollmentId = assertUuidV4(agent.enrollmentId);
   const nodeId =
     agent.nodeId === undefined ? null : assertBoundedId(agent.nodeId);
   return {

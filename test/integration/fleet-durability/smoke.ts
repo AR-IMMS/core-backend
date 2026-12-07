@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   await withFleetDatabase(async (db) => {
     const nodeId = await createEmptyNode(token, runId);
     const request: CloseGateRequest = {
-      schema_version: 1,
+      schema_version: 2,
       node_id: nodeId,
       operation_id: randomUUID(),
     };
