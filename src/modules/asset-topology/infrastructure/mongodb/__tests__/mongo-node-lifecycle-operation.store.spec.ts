@@ -102,6 +102,16 @@ describe('MongoNodeLifecycleOperationStore', () => {
     expect(retry.operation.operationId).toBe('op-1');
   });
 
+  it('restores persisted UNRETIRE operations for durable retry', async () => {
+    await begin({ action: 'UNRETIRE' });
+
+    await expect(store.findById('op-1')).resolves.toMatchObject({
+      operationId: 'op-1',
+      action: 'UNRETIRE',
+      stage: 'GATE_CLOSE_PENDING',
+    });
+  });
+
   it('converges concurrent no-key requests on one pending Node operation', async () => {
     const [left, right] = await Promise.all([
       begin({ operationId: 'op-left' }),

@@ -21,7 +21,7 @@ export interface MoveAssetPlacementResult {
 
 /** Coordinates Asset placement operations against supplied domain state. */
 export class AssetPlacementPolicy {
-  /** Placement is independent of ACTIVE/MAINTENANCE state but retired Assets are terminal. */
+  /** Placement is independent of ACTIVE/MAINTENANCE state; retired Assets remain unplaced. */
   static assertAssetEligible(asset: Asset): void {
     if (asset.lifecycleState === 'RETIRED') {
       throw new DomainError(

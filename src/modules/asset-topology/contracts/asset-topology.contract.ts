@@ -77,6 +77,7 @@ export interface RackReference {
   readonly id: RackId;
   readonly name: string;
   readonly uCapacity: number;
+  readonly status: 'ACTIVE' | 'RETIRED';
   readonly currentLocation: RackCurrentLocation | null;
 }
 

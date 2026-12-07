@@ -90,12 +90,13 @@ export class MongoAssetPlacementStore implements AssetPlacementStorePort {
     return docs.map(toPlacement);
   }
 
-  async listActiveAssetIdsByRack(rackId: string): Promise<readonly string[]> {
-    const docs = await this.locations
-      .find({ rackId, validTo: { $exists: false } })
-      .sort({ assetId: 1 })
-      .lean()
-      .exec();
+  async listActiveAssetIdsByRack(
+    rackId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<readonly string[]> {
+    let query = this.locations.find({ rackId, validTo: { $exists: false } });
+    if (context) query = query.session(context as unknown as ClientSession);
+    const docs = await query.sort({ assetId: 1 }).lean().exec();
     return docs.map(({ assetId }) => assetId);
   }
 

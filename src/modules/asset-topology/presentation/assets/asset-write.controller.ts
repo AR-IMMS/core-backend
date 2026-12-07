@@ -32,6 +32,7 @@ import {
 } from '../../application/assets/asset-registration.use-case';
 import { UpdateAssetUseCase } from '../../application/assets/asset-update.use-case';
 import { RetireAssetUseCase } from '../../application/assets/retire-asset.use-case';
+import { UnretireAssetUseCase } from '../../application/assets/unretire-asset.use-case';
 import { AssetRetirementConflictError } from '../../application/assets/asset-retirement.errors';
 import { GetAssetUseCase } from '../../application/assets/asset-query.use-case';
 import { RequirePermissions } from '@modules/iam';
@@ -67,6 +68,7 @@ export class AssetWriteController {
     private readonly updateAsset: UpdateAssetUseCase,
     private readonly getAsset: GetAssetUseCase,
     private readonly retireAsset: RetireAssetUseCase,
+    private readonly unretireAsset: UnretireAssetUseCase,
   ) {}
 
   @Post()
@@ -162,6 +164,36 @@ export class AssetWriteController {
         'Invalid Asset ID',
       );
       await this.retireAsset.execute(params.asset_id, actor, {
+        idempotencyKey: parseIdempotencyKey(idempotencyHeader),
+      });
+    });
+  }
+
+  @Post(':asset_id/unretire')
+  @HttpCode(204)
+  @RequirePermissions('asset:manage')
+  @ApiOperation({ summary: 'Restore a retired Asset to ACTIVE' })
+  @ApiNoContentResponse({
+    description: 'Asset restored; its Agent enrollment gate remains closed.',
+  })
+  @ApiNotFoundResponse({ description: 'Asset was not found.' })
+  @ApiConflictResponse({
+    description:
+      'Asset is not retired, placed, or has an active Agent binding.',
+  })
+  async unretire(
+    @Req() request: AssetHttpRequest,
+    @Param() rawParams: AssetParamsDto,
+    @Headers('idempotency-key') idempotencyHeader?: string,
+  ): Promise<void> {
+    return this.execute(async () => {
+      const actor = requireAssetAdmin(request);
+      const params = parseAssetRequest(
+        assetParamsSchema,
+        rawParams,
+        'Invalid Asset ID',
+      );
+      await this.unretireAsset.execute(params.asset_id, actor, {
         idempotencyKey: parseIdempotencyKey(idempotencyHeader),
       });
     });

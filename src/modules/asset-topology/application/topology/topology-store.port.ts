@@ -35,4 +35,10 @@ export interface TopologyStorePort {
     expectedRevision: number,
     context: UnitOfWorkContext,
   ): Promise<number | null>;
+  /** Atomically restores a retired Room if its layout revision is unchanged. */
+  unretireRoom(
+    id: string,
+    expectedRevision: number,
+    context: UnitOfWorkContext,
+  ): Promise<number | null>;
 }

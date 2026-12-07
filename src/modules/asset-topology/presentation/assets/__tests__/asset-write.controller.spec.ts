@@ -14,6 +14,7 @@ describe('AssetWriteController', () => {
       update as never,
       getAsset as never,
       retire as never,
+      {} as never,
     );
 
     await expect(
@@ -41,6 +42,7 @@ describe('AssetWriteController', () => {
     };
     const controller = new AssetWriteController(
       register as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -76,7 +78,7 @@ describe('AssetWriteController', () => {
     ).toThrow();
   });
 
-  it('requires the asset:manage capability on both mutation routes', () => {
+  it('requires asset:manage on Asset mutation routes', () => {
     const createHandler = Object.getOwnPropertyDescriptor(
       AssetWriteController.prototype,
       'create',
@@ -89,6 +91,10 @@ describe('AssetWriteController', () => {
       AssetWriteController.prototype,
       'retire',
     )?.value as object;
+    const unretireHandler = Object.getOwnPropertyDescriptor(
+      AssetWriteController.prototype,
+      'unretire',
+    )?.value as object;
     expect(
       Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, createHandler),
     ).toEqual({ kind: 'permissions', permissions: ['asset:manage'] });
@@ -97,6 +103,9 @@ describe('AssetWriteController', () => {
     ).toEqual({ kind: 'permissions', permissions: ['asset:manage'] });
     expect(
       Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, retireHandler),
+    ).toEqual({ kind: 'permissions', permissions: ['asset:manage'] });
+    expect(
+      Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, unretireHandler),
     ).toEqual({ kind: 'permissions', permissions: ['asset:manage'] });
     expect(Reflect.getMetadata('__httpCode__', retireHandler)).toBe(204);
   });
@@ -108,6 +117,7 @@ describe('AssetWriteController', () => {
       {} as never,
       {} as never,
       retire as never,
+      {} as never,
     );
     const assetId = '00000000-0000-4000-8000-000000000001';
 
@@ -131,6 +141,30 @@ describe('AssetWriteController', () => {
         type: 'user',
         id: 'admin-1',
       },
+      { idempotencyKey: undefined },
+    );
+  });
+
+  it('requires an IT Admin and dispatches Asset restoration by ID', async () => {
+    const unretire = { execute: jest.fn().mockResolvedValue(undefined) };
+    const controller = new AssetWriteController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      unretire as never,
+    );
+    const assetId = '00000000-0000-4000-8000-000000000001';
+
+    await expect(
+      controller.unretire(
+        { user: { userId: 'admin-1', role: 'IT_ADMIN' } },
+        { asset_id: assetId },
+      ),
+    ).resolves.toBeUndefined();
+    expect(unretire.execute).toHaveBeenCalledWith(
+      assetId,
+      { type: 'user', id: 'admin-1' },
       { idempotencyKey: undefined },
     );
   });

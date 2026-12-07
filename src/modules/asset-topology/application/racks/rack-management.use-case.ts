@@ -22,6 +22,8 @@ import { RACK_STORE } from './rack-store.token';
 import type { RackStorePort } from './rack-store.port';
 import { RACK_CLOCK, RACK_ID_GENERATOR } from './rack-runtime.token';
 import { DomainError } from '../../domain/shared/domain-error';
+import type { AssetPlacementStorePort } from '../placements/asset-placement-store.port';
+import { ASSET_PLACEMENT_STORE } from '../placements/asset-placement-store.token';
 
 export interface CreateRackInput {
   readonly roomId: string;
@@ -74,6 +76,8 @@ export class RackManagementUseCases {
     @Inject(TOPOLOGY_STORE) private readonly topology: TopologyStorePort,
     @Inject(UNIT_OF_WORK_PORT) private readonly unitOfWork: UnitOfWorkPort,
     @Inject(OUTBOX_WRITER_PORT) private readonly outbox: OutboxWriterPort,
+    @Inject(ASSET_PLACEMENT_STORE)
+    private readonly assetPlacements: AssetPlacementStorePort,
     @Inject(RACK_CLOCK) private readonly now: () => Date = () => new Date(),
     @Inject(RACK_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
@@ -189,6 +193,78 @@ export class RackManagementUseCases {
     });
   }
 
+  async retire(rackId: string, actor: TopologyActor): Promise<void> {
+    await this.unitOfWork.run(async (context) => {
+      const current = await this.racks.getRack(rackId, context);
+      if (!current) throw new RackResourceNotFoundError('Rack');
+      if (current.status === 'RETIRED') return;
+      if (await this.racks.getActiveLocation(rackId, context)) {
+        throw new DomainError(
+          'RACK_MUST_BE_UNPLACED',
+          'Rack must be unplaced before retirement',
+        );
+      }
+      if (
+        (await this.assetPlacements.listActiveAssetIdsByRack(rackId, context))
+          .length
+      ) {
+        throw new DomainError(
+          'RACK_HAS_PLACED_ASSETS',
+          'Rack cannot be retired while it contains placed Assets',
+        );
+      }
+
+      const retired = current.retire();
+      const sequence = await this.racks.saveRack(retired, context);
+      await this.appendFact(
+        {
+          actor,
+          action: 'asset_topology.rack.retired',
+          rack: retired,
+          sequence,
+          changes: [{ field: 'status', before: 'ACTIVE', after: 'RETIRED' }],
+        },
+        context,
+      );
+    });
+  }
+
+  async unretire(rackId: string, actor: TopologyActor): Promise<void> {
+    await this.unitOfWork.run(async (context) => {
+      const current = await this.racks.getRack(rackId, context);
+      if (!current) throw new RackResourceNotFoundError('Rack');
+      if (current.status === 'ACTIVE') return;
+      if (await this.racks.getActiveLocation(rackId, context)) {
+        throw new DomainError(
+          'RACK_MUST_BE_UNPLACED',
+          'Rack must remain unplaced when restored',
+        );
+      }
+      if (
+        (await this.assetPlacements.listActiveAssetIdsByRack(rackId, context))
+          .length
+      ) {
+        throw new DomainError(
+          'RACK_HAS_PLACED_ASSETS',
+          'Rack cannot be restored while it contains placed Assets',
+        );
+      }
+
+      const restored = current.unretire();
+      const sequence = await this.racks.saveRack(restored, context);
+      await this.appendFact(
+        {
+          actor,
+          action: 'asset_topology.rack.unretired',
+          rack: restored,
+          sequence,
+          changes: [{ field: 'status', before: 'RETIRED', after: 'ACTIVE' }],
+        },
+        context,
+      );
+    });
+  }
+
   async move(
     rackId: string,
     input: MoveRackInput,
@@ -197,6 +273,7 @@ export class RackManagementUseCases {
     return this.unitOfWork.run(async (context) => {
       const rack = await this.racks.getRack(rackId, context);
       if (!rack) throw new RackResourceNotFoundError('Rack');
+      rack.assertActive();
       const current = await this.racks.getActiveLocation(rack.id, context);
       const room = await this.topology.getRoom(input.roomId, context);
       if (!room) throw new RackResourceNotFoundError('Room');

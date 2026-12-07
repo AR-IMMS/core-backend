@@ -39,6 +39,7 @@ describe('ExportAssetLabelsUseCase', () => {
         id,
         name: 'Core Rack',
         uCapacity: 42,
+        status: 'ACTIVE',
         currentLocation: {
           roomId: 'room-1' as never,
           column: 3,

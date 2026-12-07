@@ -115,6 +115,13 @@ export class TopologyRackEntry {
   @Prop({ required: true, type: String, immutable: true }) id!: string;
   @Prop({ required: true, type: String, trim: true }) name!: string;
   @Prop({ required: true, type: Number, min: 1 }) uCapacity!: number;
+  @Prop({
+    required: true,
+    type: String,
+    enum: ['ACTIVE', 'RETIRED'],
+    default: 'ACTIVE',
+  })
+  status!: 'ACTIVE' | 'RETIRED';
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   auditSequence!: number;
   createdAt!: Date;

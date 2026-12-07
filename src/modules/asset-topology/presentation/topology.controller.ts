@@ -351,6 +351,33 @@ export class TopologyController {
     });
   }
 
+  @Post('rooms/:room_id/unretire')
+  @RequirePermissions('asset:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Restore a retired Room to ACTIVE' })
+  @ApiParam({ name: 'room_id', required: true, type: String })
+  @ApiNoContentResponse({ description: 'Room restored; its map is preserved.' })
+  @ApiNotFoundResponse({ description: 'Room was not found.' })
+  @ApiConflictResponse({
+    description: 'Room has an active Rack placement or changed concurrently.',
+  })
+  unretireRoom(
+    @Req() request: TopologyHttpRequest,
+    @Param() rawParams: RoomParamsDto,
+  ) {
+    return this.execute(async () => {
+      const params = parseTopologyRequest(
+        roomParamsSchema,
+        rawParams,
+        'Invalid Room ID',
+      );
+      await this.topology.unretireRoom(
+        params.room_id as never,
+        actorFrom(request),
+      );
+    });
+  }
+
   @Patch('rooms/:room_id')
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Update a Room name and map configuration' })

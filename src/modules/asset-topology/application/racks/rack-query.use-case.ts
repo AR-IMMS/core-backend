@@ -95,6 +95,7 @@ export class RackQueryUseCase implements AssetTopologyRackQueries {
       id: rack.id as RackId,
       name: rack.name,
       uCapacity: rack.uCapacity,
+      status: rack.status,
       currentLocation: location
         ? {
             roomId: location.roomId as RoomId,
