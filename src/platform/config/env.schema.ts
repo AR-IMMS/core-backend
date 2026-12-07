@@ -11,21 +11,6 @@ export const envSchema = z
       .default('info'),
 
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
-    FLEET_MANAGER_BASE_URL: z
-      .string()
-      .trim()
-      .url()
-      .refine((value) => {
-        const url = new URL(value);
-        return (
-          url.protocol === 'https:' &&
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash
-        );
-      }, 'FLEET_MANAGER_BASE_URL must use HTTPS without credentials, query, or fragment')
-      .optional(),
     FLEET_MANAGER_GRPC_TARGET: z
       .string()
       .trim()
@@ -334,16 +319,12 @@ export const envSchema = z
       });
     }
     if (
-      (env.FLEET_MANAGER_BASE_URL || env.FLEET_MANAGER_GRPC_TARGET) &&
+      env.FLEET_MANAGER_GRPC_TARGET &&
       !((inlineCertificate && inlineKey) || (fileCertificate && fileKey))
     ) {
       context.addIssue({
         code: 'custom',
-        path: [
-          env.FLEET_MANAGER_GRPC_TARGET
-            ? 'FLEET_MANAGER_GRPC_TARGET'
-            : 'FLEET_MANAGER_BASE_URL',
-        ],
+        path: ['FLEET_MANAGER_GRPC_TARGET'],
         message:
           'Fleet integration requires FLEET_CLIENT_CERTIFICATE and FLEET_CLIENT_KEY',
       });

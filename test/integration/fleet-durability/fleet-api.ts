@@ -195,6 +195,8 @@ async function main() {
       const event = record(
         (await outbox.findOne({ _id: `enrollment:${primary.id}` }))?.event,
       );
+      assert.equal(event.schema_version, 2);
+      assert.equal(record(event.data).fleet_binding_id, first.enrollmentId);
       const rawEvent = {
         ...event,
         occurred_at: new Date(
@@ -287,7 +289,7 @@ async function main() {
           );
           const replacement = await enroll(
             node,
-            await invite(token, node),
+            await invite(token, node, first.agentId),
             first.agentId,
           );
           const replacementBinding = await waitBound(replacement);

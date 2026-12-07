@@ -7,11 +7,17 @@ import type {
 import type { Enrollment, Invitation } from './enrollment.fixture';
 
 export type FleetDB = NonNullable<Connection['db']>;
-interface Credential {
+interface EnrollmentRecord {
+  _id: string;
   agent_id: string;
+  invitation_id: string;
   node_id?: string;
+  status: string;
+}
+interface Credential {
+  _id: string;
+  agent_id: string;
   enrollment_id: string;
-  credential_id: string;
   scope: string;
   status: string;
 }
@@ -40,14 +46,13 @@ interface InvitationRecord {
   _id: string;
   invitation_id: string;
   status: string;
+  enrollment_id?: string;
   credential_id?: string;
 }
 const credentialFields = {
-  _id: 0,
+  _id: 1,
   agent_id: 1,
-  node_id: 1,
   enrollment_id: 1,
-  credential_id: 1,
   scope: 1,
   status: 1,
 };
@@ -58,18 +63,25 @@ export async function assertPair(
   e: Enrollment,
   status: 'ACTIVE' | 'REVOKED',
 ): Promise<void> {
+  const enrollment = await db
+    .collection<EnrollmentRecord>('identity_enrollments')
+    .findOne({ _id: e.enrollmentId });
+  assert(enrollment);
+  assert.equal(enrollment.agent_id, e.agentId);
+  assert.equal(enrollment.invitation_id, e.invitationId);
+  assert.equal(enrollment.node_id, e.nodeId);
+  assert.equal(enrollment.status, status);
+
   const pair = await db
-    .collection<Credential>('identity_installations')
-    .find({ enrollment_id: e.invitationId }, { projection: credentialFields })
+    .collection<Credential>('identity_credentials')
+    .find({ enrollment_id: e.enrollmentId }, { projection: credentialFields })
     .toArray();
   assert.equal(pair.length, 2);
   const opamp = pair.find((c) => c.scope === 'opamp.connect');
   const otlp = pair.find((c) => c.scope === 'otlp.write');
   assert(opamp && otlp);
-  assert.equal(opamp.credential_id, e.opampId);
-  assert.equal(otlp.credential_id, e.otlpId);
-  assert.equal(opamp.node_id, e.nodeId);
-  assert.equal(otlp.node_id, undefined);
+  assert.equal(opamp._id, e.opampId);
+  assert.equal(otlp._id, e.otlpId);
   for (const c of pair) {
     assert.equal(c.agent_id, e.agentId);
     assert.equal(c.status, status);
@@ -105,7 +117,7 @@ export async function assertTechnicalState(
   assert.equal(op.transition.version, snapshot.version);
   assert.equal(op.transition.previous_state, snapshot.previous_state);
   assert.equal(op.transition.active_installation_id, e.agentId);
-  assert.equal(op.transition.active_binding_id, e.opampId);
+  assert.equal(op.transition.active_binding_id, e.enrollmentId);
   assert.equal(op.unlinked === true, unlinked);
   assert.deepEqual(
     op.completion,
@@ -114,9 +126,8 @@ export async function assertTechnicalState(
       : undefined,
   );
   assert.equal(
-    await db.collection('identity_installations').countDocuments({
+    await db.collection('identity_enrollments').countDocuments({
       node_id: e.nodeId,
-      scope: 'opamp.connect',
       status: 'ACTIVE',
     }),
     unlinked ? 0 : 1,
@@ -125,11 +136,12 @@ export async function assertTechnicalState(
     .collection<InvitationRecord>('identity_enrollment_invitations')
     .findOne(
       { invitation_id: e.invitationId },
-      { projection: { status: 1, credential_id: 1 } },
+      { projection: { status: 1, enrollment_id: 1, credential_id: 1 } },
     );
   assert(
     primary &&
       primary.status === 'REDEEMED' &&
+      primary.enrollment_id === e.enrollmentId &&
       primary.credential_id === e.opampId,
   );
 }
@@ -165,6 +177,7 @@ export async function nodeSnapshot(
           _id: 1,
           invitation_id: 1,
           status: 1,
+          enrollment_id: 1,
           credential_id: 1,
           agent_id: 1,
         },
@@ -172,7 +185,13 @@ export async function nodeSnapshot(
     )
     .sort({ _id: 1 })
     .toArray();
-  const enrollmentIds = invitations.map((i) => i.invitation_id);
+  const enrollments = await db
+    .collection<EnrollmentRecord>('identity_enrollments')
+    .find({ node_id: nodeId })
+    .sort({ _id: 1 })
+    .toArray();
+  const enrollmentIds = enrollments.map((e) => e._id);
+  const invitationIds = invitations.map((i) => i.invitation_id);
   return {
     gate: await db
       .collection<Gate>('identity_enrollment_gates')
@@ -182,17 +201,18 @@ export async function nodeSnapshot(
       .find({ node_id: nodeId })
       .sort({ _id: 1 })
       .toArray(),
+    enrollments,
     credentials: await db
-      .collection<Credential>('identity_installations')
+      .collection<Credential>('identity_credentials')
       .find(
         { enrollment_id: { $in: enrollmentIds } },
         { projection: credentialFields },
       )
-      .sort({ credential_id: 1 })
+      .sort({ _id: 1 })
       .toArray(),
     invitations,
     escrowCount: await db
       .collection<{ _id: string }>('identity_enrollment_invitation_escrow')
-      .countDocuments({ _id: { $in: enrollmentIds } }),
+      .countDocuments({ _id: { $in: invitationIds } }),
   };
 }

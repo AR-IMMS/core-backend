@@ -114,7 +114,11 @@ async function main(): Promise<void> {
             for (const agentId of [original.agentId, randomUUID()]) {
               const replacement = await enroll(
                 original.nodeId,
-                await invite(token, original.nodeId),
+                await invite(
+                  token,
+                  original.nodeId,
+                  agentId === original.agentId ? original.agentId : undefined,
+                ),
                 agentId,
               );
               const probe = await openProbe(replacement.opampToken);

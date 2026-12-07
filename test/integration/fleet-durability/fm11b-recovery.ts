@@ -163,7 +163,7 @@ async function dispatcherCrash(
       await core.collection('agent_management_fleet_bindings').countDocuments({
         bindingId,
         status: 'active',
-        fleetBindingId: enrollment.opampId,
+        fleetBindingId: enrollment.enrollmentId,
       }),
       1,
     );
@@ -319,7 +319,7 @@ async function publicCrash(
     // A replacement generation must survive a historical public request.
     const replacement = await enroll(
       node,
-      await invite(token, node),
+      await invite(token, node, enrollment.agentId),
       enrollment.agentId,
     );
     await bound(api, replacement.invitationId);

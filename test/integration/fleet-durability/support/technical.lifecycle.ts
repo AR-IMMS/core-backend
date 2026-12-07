@@ -25,7 +25,7 @@ export async function acquire(
   assert.equal(response.previous_state, 'OPEN');
   assert.deepEqual(response.active_binding, {
     installation_id: e.agentId,
-    binding_id: e.opampId,
+    binding_id: e.enrollmentId,
   });
   return response;
 }
@@ -43,7 +43,7 @@ export function unlinkRequest(
   return {
     ...closeRequest(s),
     agent_id: e.agentId,
-    expected_binding_id: e.opampId,
+    expected_binding_id: e.enrollmentId,
     gate_version: s.version,
   };
 }

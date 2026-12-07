@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { isRecord } from '../contracts/fleet-lifecycle.contract';
+import { withFleetDatabase } from './durability.assertions';
 import { CORE_API, requestJson } from './invocation.client';
 import { createEmptyNode } from './lifecycle.fixture';
 import { tlsPost } from './tls.client';
@@ -12,6 +13,7 @@ export interface Invitation {
 export interface Enrollment {
   nodeId: string;
   agentId: string;
+  enrollmentId: string;
   invitationId: string;
   attemptId: string;
   proof: string;
@@ -104,7 +106,12 @@ export async function createPlacedNode(token: string): Promise<string> {
 export async function invite(
   token: string,
   nodeId: string,
+  targetAgentId?: string,
 ): Promise<Invitation> {
+  const payload =
+    targetAgentId === undefined
+      ? { node_id: nodeId }
+      : { node_id: nodeId, target_agent_id: targetAgentId };
   const value = data(
     await requestJson(`${CORE_API}/fleet/invitations`, 201, {
       method: 'POST',
@@ -113,7 +120,7 @@ export async function invite(
         'Idempotency-Key': randomUUID(),
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ node_id: nodeId }),
+      body: JSON.stringify(payload),
     }),
   );
   assert(value.node_id === nodeId && value.status === 'PENDING');
@@ -142,9 +149,16 @@ export async function enroll(
     value.credential_scope === 'opamp.connect' &&
       value.otlp_credential.credential_scope === 'otlp.write',
   );
+  const enrollmentId = await withFleetDatabase(async (db) => {
+    const record = await db
+      .collection<{ _id: string }>('identity_enrollments')
+      .findOne({ invitation_id: invitation.id }, { projection: { _id: 1 } });
+    return text(record?._id);
+  });
   return {
     nodeId,
     agentId,
+    enrollmentId,
     invitationId: invitation.id,
     attemptId,
     proof,
@@ -164,7 +178,7 @@ export async function enrolledFixture(token: string): Promise<EnrolledFixture> {
   console.log('Fixture: exchanging primary invitation over TLS');
   const enrollment = await enroll(nodeId, primary);
   console.log(
-    `Fixture installation=${enrollment.agentId} generation=${enrollment.opampId}`,
+    `Fixture installation=${enrollment.agentId} enrollment=${enrollment.enrollmentId} generation=${enrollment.opampId}`,
   );
   // Do not synchronize the Core business projection until Phase C supports unlink.
   return { enrollment, pending };
