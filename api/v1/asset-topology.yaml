@@ -444,9 +444,14 @@ paths:
           required: false
           description: Case-insensitive partial match against Room Name.
           schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: status
+          in: query
+          required: false
+          description: Room status to list. Defaults to ACTIVE.
+          schema: { type: string, enum: [ACTIVE, RETIRED], default: ACTIVE }
       responses:
         '200':
-          description: Active Rooms under the requested Site. Retired Rooms are excluded.
+          description: Rooms under the requested Site matching the requested status; defaults to active Rooms.
           content:
             application/json:
               schema:

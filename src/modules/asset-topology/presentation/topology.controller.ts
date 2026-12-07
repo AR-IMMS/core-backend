@@ -228,6 +228,12 @@ export class TopologyController {
     required: false,
     description: 'Case-insensitive partial match against Room Name.',
   })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['ACTIVE', 'RETIRED'],
+    description: 'Room status to list; defaults to ACTIVE.',
+  })
   @ApiOkResponse({ description: 'Rooms beneath the requested Site.' })
   @ApiNotFoundResponse({ description: 'Site was not found.' })
   listRooms(
@@ -248,6 +254,7 @@ export class TopologyController {
       const rooms = await this.topology.listRooms(
         params.site_id as never,
         query.search,
+        query.status,
       );
       return rooms.map(serializeRoom);
     });

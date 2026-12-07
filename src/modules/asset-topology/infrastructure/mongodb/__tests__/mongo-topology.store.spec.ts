@@ -62,6 +62,19 @@ describe('MongoTopologyStore', () => {
     });
   });
 
+  it('lists only retired Rooms when requested', async () => {
+    roomModel.find.mockReturnValue(query([]) as never);
+
+    await expect(
+      store.listRooms('site-1', undefined, 'RETIRED'),
+    ).resolves.toEqual([]);
+
+    expect(roomModel.find).toHaveBeenCalledWith({
+      siteId: 'site-1',
+      status: 'RETIRED',
+    });
+  });
+
   it('filters Site and active Room lists by escaped case-insensitive name', async () => {
     const queryChain = query([]);
     siteModel.find.mockReturnValue(queryChain as never);

@@ -111,7 +111,7 @@
 
 ## 4. [MEDIUM] Thiếu API liệt kê Retired Rooms
 
-- **Status:** Open (Room listing filters out retired Rooms and accepts no status parameter).
+- **Status:** Fixed (`GET /sites/{site_id}/rooms?status=RETIRED` lists retired Rooms; omitting status still lists active Rooms).
 - **Endpoint:** `GET /api/v1/asset-topology/sites/{site_id}/rooms`
 - **Bằng chứng live:**
   - Theo OpenAPI, `GET /sites/{site_id}/rooms` chỉ trả Active Rooms và loại bỏ Retired Rooms.
