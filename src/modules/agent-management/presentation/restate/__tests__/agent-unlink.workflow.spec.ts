@@ -16,6 +16,11 @@ import {
 } from '../agent-unlink-workflow.types';
 import type { CloseGateResponse } from '../fleet-lifecycle.contract';
 
+const agentId = '11111111-1111-4111-8111-111111111111';
+const enrollmentId = '22222222-2222-4222-8222-222222222222';
+const otherAgentId = '33333333-3333-4333-8333-333333333333';
+const otherEnrollmentId = '44444444-4444-4444-8444-444444444444';
+
 const input = {
   bindingId: 'fleet:invitation',
   nodeId: 'node',
@@ -30,8 +35,8 @@ const prepared: PreparedUnlinkTarget = {
     bindingId: input.bindingId,
     invitationId: 'invitation',
     nodeId: input.nodeId,
-    installationId: 'agent',
-    fleetBindingId: 'generation',
+    installationId: agentId,
+    fleetBindingId: enrollmentId,
   },
 };
 const gate: CloseGateResponse = {
@@ -39,7 +44,7 @@ const gate: CloseGateResponse = {
   operation_id: operationId,
   version: 4,
   previous_state: 'OPEN',
-  active_binding: { installation_id: 'agent', binding_id: 'generation' },
+  active_binding: { installation_id: agentId, binding_id: enrollmentId },
 };
 const revokedAt = new Date('2026-11-30T12:00:00Z');
 const eligibility = { exists: true, active: true, hasActivePlacement: true };
@@ -156,11 +161,11 @@ describe('AgentUnlinkWorkflow native handler logic', () => {
       'complete',
     ]);
     expect(f.fleet.UnlinkInstallation).toHaveBeenCalledWith({
-      schema_version: 1,
+      schema_version: 2,
       node_id: input.nodeId,
       operation_id: operationId,
-      agent_id: 'agent',
-      expected_binding_id: 'generation',
+      agent_id: agentId,
+      expected_binding_id: enrollmentId,
       gate_version: 4,
     });
     expect(f.finalizedInputs[0]).toMatchObject({
@@ -169,7 +174,7 @@ describe('AgentUnlinkWorkflow native handler logic', () => {
     });
     expect(f.finalizedInputs[0]?.occurredAt).toBeInstanceOf(Date);
     expect(f.fleet.CompleteEnrollmentGate).toHaveBeenCalledWith({
-      schema_version: 1,
+      schema_version: 2,
       node_id: input.nodeId,
       operation_id: operationId,
       version: 4,
@@ -202,8 +207,8 @@ describe('AgentUnlinkWorkflow native handler logic', () => {
 
   it.each([
     null,
-    { installation_id: 'agent', binding_id: 'other' },
-    { installation_id: 'other', binding_id: 'generation' },
+    { installation_id: agentId, binding_id: otherEnrollmentId },
+    { installation_id: otherAgentId, binding_id: enrollmentId },
   ])(
     'safely aborts a valid acquisition with mismatching target %j',
     async (active_binding) => {
@@ -223,6 +228,14 @@ describe('AgentUnlinkWorkflow native handler logic', () => {
     { ...gate, version: 0 },
     { ...gate, operation_id: 'other' },
     { ...gate, node_id: 'other' },
+    {
+      ...gate,
+      active_binding: { installation_id: agentId, binding_id: 'not-uuidv4' },
+    },
+    {
+      ...gate,
+      active_binding: { installation_id: 'not-uuid', binding_id: enrollmentId },
+    },
     null,
   ])('holds an invalid or unconfirmed acquisition %j', async (response) => {
     const f = fixture();

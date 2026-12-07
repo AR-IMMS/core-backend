@@ -67,25 +67,25 @@ async function eventFor(
   const data = record(event.data);
   assert.equal(event.event_id, id);
   assert.equal(event.event_type, 'fleet.enrollment.completed');
-  assert.equal(event.schema_version, 1);
+  assert.equal(event.schema_version, 2);
   assert(
     event.occurred_at instanceof Date && typeof data.operation_id === 'string',
   );
   assert.equal(data.invitation_id, e.invitationId);
   assert.equal(data.installation_id, e.agentId);
   assert.equal(data.node_id, e.nodeId);
-  assert.equal(data.fleet_binding_id, e.opampId);
+  assert.equal(data.fleet_binding_id, e.enrollmentId);
   return {
     event_id: id,
     event_type: 'fleet.enrollment.completed',
-    schema_version: 1,
+    schema_version: 2,
     occurred_at: event.occurred_at.toISOString(),
     data: {
       operation_id: data.operation_id,
       invitation_id: e.invitationId,
       installation_id: e.agentId,
       node_id: e.nodeId,
-      fleet_binding_id: e.opampId,
+      fleet_binding_id: e.enrollmentId,
     },
   };
 }
@@ -182,7 +182,7 @@ async function transactionRecovery(
     await projections.countDocuments({
       bindingId,
       status: 'active',
-      fleetBindingId: e.opampId,
+      fleetBindingId: e.enrollmentId,
     }),
     1,
   );
@@ -357,7 +357,7 @@ async function isolatedBoundary(
       assert.equal(await maintenanceAudit(core, node), 2);
       const replacement = await enroll(
         node,
-        await invite(token, node),
+        await invite(token, node, enrollment.agentId),
         enrollment.agentId,
       );
       await bound(api, replacement.invitationId);
@@ -427,14 +427,18 @@ async function main(): Promise<void> {
     const core = conn.db;
     assert(core && core.databaseName === CORE_DB);
     const b = createBoundary(conn);
-    const actor = actorFromToken(token);
-    await withFleetDatabase(async (fleet) => {
-      await isolatedBoundary(core, fleet, b, token, actor);
-      await scenario(
-        'TA8 maintenance wins enrollment race; exit unmapped remains CLOSED',
-        () => emptyNodeMaintenance(core, fleet, b, token, actor),
-      );
-    });
+    try {
+      const actor = actorFromToken(token);
+      await withFleetDatabase(async (fleet) => {
+        await isolatedBoundary(core, fleet, b, token, actor);
+        await scenario(
+          'TA8 maintenance wins enrollment race; exit unmapped remains CLOSED',
+          () => emptyNodeMaintenance(core, fleet, b, token, actor),
+        );
+      });
+    } finally {
+      b.close();
+    }
   } finally {
     await conn.close();
   }

@@ -103,7 +103,7 @@ async function main() {
             ['invitations', 'POST'],
             ['invitations/missing', 'GET'],
             ['installations', 'GET'],
-            ['installations/missing', 'GET'],
+            ['installations/00000000-0000-4000-8000-000000000000', 'GET'],
             ['bindings', 'GET'],
             ['bindings/fleet:missing', 'GET'],
             ['bindings/fleet:missing/unlink', 'POST'],
@@ -121,8 +121,9 @@ async function main() {
           await api('installations?limit=51', 400);
           await api('bindings?status=UNKNOWN', 400);
           await api('operations/invalid', 400);
+          await api('installations/invalid', 400);
           await api('bindings/fleet:missing', 404);
-          await api('installations/missing', 404);
+          await api('installations/00000000-0000-4000-8000-000000000000', 404);
           await api('invitations/missing', 404);
           await api(`operations/${'0'.repeat(64)}`, 404);
           await eventPost({ payload: 'e30', signature: '0'.repeat(64) }, 403);
@@ -195,6 +196,8 @@ async function main() {
       const event = record(
         (await outbox.findOne({ _id: `enrollment:${primary.id}` }))?.event,
       );
+      assert.equal(event.schema_version, 2);
+      assert.equal(record(event.data).fleet_binding_id, first.enrollmentId);
       const rawEvent = {
         ...event,
         occurred_at: new Date(
@@ -287,7 +290,7 @@ async function main() {
           );
           const replacement = await enroll(
             node,
-            await invite(token, node),
+            await invite(token, node, first.agentId),
             first.agentId,
           );
           const replacementBinding = await waitBound(replacement);

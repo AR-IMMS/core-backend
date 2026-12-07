@@ -10,7 +10,10 @@ import {
 } from '@platform/http/api';
 import { FleetOperationPendingError } from '../../../application/enrollment/errors/fleet-operation-pending.error';
 import { RequestFleetInvitationUseCase } from '../../../application/enrollment/request-fleet-invitation.use-case';
-import { FleetInvitationController } from '../fleet-invitation.controller';
+import {
+  FleetInvitationController,
+  nodeParamsSchema,
+} from '../fleet-invitation.controller';
 
 describe('FleetInvitationController', () => {
   const execute = jest.fn();
@@ -102,6 +105,53 @@ describe('FleetInvitationController', () => {
         operation_id: 'op-1',
       },
     });
+  });
+
+  test('forwards canonical target_agent_id and validates request DTO strictly', async () => {
+    const nodeId = '00000000-0000-4000-8000-000000000001';
+    const targetAgentId = '11111111-aaaa-4111-8111-111111111111';
+    execute.mockResolvedValue({
+      operationId: 'op-targeted',
+      invitationId: 'invite-targeted',
+      nodeId,
+      status: 'PENDING',
+    });
+
+    await controller.create(
+      { node_id: nodeId, target_agent_id: targetAgentId },
+      'client-idempotency-key',
+      principal,
+      { id: 'req-targeted' },
+      response,
+    );
+    expect(execute).toHaveBeenCalledWith({
+      nodeId,
+      targetAgentId,
+      idempotencyKey: 'client-idempotency-key',
+      actor: { actorId: 'verified-user', requestId: 'req-targeted' },
+    });
+
+    expect(
+      nodeParamsSchema.safeParse({
+        node_id: nodeId,
+        target_agent_id: targetAgentId,
+      }).success,
+    ).toBe(true);
+    for (const badTarget of [
+      '',
+      ' ',
+      ` ${targetAgentId} `,
+      targetAgentId.toUpperCase(),
+      'not-a-uuid',
+      null,
+    ]) {
+      expect(
+        nodeParamsSchema.safeParse({
+          node_id: nodeId,
+          target_agent_id: badTarget,
+        }).success,
+      ).toBe(false);
+    }
   });
 });
 

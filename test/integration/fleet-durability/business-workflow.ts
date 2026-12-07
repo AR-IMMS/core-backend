@@ -186,12 +186,12 @@ async function main(): Promise<void> {
       const bindingFilter = {
         bindingId,
         nodeId: enrollment.nodeId,
-        fleetBindingId: enrollment.opampId,
+        fleetBindingId: enrollment.enrollmentId,
       };
 
       const enrollmentFilter = {
         invitationId: enrollment.invitationId,
-        fleetBindingId: enrollment.opampId,
+        fleetBindingId: enrollment.enrollmentId,
       };
 
       const auditFilter = {
@@ -339,7 +339,7 @@ async function main(): Promise<void> {
         async () => {
           const replacement = await enroll(
             enrollment.nodeId,
-            await invite(token, enrollment.nodeId),
+            await invite(token, enrollment.nodeId, enrollment.agentId),
             enrollment.agentId,
           );
 
@@ -378,7 +378,7 @@ async function main(): Promise<void> {
               .countDocuments({
                 bindingId: replacementBinding,
                 status: 'active',
-                fleetBindingId: replacement.opampId,
+                fleetBindingId: replacement.enrollmentId,
               }),
             1,
           );

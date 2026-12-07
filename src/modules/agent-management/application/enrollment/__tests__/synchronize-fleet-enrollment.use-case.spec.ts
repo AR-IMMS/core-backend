@@ -126,7 +126,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
   const event = {
     event_id: 'enrollment:invitation-1',
     event_type: 'fleet.enrollment.completed' as const,
-    schema_version: 1 as const,
+    schema_version: 2 as const,
     occurred_at: '2026-12-01T00:00:00Z',
     data: {
       operation_id: 'operation-1',

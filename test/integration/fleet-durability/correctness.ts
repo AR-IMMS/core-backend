@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     },
   );
   await scenario(
-    'B11-B12: legacy route removed and unauthenticated internal unlink rejected',
+    'B11-B12: removed Core internal REST revoke/unlink routes return 404',
     async () => {
       const legacy = await tlsPost(
         'fleet',
@@ -65,12 +65,12 @@ async function main(): Promise<void> {
         {},
       );
       assert.equal(legacy.status, 404);
-      const current = await tlsPost(
+      const removed = await tlsPost(
         'fleet',
         `/internal/v1/nodes/${randomUUID()}/unlink`,
         {},
       );
-      assert.equal(current.status, 401);
+      assert.equal(removed.status, 404);
     },
   );
   await withFleetDatabase(async (db) => {
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
       'A07-A13/D01-D07: invalid identity, fence, schema and competing gate',
       async () => {
         const before = await nodeSnapshot(db, nodeId);
-        await invoke('closeGate', { ...request, schema_version: 2 }, 400);
+        await invoke('closeGate', { ...request, schema_version: 1 }, 400);
         await invoke('closeGate', { ...request, node_id: '' }, 400);
         await invoke('closeGate', { ...request, operation_id: ' ' }, 400);
         await invoke(
@@ -98,7 +98,7 @@ async function main(): Promise<void> {
           { ...request, operation_id: 'x'.repeat(129) },
           400,
         );
-        await invoke('closeGate', { schema_version: 1, node_id: nodeId }, 400);
+        await invoke('closeGate', { schema_version: 2, node_id: nodeId }, 400);
         await invoke('closeGate', { ...request, node_id: otherNode }, 409);
         await invoke('closeGate', acquisitionRequest(nodeId), 409);
         await invoke('unlink', { ...cmd, operation_id: randomUUID() }, 404);
@@ -176,9 +176,14 @@ async function main(): Promise<void> {
         for (const sameAgent of [true, false]) {
           const replacement = await enroll(
             nodeId,
-            await invite(token, nodeId),
+            await invite(
+              token,
+              nodeId,
+              sameAgent ? original.agentId : undefined,
+            ),
             sameAgent ? original.agentId : randomUUID(),
           );
+          assert.notEqual(replacement.enrollmentId, original.enrollmentId);
           assert.notEqual(replacement.opampId, original.opampId);
           assert.notEqual(replacement.otlpId, original.otlpId);
           const activeBefore = await nodeSnapshot(db, nodeId);
@@ -218,7 +223,7 @@ async function main(): Promise<void> {
         assert.equal(response.previous_state, 'CLOSED');
         assert.deepEqual(response.active_binding, {
           installation_id: next.agentId,
-          binding_id: next.opampId,
+          binding_id: next.enrollmentId,
         });
         await unlink(response, next);
         await complete(response, 'CLOSED');

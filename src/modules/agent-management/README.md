@@ -27,11 +27,11 @@ Values are read by `FleetManagerAdapterModule` and validated by `src/platform/co
 
 | Property | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `FLEET_MANAGER_BASE_URL` | HTTPS URL | unset | No | When set, enables Fleet HTTP adapters; when unset, disabled ports are provided. |
-| `FLEET_CLIENT_CERTIFICATE` / `FLEET_CLIENT_CERTIFICATE_FILE` | PEM string / file path | none | With Fleet URL | Client certificate, supplied inline or by file. |
-| `FLEET_CLIENT_KEY` / `FLEET_CLIENT_KEY_FILE` | PEM string / file path | none | With Fleet URL | Client private key, supplied inline or by file. |
+| `FLEET_MANAGER_GRPC_TARGET` | `host:port` | unset | No | When set, enables Fleet mTLS gRPC adapters; when unset, disabled ports are provided. |
+| `FLEET_CLIENT_CERTIFICATE` / `FLEET_CLIENT_CERTIFICATE_FILE` | PEM string / file path | none | With Fleet target | Client certificate, supplied inline or by file. |
+| `FLEET_CLIENT_KEY` / `FLEET_CLIENT_KEY_FILE` | PEM string / file path | none | With Fleet target | Client private key, supplied inline or by file. |
 | `FLEET_CA_CERTIFICATE` / `FLEET_CA_CERTIFICATE_FILE` | PEM string / file path | optional | No | Optional CA certificate, inline or by file. |
-| `FLEET_REQUEST_TIMEOUT_MS` | positive integer | `3000` | No | Fleet HTTP request timeout. |
+| `FLEET_REQUEST_TIMEOUT_MS` | positive integer | `5000` | No | Fleet gRPC request deadline in milliseconds. |
 | `FLEET_MAX_RETRIES` | integer, 0–5 | `2` | No | Maximum retry count. |
 | `FLEET_MAX_RETRY_DELAY_MS` | positive integer, max 5000 | `1000` | No | Maximum delay between retries. |
 

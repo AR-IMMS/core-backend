@@ -4,29 +4,27 @@ import { readFileSync } from 'node:fs';
 import { FLEET_INVITATION_PORT } from '../../application/ports/fleet/fleet-invitation.port';
 import { FLEET_INSTALLATION_PORT } from '../../application/ports/fleet/fleet-installation.port';
 import { FLEET_NODE_ENROLLMENT_GATE_PORT } from '../../application/ports/fleet/fleet-node-enrollment-gate.port';
-import { FleetHttpClient } from './fleet-http-client';
-import { FleetInvitationHttpAdapter } from './fleet-invitation.http-adapter';
-import { FleetInstallationHttpAdapter } from './fleet-installation.http-adapter';
-import { FleetNodeEnrollmentGateHttpAdapter } from './fleet-node-enrollment-gate.http-adapter';
+import { FleetGrpcClient } from './fleet-grpc-client';
+import { FleetInvitationGrpcAdapter } from './fleet-invitation.grpc-adapter';
+import { FleetInstallationGrpcAdapter } from './fleet-installation.grpc-adapter';
+import { FleetNodeEnrollmentGateGrpcAdapter } from './fleet-node-enrollment-gate.grpc-adapter';
 import {
   DisabledFleetInvitationPort,
   DisabledFleetInstallationPort,
   DisabledFleetNodeEnrollmentGatePort,
 } from './disabled-fleet-ports';
-
 import { FLEET_INSTALLATION_LIST_PORT } from '../../application/queries/fleet-read.port';
 import { FleetUnavailableError } from '../../application/ports/fleet/fleet-errors';
-
-const FLEET_HTTP_CLIENT = Symbol('FLEET_HTTP_CLIENT');
 
 @Module({
   providers: [
     {
-      provide: FLEET_HTTP_CLIENT,
-      useFactory: (config: ConfigService): FleetHttpClient | null => {
-        if (!config.get<string>('FLEET_MANAGER_BASE_URL')) return null;
-        return new FleetHttpClient({
-          baseUrl: config.getOrThrow<string>('FLEET_MANAGER_BASE_URL'),
+      provide: FleetGrpcClient,
+      useFactory: (config: ConfigService): FleetGrpcClient | null => {
+        const target = config.get<string>('FLEET_MANAGER_GRPC_TARGET');
+        if (!target) return null;
+        return new FleetGrpcClient({
+          target,
           clientCertificate: readFleetPem(
             config,
             'FLEET_CLIENT_CERTIFICATE',
@@ -47,42 +45,41 @@ const FLEET_HTTP_CLIENT = Symbol('FLEET_HTTP_CLIENT');
           maxRetryDelayMs: config.getOrThrow<number>(
             'FLEET_MAX_RETRY_DELAY_MS',
           ),
-          maxResponseBytes: 64 * 1024,
         });
       },
       inject: [ConfigService],
     },
     {
       provide: FLEET_INVITATION_PORT,
-      useFactory: (client: FleetHttpClient | null) =>
-        client
-          ? new FleetInvitationHttpAdapter(client)
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetInvitationGrpcAdapter(grpcClient)
           : new DisabledFleetInvitationPort(),
-      inject: [FLEET_HTTP_CLIENT],
+      inject: [FleetGrpcClient],
     },
     {
       provide: FLEET_INSTALLATION_PORT,
-      useFactory: (client: FleetHttpClient | null) =>
-        client
-          ? new FleetInstallationHttpAdapter(client)
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetInstallationGrpcAdapter(grpcClient)
           : new DisabledFleetInstallationPort(),
-      inject: [FLEET_HTTP_CLIENT],
+      inject: [FleetGrpcClient],
     },
     {
       provide: FLEET_INSTALLATION_LIST_PORT,
-      useFactory: (client: FleetHttpClient | null) =>
-        client
-          ? new FleetInstallationHttpAdapter(client)
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetInstallationGrpcAdapter(grpcClient)
           : { list: () => Promise.reject(new FleetUnavailableError(false)) },
-      inject: [FLEET_HTTP_CLIENT],
+      inject: [FleetGrpcClient],
     },
     {
       provide: FLEET_NODE_ENROLLMENT_GATE_PORT,
-      useFactory: (client: FleetHttpClient | null) =>
-        client
-          ? new FleetNodeEnrollmentGateHttpAdapter(client)
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetNodeEnrollmentGateGrpcAdapter(grpcClient)
           : new DisabledFleetNodeEnrollmentGatePort(),
-      inject: [FLEET_HTTP_CLIENT],
+      inject: [FleetGrpcClient],
     },
   ],
   exports: [

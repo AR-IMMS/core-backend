@@ -17,10 +17,10 @@ import {
 } from '../../../../src/platform/events/infrastructure/mongodb/outbox.schema';
 import { MongoFleetBindingProjectionStore } from '../../../../src/modules/agent-management/infrastructure/mongodb/mongo-fleet-binding-projection.store';
 import { MongoFleetEnrollmentOperationStore } from '../../../../src/modules/agent-management/infrastructure/mongodb/mongo-fleet-enrollment-operation.store';
-import { FleetHttpClient } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-http-client';
-import { FleetInstallationHttpAdapter } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-installation.http-adapter';
-import { FleetInvitationHttpAdapter } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-invitation.http-adapter';
-import { FleetNodeEnrollmentGateHttpAdapter } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-node-enrollment-gate.http-adapter';
+import { FleetGrpcClient } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-grpc-client';
+import { FleetInstallationGrpcAdapter } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-installation.grpc-adapter';
+import { FleetInvitationGrpcAdapter } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-invitation.grpc-adapter';
+import { FleetNodeEnrollmentGateGrpcAdapter } from '../../../../src/modules/agent-management/infrastructure/fleet/fleet-node-enrollment-gate.grpc-adapter';
 import { CoordinateNodeLifecycleUseCase } from '../../../../src/modules/agent-management/application/lifecycle/coordinate-node-lifecycle.use-case';
 import { SynchronizeFleetEnrollmentUseCase } from '../../../../src/modules/agent-management/application/enrollment/synchronize-fleet-enrollment.use-case';
 import type { AgentNodeLifecycleCoordination } from '../../../../src/modules/agent-management/contracts';
@@ -58,19 +58,25 @@ export const INJECTED_FAILURE = new Error('FM11-B test-only boundary failure');
  */
 export function createBoundary(conn: Connection) {
   assertIsolatedDeployment();
-  requireIsolatedPort('fleet-manager', 18081, 38081);
+  requireIsolatedPort('fleet-manager', 18083, 38083);
   assert.equal(conn.db?.databaseName, 'ar_imms_core_durability_test');
   const core = isolatedContainer('core-backend');
   const pem = (file: 'core-client.crt' | 'core-client.key' | 'fleet-ca.crt') =>
-    docker(['exec', core, 'cat', `/run/fleet/tls/${file}`]);
-  const client = new FleetHttpClient({
-    baseUrl: 'https://127.0.0.1:38081/internal/v1/',
+    docker([
+      'exec',
+      core,
+      '/nodejs/bin/node',
+      '-e',
+      'process.stdout.write(require("node:fs").readFileSync(process.argv[1]))',
+      `/run/fleet/tls/${file}`,
+    ]);
+  const client = new FleetGrpcClient({
+    target: '127.0.0.1:38083',
     clientCertificate: pem('core-client.crt'),
     clientKey: pem('core-client.key'),
     caCertificate: pem('fleet-ca.crt'),
     timeoutMs: 15_000,
     maxRetries: 0,
-    maxResponseBytes: 64 * 1024,
     maxRetryDelayMs: 1000,
   });
   // The stores intentionally expose narrow model interfaces for dependency
@@ -102,9 +108,9 @@ export function createBoundary(conn: Connection) {
   const bindings = new MongoFleetBindingProjectionStore(conn);
   const lifecycleOperations = new MongoNodeLifecycleOperationStore(conn);
   const queries = new GetAssetUseCase(assets, placements);
-  const invitations = new FleetInvitationHttpAdapter(client);
-  const installations = new FleetInstallationHttpAdapter(client);
-  const gate = new FleetNodeEnrollmentGateHttpAdapter(client);
+  const invitations = new FleetInvitationGrpcAdapter(client);
+  const installations = new FleetInstallationGrpcAdapter(client);
+  const gate = new FleetNodeEnrollmentGateGrpcAdapter(client);
   const coordination = new CoordinateNodeLifecycleUseCase(gate);
   const eligibility = {
     getEligibility: (nodeId: string) =>
@@ -154,6 +160,7 @@ export function createBoundary(conn: Connection) {
     coordination,
     synchronization,
     maintenance,
+    close: () => client.close(),
   };
 }
 export type Boundary = ReturnType<typeof createBoundary>;

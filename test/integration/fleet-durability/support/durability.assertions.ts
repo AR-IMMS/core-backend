@@ -63,7 +63,7 @@ export async function assertFreshNode(
     0,
   );
   for (const name of [
-    'identity_installations',
+    'identity_enrollments',
     'identity_enrollment_invitations',
     'identity_enrollment_gate_operations',
   ]) {
@@ -131,7 +131,7 @@ export async function assertEmptyGate(
   );
   assert.equal(
     await db
-      .collection('identity_installations')
+      .collection('identity_enrollments')
       .countDocuments({ node_id: snapshot.node_id }),
     0,
   );

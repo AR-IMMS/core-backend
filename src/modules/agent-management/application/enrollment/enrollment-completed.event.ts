@@ -2,7 +2,7 @@
 export interface EnrollmentCompletedEvent {
   readonly event_id: string;
   readonly event_type: 'fleet.enrollment.completed';
-  readonly schema_version: 1;
+  readonly schema_version: 2;
   readonly occurred_at: string;
   readonly data: {
     readonly operation_id: string;

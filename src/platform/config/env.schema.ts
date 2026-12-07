@@ -11,20 +11,14 @@ export const envSchema = z
       .default('info'),
 
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
-    FLEET_MANAGER_BASE_URL: z
+    FLEET_MANAGER_GRPC_TARGET: z
       .string()
       .trim()
-      .url()
-      .refine((value) => {
-        const url = new URL(value);
-        return (
-          url.protocol === 'https:' &&
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash
-        );
-      }, 'FLEET_MANAGER_BASE_URL must use HTTPS without credentials, query, or fragment')
+      .min(1)
+      .refine(
+        isValidGrpcTarget,
+        'FLEET_MANAGER_GRPC_TARGET must be a valid host:port without scheme, path, or credentials',
+      )
       .optional(),
     FLEET_CLIENT_CERTIFICATE: z.string().min(1).optional(),
     FLEET_CLIENT_KEY: z.string().min(1).optional(),
@@ -32,7 +26,7 @@ export const envSchema = z
     FLEET_CLIENT_CERTIFICATE_FILE: z.string().min(1).optional(),
     FLEET_CLIENT_KEY_FILE: z.string().min(1).optional(),
     FLEET_CA_CERTIFICATE_FILE: z.string().min(1).optional(),
-    FLEET_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
+    FLEET_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
     FLEET_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
     FLEET_MAX_RETRY_DELAY_MS: z.coerce
       .number()
@@ -325,12 +319,12 @@ export const envSchema = z
       });
     }
     if (
-      env.FLEET_MANAGER_BASE_URL &&
+      env.FLEET_MANAGER_GRPC_TARGET &&
       !((inlineCertificate && inlineKey) || (fileCertificate && fileKey))
     ) {
       context.addIssue({
         code: 'custom',
-        path: ['FLEET_MANAGER_BASE_URL'],
+        path: ['FLEET_MANAGER_GRPC_TARGET'],
         message:
           'Fleet integration requires FLEET_CLIENT_CERTIFICATE and FLEET_CLIENT_KEY',
       });
@@ -422,3 +416,28 @@ export const envSchema = z
   });
 
 export type EnvConfig = z.infer<typeof envSchema>;
+
+function isValidGrpcTarget(value: string): boolean {
+  if (
+    !value ||
+    /\s/.test(value) ||
+    value.includes('://') ||
+    value.includes('/') ||
+    value.includes('?') ||
+    value.includes('#') ||
+    value.includes('@')
+  ) {
+    return false;
+  }
+  const colon = value.lastIndexOf(':');
+  if (colon <= 0 || colon === value.length - 1) return false;
+  const host = value.slice(0, colon);
+  const portRaw = value.slice(colon + 1);
+  if (!/^\d+$/.test(portRaw)) return false;
+  const port = Number(portRaw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+  if (host.startsWith('[') && host.endsWith(']')) {
+    return host.length > 2;
+  }
+  return !host.includes(':');
+}

@@ -181,4 +181,40 @@ describe('MongoFleetEnrollmentOperationStore', () => {
     ).rejects.toMatchObject({ code: 'FLEET_OPERATION_TERMINAL' });
     expect(updateOne).not.toHaveBeenCalled();
   });
+
+  test('persists and hydrates optional targetAgentId in begin and findByIdempotencyHash', async () => {
+    const insertOne = jest.fn().mockResolvedValueOnce({ acknowledged: true });
+    const targetedStore = new MongoFleetEnrollmentOperationStore({
+      db: { collection: jest.fn(() => ({ insertOne, findOne, updateOne })) },
+    } as unknown as Connection);
+    const targetAgentId = '11111111-1111-4111-8111-111111111111';
+
+    const started = await targetedStore.begin({
+      operationId: 'op-targeted',
+      idempotencyHash: 'hash-1',
+      fingerprint: 'fp-1',
+      actorId: 'actor-1',
+      nodeId: 'node-1',
+      targetAgentId,
+      createdAt: input.updatedAt,
+    });
+    expect(started.created).toBe(true);
+    expect(started.operation.targetAgentId).toBe(targetAgentId);
+    expect(insertOne).toHaveBeenCalledWith(
+      expect.objectContaining({ targetAgentId }),
+    );
+
+    findOne.mockResolvedValueOnce({
+      operationId: 'op-targeted',
+      idempotencyHash: 'hash-1',
+      fingerprint: 'fp-1',
+      actorId: 'actor-1',
+      nodeId: 'node-1',
+      targetAgentId,
+      status: 'REQUEST_PENDING',
+    });
+    await expect(
+      targetedStore.findByIdempotencyHash('hash-1'),
+    ).resolves.toMatchObject({ targetAgentId });
+  });
 });

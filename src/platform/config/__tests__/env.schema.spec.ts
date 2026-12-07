@@ -13,32 +13,10 @@ describe('validated runtime configuration', () => {
     expect(config.IAM_REFRESH_RATE_LIMIT_PER_MINUTE).toBe(30);
   });
 
-  test('requires Fleet HTTPS and a paired client certificate when Fleet is enabled', () => {
-    expect(
-      envSchema.safeParse({
-        FLEET_MANAGER_BASE_URL: 'http://fleet.example.test',
-        FLEET_CLIENT_CERTIFICATE: 'cert',
-        FLEET_CLIENT_KEY: 'key',
-      }).success,
-    ).toBe(false);
-    expect(
-      envSchema.safeParse({
-        FLEET_MANAGER_BASE_URL: 'https://fleet.example.test',
-      }).success,
-    ).toBe(false);
-    expect(
-      envSchema.safeParse({
-        FLEET_MANAGER_BASE_URL: 'https://fleet.example.test',
-        FLEET_CLIENT_CERTIFICATE: 'cert',
-        FLEET_CLIENT_KEY: 'key',
-      }).success,
-    ).toBe(true);
-  });
-
   test('accepts mounted Fleet client credentials and a mounted server CA', () => {
     expect(
       envSchema.safeParse({
-        FLEET_MANAGER_BASE_URL: 'https://fleet-manager:18081/internal/v1/',
+        FLEET_MANAGER_GRPC_TARGET: 'fleet-manager:18083',
         FLEET_CLIENT_CERTIFICATE_FILE: '/run/fleet/tls/core-client.crt',
         FLEET_CLIENT_KEY_FILE: '/run/fleet/tls/core-client.key',
         FLEET_CA_CERTIFICATE_FILE: '/run/fleet/tls/fleet-server.crt',
@@ -49,41 +27,45 @@ describe('validated runtime configuration', () => {
   test('rejects incomplete or mixed Fleet file credential configuration', () => {
     expect(
       envSchema.safeParse({
-        FLEET_MANAGER_BASE_URL: 'https://fleet-manager:18081/internal/v1/',
+        FLEET_MANAGER_GRPC_TARGET: 'fleet-manager:18083',
         FLEET_CLIENT_CERTIFICATE_FILE: '/run/fleet/tls/core-client.crt',
       }).success,
     ).toBe(false);
     expect(
       envSchema.safeParse({
-        FLEET_MANAGER_BASE_URL: 'https://fleet-manager:18081/internal/v1/',
+        FLEET_MANAGER_GRPC_TARGET: 'fleet-manager:18083',
         FLEET_CLIENT_CERTIFICATE: 'cert',
         FLEET_CLIENT_KEY_FILE: '/run/fleet/tls/core-client.key',
       }).success,
     ).toBe(false);
   });
 
-  const userInfoUrl = new URL('https://fleet.example.test');
-  userInfoUrl.username = 'user';
-  userInfoUrl.password = 'password';
-  const tokenUrl = new URL('https://fleet.example.test/');
-  tokenUrl.searchParams.set('token', 'secret');
+  test('leaves the optional Fleet integration disabled without Fleet settings', () => {
+    const config = envSchema.parse({});
+    expect(config.FLEET_REQUEST_TIMEOUT_MS).toBe(5_000);
+  });
 
-  test.each([
-    userInfoUrl.toString(),
-    tokenUrl.toString(),
-    'https://fleet.example.test/#fragment',
-  ])('rejects unsafe Fleet base URL: %s', (url) => {
+  test('validates FLEET_MANAGER_GRPC_TARGET host:port format and mTLS cert requirements', () => {
     expect(
       envSchema.safeParse({
-        FLEET_MANAGER_BASE_URL: url,
+        FLEET_MANAGER_GRPC_TARGET: 'fleet-manager:18083',
+      }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({
+        FLEET_MANAGER_GRPC_TARGET: 'https://fleet-manager:18083',
         FLEET_CLIENT_CERTIFICATE: 'cert',
         FLEET_CLIENT_KEY: 'key',
       }).success,
     ).toBe(false);
-  });
-
-  test('leaves the optional Fleet integration disabled without Fleet settings', () => {
-    expect(envSchema.safeParse({}).success).toBe(true);
+    expect(
+      envSchema.safeParse({
+        FLEET_MANAGER_GRPC_TARGET: 'fleet-manager:18083',
+        FLEET_CLIENT_CERTIFICATE_FILE: '/run/fleet/tls/core-client.crt',
+        FLEET_CLIENT_KEY_FILE: '/run/fleet/tls/core-client.key',
+        FLEET_CA_CERTIFICATE_FILE: '/run/fleet/tls/fleet-ca.crt',
+      }).success,
+    ).toBe(true);
   });
 
   test('defaults outbound email to disabled and validates SMTP setup settings', () => {

@@ -146,7 +146,7 @@ async function closeAndCompleteCrash(
       assert(op);
       const t = op.transition;
       assert(
-        t.active_binding_id === e.opampId &&
+        t.active_binding_id === e.enrollmentId &&
           t.active_installation_id === e.agentId,
       );
       observed = {
@@ -154,7 +154,10 @@ async function closeAndCompleteCrash(
         operation_id: request.operation_id,
         version: t.version,
         previous_state: t.previous_state,
-        active_binding: { installation_id: e.agentId, binding_id: e.opampId },
+        active_binding: {
+          installation_id: e.agentId,
+          binding_id: e.enrollmentId,
+        },
       };
       await assertTechnicalState(db, observed, e, false);
       assert.notDeepEqual(await nodeSnapshot(db, e.nodeId), initial);

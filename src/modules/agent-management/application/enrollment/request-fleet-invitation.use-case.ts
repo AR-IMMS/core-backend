@@ -66,6 +66,7 @@ export class RequestFleetInvitationUseCase {
   async execute(input: {
     readonly nodeId: string;
     readonly idempotencyKey: string;
+    readonly targetAgentId?: string;
     readonly actor: FleetActorContext;
   }): Promise<FleetInvitationOperationResponse> {
     const idempotencyHash = hash(input.idempotencyKey);
@@ -75,6 +76,9 @@ export class RequestFleetInvitationUseCase {
         actorId: input.actor.actorId,
         nodeId: input.nodeId,
         ttl: INVITATION_TTL_SECONDS,
+        ...(input.targetAgentId !== undefined
+          ? { targetAgentId: input.targetAgentId }
+          : {}),
       }),
     );
     const previous =
@@ -91,6 +95,9 @@ export class RequestFleetInvitationUseCase {
       fingerprint,
       actorId: input.actor.actorId,
       nodeId: input.nodeId,
+      ...(input.targetAgentId !== undefined
+        ? { targetAgentId: input.targetAgentId }
+        : {}),
       createdAt: this.now(),
     });
     this.assertSameRequest(result.operation, fingerprint, input.actor.actorId);
@@ -103,6 +110,9 @@ export class RequestFleetInvitationUseCase {
         operationId: result.operation.operationId,
         idempotencyKey: result.operation.operationId,
         requestedTtlSeconds: INVITATION_TTL_SECONDS,
+        ...(input.targetAgentId !== undefined
+          ? { targetAgentId: input.targetAgentId }
+          : {}),
         actor: input.actor,
       });
     } catch (error) {
@@ -228,6 +238,9 @@ export class RequestFleetInvitationUseCase {
         operationId: operation.operationId,
         idempotencyKey: operation.operationId,
         requestedTtlSeconds: INVITATION_TTL_SECONDS,
+        ...(operation.targetAgentId !== undefined
+          ? { targetAgentId: operation.targetAgentId }
+          : {}),
         actor,
       });
     } catch (error) {
@@ -344,6 +357,9 @@ export class RequestFleetInvitationUseCase {
         action: 'agent_management.fleet_invitation.created',
         changes: [
           { field: 'node_id', after: operation.nodeId },
+          ...(operation.targetAgentId !== undefined
+            ? [{ field: 'target_agent_id', after: operation.targetAgentId }]
+            : []),
           { field: 'invitation_id', after: invitation.invitationId },
           { field: 'expires_at', after: invitation.expiresAt.toISOString() },
         ],

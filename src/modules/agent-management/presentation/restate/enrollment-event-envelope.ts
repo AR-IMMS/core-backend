@@ -7,19 +7,27 @@ const id = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z0-9._:-]+$/);
+const canonicalUuid = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+const uuidV4 = z
+  .string()
+  .regex(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
 const schema = z
   .object({
     event_id: z.string().min(1).max(160),
     event_type: z.literal('fleet.enrollment.completed'),
-    schema_version: z.literal(1),
+    schema_version: z.literal(2),
     occurred_at: z.iso.datetime({ offset: true }),
     data: z
       .object({
         operation_id: id,
         invitation_id: id,
-        installation_id: id,
+        installation_id: canonicalUuid,
         node_id: id,
-        fleet_binding_id: id,
+        fleet_binding_id: uuidV4,
       })
       .strict(),
   })

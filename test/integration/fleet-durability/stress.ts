@@ -54,7 +54,7 @@ async function contestedLifecycle(
   assertCloseResponse(closed, requests[winner]);
   assert.deepEqual(closed.active_binding, {
     installation_id: e.agentId,
-    binding_id: e.opampId,
+    binding_id: e.enrollmentId,
   });
   await assertTechnicalState(db, closed, e, false);
   const before = await nodeSnapshot(db, e.nodeId);
@@ -169,7 +169,7 @@ async function main(): Promise<void> {
               current.map(async (old) =>
                 enroll(
                   old.nodeId,
-                  await invite(token, old.nodeId),
+                  await invite(token, old.nodeId, old.agentId),
                   old.agentId,
                 ),
               ),
@@ -183,7 +183,7 @@ async function main(): Promise<void> {
       async () => {
         const e = await enroll(
           left.enrollment.nodeId,
-          await invite(token, left.enrollment.nodeId),
+          await invite(token, left.enrollment.nodeId, left.enrollment.agentId),
           left.enrollment.agentId,
         );
         await contestedLifecycle(db, e, concurrency, samples);
