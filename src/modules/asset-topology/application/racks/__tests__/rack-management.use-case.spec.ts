@@ -290,6 +290,59 @@ describe('RackManagementUseCases', () => {
     expect(outbox.append).not.toHaveBeenCalled();
   });
 
+  it('places a Rack with no active location using only the destination Room revision', async () => {
+    const rack = Rack.create({
+      id: 'rack-1',
+      name: 'Core Rack',
+      uCapacity: 42,
+    });
+    rackStore.getRack.mockResolvedValue(rack);
+    rackStore.getActiveLocation.mockResolvedValue(null);
+
+    const placed = await useCases.move(
+      rack.id,
+      {
+        roomId: room.id,
+        column: 1,
+        row: 2,
+        rotation: 90,
+        expectedLayoutRevision: 0,
+      },
+      actor,
+    );
+
+    expect(topologyStore.advanceRoomLayoutRevision).toHaveBeenCalledWith(
+      room.id,
+      0,
+      expect.anything(),
+    );
+    expect(rackStore.closeActiveLocation).not.toHaveBeenCalled();
+    expect(rackStore.saveLocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rackId: rack.id,
+        roomId: room.id,
+        placement: expect.objectContaining({ column: 1, row: 2, rotation: 90 }),
+      }),
+      expect.anything(),
+    );
+    expect(outbox.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          action: 'asset_topology.rack.location_changed',
+          actor,
+        }),
+      }),
+      expect.anything(),
+    );
+    expect(placed.value).toMatchObject({
+      roomId: room.id,
+      placement: { column: 1, row: 2, rotation: 90 },
+    });
+    expect(placed.layoutRevisions).toEqual([
+      { roomId: room.id, revision: room.layoutRevision + 1 },
+    ]);
+  });
+
   it('closes and saves location history atomically for a real move', async () => {
     const rack = Rack.create({
       id: 'rack-1',

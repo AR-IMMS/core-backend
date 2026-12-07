@@ -65,7 +65,7 @@ describe('TopologyController', () => {
     ).toEqual(pathParams);
   });
 
-  it('passes optional name search to the scoped Site and Room list queries', async () => {
+  it('passes optional name search and Room status to the scoped list queries', async () => {
     useCases.listSites.mockResolvedValue([]);
     useCases.listRooms.mockResolvedValue([]);
 
@@ -73,10 +73,25 @@ describe('TopologyController', () => {
       { data_center_id: 'dc-default' },
       { search: 'building' },
     );
-    await controller.listRooms({ site_id: 'site-1' }, { search: 'server' });
+    await controller.listRooms({ site_id: 'site-1' }, {
+      search: 'server',
+      status: 'RETIRED',
+    } as never);
 
     expect(useCases.listSites).toHaveBeenCalledWith('dc-default', 'building');
-    expect(useCases.listRooms).toHaveBeenCalledWith('site-1', 'server');
+    expect(useCases.listRooms).toHaveBeenCalledWith(
+      'site-1',
+      'server',
+      'RETIRED',
+    );
+  });
+
+  it('rejects unsupported Room list statuses', async () => {
+    await expect(
+      controller.listRooms({ site_id: 'site-1' }, {
+        status: 'ARCHIVED',
+      } as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('publishes request body schemas for topology create routes in Swagger', async () => {
@@ -105,6 +120,9 @@ describe('TopologyController', () => {
       const roomRequestBody =
         document.paths['/api/v1/asset-topology/sites/{site_id}/rooms']?.post
           ?.requestBody;
+      const roomListParameters =
+        document.paths['/api/v1/asset-topology/sites/{site_id}/rooms']?.get
+          ?.parameters;
 
       expect(siteRequestBody).toBeDefined();
       expect(JSON.stringify(siteRequestBody)).toContain('application/json');
@@ -112,6 +130,18 @@ describe('TopologyController', () => {
         JSON.stringify(document.components?.schemas?.CreateSiteRequestDto),
       ).toContain('"name"');
       expect(roomRequestBody).toBeDefined();
+      expect(roomListParameters).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: 'status',
+            in: 'query',
+            required: false,
+            schema: expect.objectContaining({
+              enum: ['ACTIVE', 'RETIRED'],
+            }),
+          }),
+        ]),
+      );
       expect(JSON.stringify(roomRequestBody)).toContain('application/json');
       expect(
         JSON.stringify(document.components?.schemas?.CreateRoomRequestDto),

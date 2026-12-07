@@ -306,7 +306,8 @@ export class RackController {
   })
   @ApiResponse({
     status: 428,
-    description: 'If-Match or the cross-Room If-Match-Source is required.',
+    description:
+      'If-Match is required; If-Match-Source is additionally required for a cross-Room move of an already placed Rack.',
   })
   @ApiUnprocessableEntityResponse({
     description: 'Destination cell is invalid or reserved.',
@@ -321,7 +322,7 @@ export class RackController {
     name: 'If-Match-Source',
     required: false,
     description:
-      'Required for a cross-Room move; strong ETag returned by the source Room map read.',
+      'Required for a cross-Room move of an already placed Rack; omit when initially placing an unplaced Rack.',
   })
   @ApiNotFoundResponse({ description: 'Rack or Room was not found.' })
   move(

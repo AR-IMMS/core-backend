@@ -198,13 +198,13 @@ export class RackManagementUseCases {
       const rack = await this.racks.getRack(rackId, context);
       if (!rack) throw new RackResourceNotFoundError('Rack');
       const current = await this.racks.getActiveLocation(rack.id, context);
-      if (!current) throw new RackResourceNotFoundError('Rack');
       const room = await this.topology.getRoom(input.roomId, context);
       if (!room) throw new RackResourceNotFoundError('Room');
       if (room.status === 'RETIRED') {
         throw new DomainError('ROOM_RETIRED', 'Retired Room cannot hold Racks');
       }
       if (
+        current &&
         current.roomId === input.roomId &&
         current.placement.column === input.column &&
         current.placement.row === input.row &&
@@ -217,12 +217,14 @@ export class RackManagementUseCases {
           layoutRevisions: [{ roomId: room.id, revision: room.layoutRevision }],
         };
       }
-      const sourceRoom =
-        current.roomId === room.id
+      const sourceRoom = current
+        ? current.roomId === room.id
           ? room
-          : await this.topology.getRoom(current.roomId, context);
-      if (!sourceRoom) throw new RackResourceNotFoundError('Room');
+          : await this.topology.getRoom(current.roomId, context)
+        : null;
+      if (current && !sourceRoom) throw new RackResourceNotFoundError('Room');
       if (
+        current &&
         current.roomId !== room.id &&
         input.expectedSourceLayoutRevision === undefined
       )
@@ -231,11 +233,11 @@ export class RackManagementUseCases {
           'Expected source Room layout revision is required for cross-Room moves',
         );
       const revisionsToAdvance =
-        current.roomId === room.id
+        !current || current.roomId === room.id
           ? [{ id: room.id, expected: input.expectedLayoutRevision }]
           : [
               {
-                id: sourceRoom.id,
+                id: sourceRoom!.id,
                 expected: input.expectedSourceLayoutRevision!,
               },
               { id: room.id, expected: input.expectedLayoutRevision },
@@ -257,20 +259,28 @@ export class RackManagementUseCases {
         await this.racks.listActiveLocationsInRoom(room.id, context)
       ).filter((item) => item.rackId !== rack.id);
       const locatedAt = this.now();
-      const result = current.relocate(
-        {
-          rackId: rack.id,
-          roomId: room.id,
-          column: input.column,
-          row: input.row,
-          rotation: input.rotation,
-          locatedAt,
-        },
-        room.roomMap,
-        otherLocations.map((item) => item.placement),
-      );
-      await this.racks.closeActiveLocation(rack.id, locatedAt, context);
-      await this.racks.saveLocation(result.activeLocation, context);
+      const destination = {
+        rackId: rack.id,
+        roomId: room.id,
+        column: input.column,
+        row: input.row,
+        rotation: input.rotation,
+        locatedAt,
+      };
+      const nextLocation = current
+        ? current.relocate(
+            destination,
+            room.roomMap,
+            otherLocations.map((item) => item.placement),
+          ).activeLocation
+        : RackLocation.start(
+            destination,
+            room.roomMap,
+            otherLocations.map((item) => item.placement),
+          );
+      if (current)
+        await this.racks.closeActiveLocation(rack.id, locatedAt, context);
+      await this.racks.saveLocation(nextLocation, context);
       const sequence = await this.racks.saveRack(rack, context);
       await this.appendFact(
         {
@@ -279,23 +289,31 @@ export class RackManagementUseCases {
           rack,
           sequence,
           changes: [
-            { field: 'room_id', before: current.roomId, after: room.id },
+            {
+              field: 'room_id',
+              ...(current ? { before: current.roomId } : {}),
+              after: room.id,
+            },
             {
               field: 'column',
-              before: current.placement.column,
+              ...(current ? { before: current.placement.column } : {}),
               after: input.column,
             },
-            { field: 'row', before: current.placement.row, after: input.row },
+            {
+              field: 'row',
+              ...(current ? { before: current.placement.row } : {}),
+              after: input.row,
+            },
             {
               field: 'rotation',
-              before: current.placement.rotation,
+              ...(current ? { before: current.placement.rotation } : {}),
               after: input.rotation,
             },
           ],
         },
         context,
       );
-      return { value: result.activeLocation, layoutRevisions: advancedRooms };
+      return { value: nextLocation, layoutRevisions: advancedRooms };
     });
   }
 

@@ -11,7 +11,7 @@ import {
 } from '@platform/events';
 import { Room } from '../../domain/topology/room';
 import { RoomMap } from '../../domain/topology/room-map';
-import type { RoomId } from '../../domain/topology/room';
+import type { RoomId, RoomStatus } from '../../domain/topology/room';
 import { DEFAULT_DATA_CENTER_ID } from '../../domain/topology/data-center';
 import type { DataCenterId } from '../../domain/topology/data-center';
 import { Site } from '../../domain/topology/site';
@@ -181,10 +181,14 @@ export class TopologyUseCases {
     });
   }
 
-  async listRooms(siteId: SiteId, search?: string): Promise<readonly Room[]> {
+  async listRooms(
+    siteId: SiteId,
+    search?: string,
+    status?: RoomStatus,
+  ): Promise<readonly Room[]> {
     const site = await this.store.getSite(siteId);
     if (!site) throw new TopologyResourceNotFoundError('Site');
-    return this.store.listRooms(siteId, search);
+    return this.store.listRooms(siteId, search, status);
   }
 
   async createRoom(
