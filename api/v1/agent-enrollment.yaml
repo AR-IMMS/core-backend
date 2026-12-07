@@ -329,10 +329,11 @@ paths:
         schema:
           type: string
           format: uuid
-      - &id008
-        name: cursor
+      - name: cursor
         in: query
-        schema: *id001
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       - &id009
         name: limit
         in: query
@@ -383,7 +384,9 @@ paths:
       - name: installationId
         in: path
         required: true
-        schema: *id001
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   /api/v1/fleet/bindings:
     get:
       operationId: listFleetBindings
@@ -446,7 +449,10 @@ paths:
           $ref: '#/components/responses/Problem'
       parameters:
       - *id007
-      - *id008
+      - &id008
+        name: cursor
+        in: query
+        schema: *id001
       - *id009
       - name: status
         in: query
@@ -457,7 +463,9 @@ paths:
           - revoked
       - name: installation_id
         in: query
-        schema: *id001
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   /api/v1/fleet/bindings/{bindingId}:
     get:
       operationId: getFleetBinding

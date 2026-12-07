@@ -62,7 +62,14 @@ export function createBoundary(conn: Connection) {
   assert.equal(conn.db?.databaseName, 'ar_imms_core_durability_test');
   const core = isolatedContainer('core-backend');
   const pem = (file: 'core-client.crt' | 'core-client.key' | 'fleet-ca.crt') =>
-    docker(['exec', core, 'cat', `/run/fleet/tls/${file}`]);
+    docker([
+      'exec',
+      core,
+      '/nodejs/bin/node',
+      '-e',
+      'process.stdout.write(require("node:fs").readFileSync(process.argv[1]))',
+      `/run/fleet/tls/${file}`,
+    ]);
   const client = new FleetGrpcClient({
     target: '127.0.0.1:38083',
     clientCertificate: pem('core-client.crt'),
