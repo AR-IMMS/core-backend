@@ -19,6 +19,10 @@ export function enableCoreCors(
       'X-CSRF-Token',
       'Traceparent',
       'X-Request-Id',
+      'If-Match',
+      'If-Match-Source',
+      'Idempotency-Key',
     ],
+    exposedHeaders: ['ETag', 'ETag-Source'],
   });
 }

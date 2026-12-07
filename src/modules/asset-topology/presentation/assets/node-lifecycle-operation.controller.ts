@@ -10,6 +10,7 @@ import {
   Req,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { RequirePermissions } from '@modules/iam';
 import {
   NodeLifecycleOperationNotFoundError,
@@ -27,6 +28,7 @@ import { DomainError } from '../../domain/shared/domain-error';
 import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
 import { requireAssetAdmin, type AssetHttpRequest } from './asset-http-support';
 
+@ApiBearerAuth('HumanAccessToken')
 @Controller('asset-topology/node-lifecycle-operations')
 export class NodeLifecycleOperationController {
   constructor(

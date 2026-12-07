@@ -1,3 +1,9 @@
+import { Test } from '@nestjs/testing';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { NODE_LIFECYCLE_OPERATION_PORT } from '../../../application/lifecycle/node-lifecycle-operation.port';
+import { RetireAssetUseCase } from '../../../application/assets/retire-asset.use-case';
+import { AssetPlacementManagementUseCases } from '../../../application/placements/asset-placement-management.use-case';
+import { ChangeAssetMaintenanceStateUseCase } from '../../../application/assets/asset-maintenance-state.use-case';
 import { NodeLifecycleOperationController } from '../node-lifecycle-operation.controller';
 
 describe('NodeLifecycleOperationController', () => {
@@ -39,6 +45,46 @@ describe('NodeLifecycleOperationController', () => {
   );
 
   beforeEach(() => jest.clearAllMocks());
+
+  it('marks both lifecycle operation routes as bearer-authenticated in Swagger', async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [NodeLifecycleOperationController],
+      providers: [
+        { provide: NODE_LIFECYCLE_OPERATION_PORT, useValue: {} },
+        { provide: RetireAssetUseCase, useValue: {} },
+        { provide: AssetPlacementManagementUseCases, useValue: {} },
+        { provide: ChangeAssetMaintenanceStateUseCase, useValue: {} },
+      ],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    await app.init();
+
+    try {
+      const document = SwaggerModule.createDocument(
+        app,
+        new DocumentBuilder()
+          .setTitle('test')
+          .setVersion('1')
+          .addBearerAuth(
+            { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+            'HumanAccessToken',
+          )
+          .build(),
+      );
+      const listRoute =
+        document.paths['/api/v1/asset-topology/node-lifecycle-operations']?.get;
+      const retryRoute =
+        document.paths[
+          '/api/v1/asset-topology/node-lifecycle-operations/{operation_id}/retry'
+        ]?.post;
+
+      expect(listRoute?.security).toContainEqual({ HumanAccessToken: [] });
+      expect(retryRoute?.security).toContainEqual({ HumanAccessToken: [] });
+    } finally {
+      await app.close();
+    }
+  });
 
   it('lists only safe pending operation fields', async () => {
     await expect(controller.list(request, 20)).resolves.toEqual({
