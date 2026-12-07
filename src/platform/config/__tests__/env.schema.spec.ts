@@ -83,7 +83,31 @@ describe('validated runtime configuration', () => {
   });
 
   test('leaves the optional Fleet integration disabled without Fleet settings', () => {
-    expect(envSchema.safeParse({}).success).toBe(true);
+    const config = envSchema.parse({});
+    expect(config.FLEET_REQUEST_TIMEOUT_MS).toBe(5_000);
+  });
+
+  test('validates FLEET_MANAGER_GRPC_TARGET host:port format and mTLS cert requirements', () => {
+    expect(
+      envSchema.safeParse({
+        FLEET_MANAGER_GRPC_TARGET: 'fleet-manager:18083',
+      }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({
+        FLEET_MANAGER_GRPC_TARGET: 'https://fleet-manager:18083',
+        FLEET_CLIENT_CERTIFICATE: 'cert',
+        FLEET_CLIENT_KEY: 'key',
+      }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({
+        FLEET_MANAGER_GRPC_TARGET: 'fleet-manager:18083',
+        FLEET_CLIENT_CERTIFICATE_FILE: '/run/fleet/tls/core-client.crt',
+        FLEET_CLIENT_KEY_FILE: '/run/fleet/tls/core-client.key',
+        FLEET_CA_CERTIFICATE_FILE: '/run/fleet/tls/fleet-ca.crt',
+      }).success,
+    ).toBe(true);
   });
 
   test('defaults outbound email to disabled and validates SMTP setup settings', () => {
