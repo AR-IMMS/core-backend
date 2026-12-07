@@ -156,10 +156,14 @@ export class MongoTopologyStore implements TopologyStorePort {
     return result.auditSequence;
   }
 
-  async listRooms(siteId: string, search?: string): Promise<readonly Room[]> {
+  async listRooms(
+    siteId: string,
+    search?: string,
+    status?: RoomStatus,
+  ): Promise<readonly Room[]> {
     const filter: Record<string, unknown> = {
       siteId,
-      status: { $ne: 'RETIRED' },
+      status: status ?? { $ne: 'RETIRED' },
     };
     if (search) filter.name = { $regex: escapeRegex(search), $options: 'i' };
     const rooms = await this.rooms

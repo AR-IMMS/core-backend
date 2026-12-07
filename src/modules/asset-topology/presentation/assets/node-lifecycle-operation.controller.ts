@@ -4,7 +4,6 @@ import {
   Get,
   NotFoundException,
   Param,
-  ParseIntPipe,
   Post,
   Query,
   Req,
@@ -27,6 +26,7 @@ import { ChangeAssetMaintenanceStateUseCase } from '../../application/assets/ass
 import { DomainError } from '../../domain/shared/domain-error';
 import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
 import { requireAssetAdmin, type AssetHttpRequest } from './asset-http-support';
+import { NodeLifecycleOperationListQueryDto } from './node-lifecycle-operation.schemas';
 
 @ApiBearerAuth('HumanAccessToken')
 @Controller('asset-topology/node-lifecycle-operations')
@@ -43,10 +43,10 @@ export class NodeLifecycleOperationController {
   @RequirePermissions('asset:manage')
   async list(
     @Req() request: AssetHttpRequest,
-    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @Query() query: NodeLifecycleOperationListQueryDto,
   ) {
     requireAssetAdmin(request);
-    const boundedLimit = limit ?? 50;
+    const boundedLimit = query.limit ?? 50;
     if (
       !Number.isInteger(boundedLimit) ||
       boundedLimit < 1 ||

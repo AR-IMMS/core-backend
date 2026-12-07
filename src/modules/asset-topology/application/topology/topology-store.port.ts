@@ -1,6 +1,6 @@
 import type { UnitOfWorkContext } from '@platform/events';
 import type { DataCenterReference } from '../../domain/topology/data-center';
-import type { Room } from '../../domain/topology/room';
+import type { Room, RoomStatus } from '../../domain/topology/room';
 import type { Site } from '../../domain/topology/site';
 
 /** Persistence boundary for Asset & Topology-owned location records. */
@@ -10,8 +10,12 @@ export interface TopologyStorePort {
   getSite(id: string): Promise<Site | null>;
   /** Saves the Site and increments its Audit sequence in the active transaction. */
   saveSite(site: Site, context: UnitOfWorkContext): Promise<number>;
-  /** Lists active Rooms; retired Rooms remain available through getRoom for history. */
-  listRooms(siteId: string, search?: string): Promise<readonly Room[]>;
+  /** Lists Rooms by status; defaults to active Rooms. */
+  listRooms(
+    siteId: string,
+    search?: string,
+    status?: RoomStatus,
+  ): Promise<readonly Room[]>;
   /** Retrieves active or retired Rooms so historical references remain resolvable. */
   getRoom(id: string, context?: UnitOfWorkContext): Promise<Room | null>;
   /**

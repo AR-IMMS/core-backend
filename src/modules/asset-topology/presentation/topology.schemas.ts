@@ -10,6 +10,7 @@ export const siteParamsSchema = z.strictObject({ site_id: id });
 export const roomParamsSchema = z.strictObject({ room_id: id });
 export const topologyListQuerySchema = z.strictObject({
   search: z.string().trim().min(1).max(128).optional(),
+  status: z.enum(['ACTIVE', 'RETIRED']).optional(),
 });
 export const createSiteSchema = z.strictObject({ name });
 export const updateSiteSchema = createSiteSchema;

@@ -1,9 +1,13 @@
+import type { Server } from 'node:http';
+import type { RequestHandler } from 'express';
 import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { NODE_LIFECYCLE_OPERATION_PORT } from '../../../application/lifecycle/node-lifecycle-operation.port';
 import { RetireAssetUseCase } from '../../../application/assets/retire-asset.use-case';
 import { AssetPlacementManagementUseCases } from '../../../application/placements/asset-placement-management.use-case';
 import { ChangeAssetMaintenanceStateUseCase } from '../../../application/assets/asset-maintenance-state.use-case';
+import { CoreZodValidationPipe } from '@platform/http/validation/zod-validation.pipe';
+import requestHttp from 'supertest';
 import { NodeLifecycleOperationController } from '../node-lifecycle-operation.controller';
 
 describe('NodeLifecycleOperationController', () => {
@@ -86,8 +90,47 @@ describe('NodeLifecycleOperationController', () => {
     }
   });
 
+  it('serves the operation list through the strict global Zod pipe when limit is omitted', async () => {
+    const findPending = jest.fn().mockResolvedValue([]);
+    const moduleRef = await Test.createTestingModule({
+      controllers: [NodeLifecycleOperationController],
+      providers: [
+        {
+          provide: NODE_LIFECYCLE_OPERATION_PORT,
+          useValue: { findPending },
+        },
+        { provide: RetireAssetUseCase, useValue: {} },
+        { provide: AssetPlacementManagementUseCases, useValue: {} },
+        { provide: ChangeAssetMaintenanceStateUseCase, useValue: {} },
+      ],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    const attachAdmin: RequestHandler = (req, _res, next) => {
+      Object.assign(req, {
+        user: { userId: 'admin-1', role: 'IT_ADMIN' },
+        requestId: 'request-1',
+      });
+      next();
+    };
+    app.use(attachAdmin);
+    app.useGlobalPipes(new CoreZodValidationPipe());
+    await app.init();
+
+    try {
+      const response = await requestHttp(app.getHttpServer() as Server)
+        .get('/api/v1/asset-topology/node-lifecycle-operations')
+        .expect(200);
+
+      expect(response.body).toEqual({ items: [] });
+      expect(findPending).toHaveBeenCalledWith({ limit: 50 });
+    } finally {
+      await app.close();
+    }
+  });
+
   it('lists only safe pending operation fields', async () => {
-    await expect(controller.list(request, 20)).resolves.toEqual({
+    await expect(controller.list(request, { limit: 20 })).resolves.toEqual({
       items: [
         {
           operation_id: 'operation-1',

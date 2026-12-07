@@ -10,8 +10,10 @@ import {
   type UnitOfWorkPort,
 } from '@platform/events';
 import type {
+  AssetReference,
   AssetTopologyAssetQueries,
   AssetTopologyRackQueries,
+  RackReference,
 } from '../../contracts';
 import {
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
@@ -144,7 +146,7 @@ export class QrMappingUseCases {
   async resolve(value: string): Promise<{
     readonly target_type: QrTargetType;
     readonly target_id: string;
-    readonly target: unknown;
+    readonly target: AssetReference | RackReference;
   } | null> {
     const mapping = await this.mappings.findActiveByValue(value);
     if (!mapping) return null;
