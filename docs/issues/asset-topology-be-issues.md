@@ -8,7 +8,7 @@
 
 ## 1. [HIGH] `PATCH /racks/{rack_id}/location` trả `404` cho Rack chưa được đặt (`current_location: null`)
 
-- **Status:** Open (current implementation still rejects a Rack without an active location).
+- **Status:** Fixed (an unplaced Rack can now be placed with the destination Room's `If-Match`; no source ETag is required).
 - **Endpoint:** `PATCH /api/v1/asset-topology/racks/{rack_id}/location`
 - **Mức độ:** Blocker (không thể kéo/di chuyển Rack từ Unmapped Assets drawer đặt vào Room mới)
 - **Bằng chứng live:**

@@ -752,8 +752,8 @@ paths:
         schema: { type: string, minLength: 1, maxLength: 128 }
     patch:
       operationId: moveRack
-      summary: Move or rotate a Rack
-      description: An unchanged Room, cell, and rotation is a no-op with no history or Audit Fact.
+      summary: Place, move, or rotate a Rack
+      description: Places an unplaced Rack or moves/rotates a placed Rack. An unchanged Room, cell, and rotation is a no-op with no history or Audit Fact.
       security:
         - HumanAccessToken: []
       x-required-permissions: [asset:manage]
@@ -767,7 +767,7 @@ paths:
         - name: If-Match-Source
           in: header
           required: false
-          description: Required for cross-Room moves; strong ETag returned by the source Room map read.
+          description: Required for cross-Room moves of an already placed Rack; omit when initially placing an unplaced Rack.
           schema: { type: string, pattern: '^"(0|[1-9][0-9]*)"$' }
       requestBody:
         required: true
@@ -776,7 +776,7 @@ paths:
             schema: { $ref: '#/components/schemas/MoveRackRequest' }
       responses:
         '200':
-          description: Rack and location history updated atomically, or current location returned for a no-op.
+          description: Rack is placed or its location history is updated atomically; an unchanged placement returns the current location as a no-op.
           headers:
             ETag:
               description: Updated strong ETag for the destination Room.
@@ -801,7 +801,11 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
-        '428': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '428':
+          description: Destination If-Match is required; If-Match-Source is additionally required for a cross-Room move of an already placed Rack.
+          content:
+            application/problem+json:
+              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
         '422': { $ref: ../baseline.yaml#/components/responses/Problem }
     delete:
       operationId: unplaceRack
