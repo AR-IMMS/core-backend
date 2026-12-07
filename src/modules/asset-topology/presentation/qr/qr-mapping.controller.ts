@@ -22,6 +22,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { RequirePermissions } from '@modules/iam';
 import type { RoleCode } from '@modules/iam';
+import type { AssetReference, RackReference } from '../../contracts';
 import {
   QrMappingNotFoundError,
   QrMappingTargetNotFoundError,
@@ -29,6 +30,7 @@ import {
 } from '../../application/qr/qr-mapping.use-cases';
 import { QrMappingConflictError } from '../../application/qr/qr-mapping.errors';
 import type { QrTargetType } from '../../application/qr/qr-mapping-store.port';
+import { assetTypeCodeFromId } from '../assets/asset-type-code';
 
 interface Request {
   readonly user: { readonly userId: string; readonly role: RoleCode };
@@ -100,7 +102,10 @@ export class QrMappingController {
   async resolve(@Param() params: QrValueParamsDto) {
     const result = await this.mappings.resolve(params.value);
     if (!result) throw new NotFoundException('Active QR mapping was not found');
-    return result;
+    return {
+      ...result,
+      target: serializeQrTarget(result.target_type, result.target),
+    };
   }
 
   private async mutate(
@@ -141,4 +146,57 @@ export class QrMappingController {
       throw error;
     }
   }
+}
+
+function serializeQrTarget(
+  type: QrTargetType,
+  target: AssetReference | RackReference,
+) {
+  if (type === 'asset') {
+    const asset = target as AssetReference;
+    return {
+      id: asset.id,
+      name: asset.name,
+      asset_type: assetTypeCodeFromId(asset.assetTypeId),
+      lifecycle_state: asset.lifecycleState,
+      current_placement: asset.currentPlacement
+        ? {
+            rack_id: asset.currentPlacement.rackId,
+            u_position: asset.currentPlacement.uPosition,
+          }
+        : null,
+    };
+  }
+
+  const rack = target as RackReference;
+  return {
+    id: rack.id,
+    name: rack.name,
+    u_capacity: rack.uCapacity,
+    location_label: rack.currentLocation
+      ? formatLocationLabel(
+          rack.currentLocation.row,
+          rack.currentLocation.column,
+        )
+      : null,
+    current_location: rack.currentLocation
+      ? {
+          room_id: rack.currentLocation.roomId,
+          column: rack.currentLocation.column,
+          row: rack.currentLocation.row,
+          rotation: rack.currentLocation.rotation,
+        }
+      : null,
+  };
+}
+
+function formatLocationLabel(row: number, column: number): string {
+  let value = row + 1;
+  let label = '';
+  while (value > 0) {
+    value -= 1;
+    label = String.fromCharCode(65 + (value % 26)) + label;
+    value = Math.floor(value / 26);
+  }
+  return `${label}-${column + 1}`;
 }

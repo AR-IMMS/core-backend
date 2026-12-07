@@ -43,7 +43,7 @@
 
 ## 2. [HIGH] `GET /qr/{value}` trả `camelCase` thay vì `snake_case` như OpenAPI
 
-- **Status:** Open (QR resolution still returns the application model without the API serializer).
+- **Status:** Fixed (QR resolution now serializes Asset and Rack targets using the OpenAPI snake_case fields).
 - **Endpoint:** `GET /api/v1/asset-topology/qr/{value}`
 - **Mức độ:** High (làm FE hiểu nhầm Asset/Rack đang đặt thành `Unplaced (in drawer)`)
 - **Bằng chứng live:**
