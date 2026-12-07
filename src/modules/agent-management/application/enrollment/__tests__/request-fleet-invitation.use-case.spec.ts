@@ -427,4 +427,73 @@ describe('RequestFleetInvitationUseCase', () => {
       }),
     );
   });
+
+  test('persists targetAgentId before Fleet create, reuses it on replayPendingCreate, and conflicts on mismatch', async () => {
+    const targetAgentId = '11111111-1111-4111-8111-111111111111';
+    const targetedFingerprint = createHash('sha256')
+      .update(
+        JSON.stringify({
+          action: 'create-invitation',
+          actorId: 'user-1',
+          nodeId: 'node-1',
+          ttl: 600,
+          targetAgentId,
+        }),
+      )
+      .digest('hex');
+
+    await expect(
+      useCase.execute({
+        nodeId: 'node-1',
+        targetAgentId,
+        idempotencyKey: 'targeted-key-12345',
+        actor,
+      }),
+    ).resolves.toMatchObject({ status: 'PENDING', operationId: 'op-1' });
+    expect(operations.begin).toHaveBeenCalledWith(
+      expect.objectContaining({ targetAgentId }),
+    );
+    expect(fleetInvitations.create).toHaveBeenCalledWith(
+      expect.objectContaining({ targetAgentId }),
+    );
+
+    fleetInvitations.create.mockClear();
+    operations.findByIdempotencyHash.mockResolvedValueOnce({
+      operationId: 'op-1',
+      actorId: 'user-1',
+      nodeId: 'node-1',
+      targetAgentId,
+      fingerprint: targetedFingerprint,
+      status: 'REQUEST_PENDING',
+    });
+    fleetInvitations.getByOperation.mockResolvedValueOnce(null);
+
+    await expect(
+      useCase.execute({
+        nodeId: 'node-1',
+        targetAgentId,
+        idempotencyKey: 'targeted-key-12345',
+        actor,
+      }),
+    ).resolves.toMatchObject({ status: 'PENDING', operationId: 'op-1' });
+    expect(fleetInvitations.create).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'op-1', targetAgentId }),
+    );
+
+    operations.findByIdempotencyHash.mockResolvedValueOnce({
+      operationId: 'op-1',
+      actorId: 'user-1',
+      nodeId: 'node-1',
+      targetAgentId,
+      fingerprint: targetedFingerprint,
+      status: 'REQUEST_PENDING',
+    });
+    await expect(
+      useCase.execute({
+        nodeId: 'node-1',
+        idempotencyKey: 'targeted-key-12345',
+        actor,
+      }),
+    ).rejects.toBeInstanceOf(FleetConflictError);
+  });
 });

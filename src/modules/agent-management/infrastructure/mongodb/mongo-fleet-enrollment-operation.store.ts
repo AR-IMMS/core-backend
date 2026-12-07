@@ -48,6 +48,7 @@ export class MongoFleetEnrollmentOperationStore implements EnrollmentOperationPo
     readonly fingerprint: string;
     readonly actorId: string;
     readonly nodeId: string;
+    readonly targetAgentId?: string;
     readonly createdAt: Date;
   }): Promise<{
     readonly created: boolean;
@@ -314,6 +315,12 @@ function parseOperation(
     throw new FleetUnavailableError(false);
   }
   if (
+    document['targetAgentId'] !== undefined &&
+    typeof document['targetAgentId'] !== 'string'
+  ) {
+    throw new FleetUnavailableError(false);
+  }
+  if (
     document['invitationId'] !== undefined &&
     typeof document['invitationId'] !== 'string'
   ) {
@@ -349,6 +356,9 @@ function parseOperation(
     fingerprint: document['fingerprint'],
     actorId: document['actorId'],
     nodeId: document['nodeId'],
+    ...(typeof document['targetAgentId'] === 'string'
+      ? { targetAgentId: document['targetAgentId'] }
+      : {}),
     status: document['status'] as EnrollmentOperationStatus,
     ...(typeof document['invitationId'] === 'string'
       ? { invitationId: document['invitationId'] }

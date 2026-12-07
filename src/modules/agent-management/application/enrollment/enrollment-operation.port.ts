@@ -17,6 +17,7 @@ export interface EnrollmentOperation {
   readonly fingerprint: string;
   readonly actorId: string;
   readonly nodeId: string;
+  readonly targetAgentId?: string;
   readonly status: EnrollmentOperationStatus;
   readonly invitationId?: string;
   readonly installationId?: string;
@@ -53,6 +54,7 @@ export interface EnrollmentOperationPort {
     readonly fingerprint: string;
     readonly actorId: string;
     readonly nodeId: string;
+    readonly targetAgentId?: string;
     readonly createdAt: Date;
   }): Promise<{
     readonly created: boolean;

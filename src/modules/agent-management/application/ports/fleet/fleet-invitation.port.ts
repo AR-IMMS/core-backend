@@ -6,6 +6,7 @@ export interface FleetInvitationPort {
     readonly operationId: string;
     readonly idempotencyKey: string;
     readonly requestedTtlSeconds: number;
+    readonly targetAgentId?: string;
     readonly actor: FleetActorContext;
   }): Promise<FleetInvitationView>;
   getByOperation(input: {

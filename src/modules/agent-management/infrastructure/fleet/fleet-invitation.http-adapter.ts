@@ -32,6 +32,7 @@ export class FleetInvitationHttpAdapter implements FleetInvitationPort {
     readonly operationId: string;
     readonly idempotencyKey: string;
     readonly requestedTtlSeconds: number;
+    readonly targetAgentId?: string;
     readonly actor: FleetActorContext;
   }): Promise<FleetInvitationView> {
     const response = await this.client.request<unknown>({
@@ -45,6 +46,9 @@ export class FleetInvitationHttpAdapter implements FleetInvitationPort {
         operation_id: input.operationId,
         node_id: input.nodeId,
         requested_ttl_seconds: input.requestedTtlSeconds,
+        ...(input.targetAgentId !== undefined
+          ? { target_agent_id: input.targetAgentId }
+          : {}),
       },
     });
     return toCreatedInvitation(response, input.operationId, input.nodeId);

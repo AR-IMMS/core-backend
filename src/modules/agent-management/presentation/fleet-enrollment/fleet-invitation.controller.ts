@@ -45,8 +45,21 @@ import {
   AgentNodeNotFoundError,
 } from '../../application/enrollment/errors/node-eligibility.errors';
 
-const nodeParamsSchema = z.object({ node_id: z.uuid() }).strict();
-class NodeParamsDto extends createZodDto(nodeParamsSchema) {}
+const CANONICAL_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const nodeParamsSchema = z
+  .object({
+    node_id: z.uuid(),
+    target_agent_id: z
+      .string()
+      .regex(
+        CANONICAL_UUID,
+        'target_agent_id must be a canonical lowercase UUID',
+      )
+      .optional(),
+  })
+  .strict();
+export class NodeParamsDto extends createZodDto(nodeParamsSchema) {}
 
 @ApiTags('Fleet Enrollment')
 @ApiBearerAuth('HumanAccessToken')
@@ -108,6 +121,9 @@ export class FleetInvitationController {
     try {
       const result = await this.requestInvitation.execute({
         nodeId: params.node_id,
+        ...(params.target_agent_id !== undefined
+          ? { targetAgentId: params.target_agent_id }
+          : {}),
         idempotencyKey,
         actor: { actorId: principal.userId, requestId: getRequestId(request) },
       });

@@ -78,6 +78,7 @@ describe('Fleet gRPC adapters', () => {
         expect(req.operationId).toBe('op-1');
         expect(req.nodeId).toBe('node-1');
         expect(req.idempotencyKey).toBe('idem-1');
+        expect(req.targetAgentId).toBe(agentId);
         cb(null, {
           operationId: 'op-1',
           invitationId: 'inv-1',
@@ -125,6 +126,7 @@ describe('Fleet gRPC adapters', () => {
       operationId: 'op-1',
       idempotencyKey: 'idem-1',
       requestedTtlSeconds: 600,
+      targetAgentId: agentId,
       actor,
     });
     expect(created).toEqual({

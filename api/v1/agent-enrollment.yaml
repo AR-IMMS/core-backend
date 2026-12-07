@@ -165,6 +165,10 @@ paths:
                 node_id:
                   type: string
                   format: uuid
+                target_agent_id:
+                  type: string
+                  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                  description: Optional canonical lowercase UUID of an existing revoked Agent on the same Node for targeted re-enrollment.
               required:
               - node_id
   /api/v1/fleet/invitations/{invitationId}:

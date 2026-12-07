@@ -30,6 +30,7 @@ export class FleetInvitationGrpcAdapter implements FleetInvitationPort {
     readonly operationId: string;
     readonly idempotencyKey: string;
     readonly requestedTtlSeconds: number;
+    readonly targetAgentId?: string;
     readonly actor: FleetActorContext;
   }): Promise<FleetInvitationView> {
     const res = await this.client.invoke<CreateInvitationResponse>(
@@ -41,6 +42,9 @@ export class FleetInvitationGrpcAdapter implements FleetInvitationPort {
             actorId: input.actor.actorId,
             idempotencyKey: input.idempotencyKey,
             requestedTtlSeconds: input.requestedTtlSeconds,
+            ...(input.targetAgentId !== undefined
+              ? { targetAgentId: input.targetAgentId }
+              : {}),
           },
           metadata,
           options,
