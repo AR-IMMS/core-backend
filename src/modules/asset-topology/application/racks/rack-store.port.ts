@@ -18,7 +18,13 @@ export interface RackStorePort {
     rackId: string,
     context?: UnitOfWorkContext,
   ): Promise<RackLocation | null>;
+  /** Serializes Asset placement writes against Rack purge and retirement. */
+  reservePlacement(
+    rackId: string,
+    context: UnitOfWorkContext,
+  ): Promise<boolean>;
   saveRack(rack: Rack, context: UnitOfWorkContext): Promise<number>;
+  purgeRack(rackId: string, context: UnitOfWorkContext): Promise<number | null>;
   closeActiveLocation(
     rackId: string,
     validTo: Date,

@@ -327,6 +327,28 @@ export class RackController {
     });
   }
 
+  @Delete('racks/:rack_id/purge')
+  @RequirePermissions('asset:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Permanently delete an unplaced Rack with no Assets',
+  })
+  @ApiNoContentResponse({ description: 'Rack permanently deleted.' })
+  @ApiNotFoundResponse({ description: 'Rack was not found.' })
+  @ApiConflictResponse({
+    description: 'Rack has active placement, Assets, or QR mapping.',
+  })
+  purge(@Req() request: RackRequest, @Param() paramsValue: RackIdParamsDto) {
+    return this.execute(async () => {
+      const params = parseTopologyRequest(
+        rackIdParamsSchema,
+        paramsValue,
+        'Invalid Rack ID',
+      );
+      await this.racks.purge(params.rack_id, actorFrom(request));
+    });
+  }
+
   @Post('racks/:rack_id/unretire')
   @RequirePermissions('asset:manage')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -513,7 +535,6 @@ export class RackController {
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'Retrieve Rack Room-map location history' })
   @ApiOkResponse({ description: 'Time-bounded Rack location history.' })
-  @ApiNotFoundResponse({ description: 'Rack was not found.' })
   getLocationHistory(@Param() paramsValue: RackIdParamsDto) {
     return this.execute(async () => {
       const params = parseTopologyRequest(
@@ -524,7 +545,6 @@ export class RackController {
       const locations = await this.queries.getRackLocationHistory(
         params.rack_id as never,
       );
-      if (!locations) throw new RackResourceNotFoundError('Rack');
       return {
         rack_id: params.rack_id,
         locations: locations.map((location) => ({
@@ -565,7 +585,8 @@ export class RackController {
           error.code === 'ROOM_RETIRED' ||
           error.code === 'RACK_RETIRED' ||
           error.code === 'RACK_MUST_BE_UNPLACED' ||
-          error.code === 'RACK_HAS_PLACED_ASSETS'
+          error.code === 'RACK_HAS_PLACED_ASSETS' ||
+          error.code === 'RACK_HAS_ACTIVE_QR'
         ) {
           throw new ConflictException({
             code: error.code,

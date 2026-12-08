@@ -14,3 +14,7 @@ export interface AssetStorePort {
     readonly search?: string;
   }): Promise<{ readonly items: readonly Asset[]; readonly hasMore: boolean }>;
 }
+
+export interface AssetPurgeStorePort extends AssetStorePort {
+  purge(assetId: string, context: UnitOfWorkContext): Promise<number | null>;
+}

@@ -44,6 +44,7 @@ import {
   RoomHasActiveRacksError,
   TopologyResourceNotFoundError,
   TopologyUseCases,
+  TopologyPurgeConflictError,
 } from '../application/topology/topology-use-cases';
 import type { TopologyActor } from '../application/topology/topology-use-cases';
 import { layoutEtag, requireLayoutRevision } from './layout-etag';
@@ -219,6 +220,30 @@ export class TopologyController {
     });
   }
 
+  @Delete('sites/:site_id/purge')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions('asset:manage')
+  @ApiOperation({ summary: 'Permanently delete an empty Site' })
+  @ApiNoContentResponse({ description: 'Site permanently deleted.' })
+  @ApiNotFoundResponse({ description: 'Site was not found.' })
+  @ApiConflictResponse({ description: 'Site still contains Room records.' })
+  purgeSite(
+    @Req() request: TopologyHttpRequest,
+    @Param() rawParams: SiteParamsDto,
+  ): Promise<void> {
+    return this.execute(async () => {
+      const params = parseTopologyRequest(
+        siteParamsSchema,
+        rawParams,
+        'Invalid Site ID',
+      );
+      await this.topology.purgeSite(
+        params.site_id as never,
+        actorFrom(request),
+      );
+    });
+  }
+
   @Get('sites/:site_id/rooms')
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'List Rooms beneath a Site' })
@@ -358,6 +383,32 @@ export class TopologyController {
     });
   }
 
+  @Delete('rooms/:room_id/purge')
+  @RequirePermissions('asset:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Permanently delete an unoccupied Room' })
+  @ApiNoContentResponse({ description: 'Room permanently deleted.' })
+  @ApiNotFoundResponse({ description: 'Room was not found.' })
+  @ApiConflictResponse({
+    description: 'Room still has an active Rack placement.',
+  })
+  purgeRoom(
+    @Req() request: TopologyHttpRequest,
+    @Param() rawParams: RoomParamsDto,
+  ): Promise<void> {
+    return this.execute(async () => {
+      const params = parseTopologyRequest(
+        roomParamsSchema,
+        rawParams,
+        'Invalid Room ID',
+      );
+      await this.topology.purgeRoom(
+        params.room_id as never,
+        actorFrom(request),
+      );
+    });
+  }
+
   @Post('rooms/:room_id/unretire')
   @RequirePermissions('asset:manage')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -476,6 +527,12 @@ export class TopologyController {
       if (error instanceof RoomHasActiveRacksError) {
         throw new ConflictException({
           code: 'ROOM_HAS_ACTIVE_RACKS',
+          message: error.message,
+        });
+      }
+      if (error instanceof TopologyPurgeConflictError) {
+        throw new ConflictException({
+          code: error.code,
           message: error.message,
         });
       }

@@ -4,7 +4,7 @@ import type { ClientSession } from 'mongoose';
 import type { UnitOfWorkContext } from '@platform/events';
 import type { AssetCatalogStorePort } from '../../application/assets/asset-catalog.port';
 import type { AssetModelCatalogEntry } from '../../application/assets/asset-catalog.port';
-import type { AssetStorePort } from '../../application/assets/asset-store.port';
+import type { AssetPurgeStorePort } from '../../application/assets/asset-store.port';
 import { Asset } from '../../domain/asset/asset';
 import type {
   AssetModelReference,
@@ -57,11 +57,14 @@ interface Model<T> {
     update: Record<string, unknown>,
     options: Record<string, unknown>,
   ): MongoQuery<T | null>;
+  findOneAndDelete(filter: Record<string, unknown>): MongoQuery<T | null>;
 }
 
 /** Mongo persistence for Assets and their read-only Type/Model catalog. */
 @Injectable()
-export class MongoAssetStore implements AssetStorePort, AssetCatalogStorePort {
+export class MongoAssetStore
+  implements AssetPurgeStorePort, AssetCatalogStorePort
+{
   constructor(
     @InjectModel(ASSET_MODEL) private readonly assets: Model<AssetDocument>,
     @InjectModel(ASSET_TYPE_MODEL)
@@ -158,6 +161,18 @@ export class MongoAssetStore implements AssetStorePort, AssetCatalogStorePort {
     if (!result)
       throw new Error('Asset save did not return its Audit sequence');
     return result.auditSequence;
+  }
+
+  async purge(
+    assetId: string,
+    context: UnitOfWorkContext,
+  ): Promise<number | null> {
+    const deleted = await this.assets
+      .findOneAndDelete({ id: assetId })
+      .session(context as unknown as ClientSession)
+      .lean()
+      .exec();
+    return deleted ? deleted.auditSequence + 1 : null;
   }
 
   async list(input: {

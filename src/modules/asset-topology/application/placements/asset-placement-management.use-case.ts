@@ -55,6 +55,8 @@ export class AssetPlacementManagementUseCases {
         assetId,
         context,
       );
+      if (!(await this.racks.reservePlacement(rackId, context)))
+        throw new AssetReferenceNotFoundError('Rack');
       const rack = await this.requireRack(rackId, context);
       const occupant = await this.placements.findActiveByRackU(
         rackId,
@@ -104,6 +106,8 @@ export class AssetPlacementManagementUseCases {
       if (current.rackId === rackId && current.uPosition.value === uPosition)
         return current;
 
+      if (!(await this.racks.reservePlacement(rackId, context)))
+        throw new AssetReferenceNotFoundError('Rack');
       const rack = await this.requireRack(rackId, context);
       const occupant = await this.placements.findActiveByRackU(
         rackId,

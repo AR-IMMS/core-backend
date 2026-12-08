@@ -40,11 +40,13 @@ describe('TopologyController', () => {
       createSite: jest.fn(),
       getSite: jest.fn(),
       updateSite: jest.fn(),
+      purgeSite: jest.fn(),
       listRooms: jest.fn(),
       createRoom: jest.fn(),
       getRoom: jest.fn(),
       updateRoom: jest.fn(),
       retireRoom: jest.fn(),
+      purgeRoom: jest.fn(),
       unretireRoom: jest.fn(),
     } as unknown as jest.Mocked<TopologyUseCases>;
     controller = new TopologyController(useCases);
@@ -113,6 +115,27 @@ describe('TopologyController', () => {
       ),
     ).resolves.toBeUndefined();
     expect(useCases.unretireRoom).toHaveBeenCalledWith('room-1', actor);
+  });
+
+  it('exposes Site and Room purge as distinct protected DELETE routes', () => {
+    for (const [method, path] of [
+      ['purgeSite', 'sites/:site_id/purge'],
+      ['purgeRoom', 'rooms/:room_id/purge'],
+    ]) {
+      const handler = Object.getOwnPropertyDescriptor(
+        TopologyController.prototype,
+        method,
+      )?.value as object | undefined;
+      expect(handler).toBeDefined();
+      if (!handler) continue;
+      expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(path);
+      expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(3);
+      expect(Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, handler)).toEqual({
+        kind: 'permissions',
+        permissions: ['asset:manage'],
+      });
+      expect(Reflect.getMetadata('__httpCode__', handler)).toBe(204);
+    }
   });
 
   it('publishes request body schemas for topology create routes in Swagger', async () => {

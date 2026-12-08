@@ -33,7 +33,7 @@ describe('Asset & Topology consumer contract', () => {
         }),
       getRack: () => Promise.resolve(null),
       getRoomMap: () => Promise.resolve(null),
-      getRackLocationHistory: () => Promise.resolve(null),
+      getRackLocationHistory: () => Promise.resolve([]),
       getAssetPlacementHistory: () => Promise.resolve([]),
     };
 

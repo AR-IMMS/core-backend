@@ -394,7 +394,26 @@ paths:
                 { $ref: '#/components/schemas/AssetPlacementHistoryResponse' }
         '401': { $ref: ../baseline.yaml#/components/responses/Problem }
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+
+  /api/v1/asset-topology/assets/{asset_id}/purge:
+    parameters:
+      - name: asset_id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    delete:
+      operationId: purgeAsset
+      summary: Permanently delete an unreferenced Asset
+      description: Deletes the Asset record while retaining Audit Facts, QR history, and Asset placement history. The Asset must not be in maintenance, placed, bound to an Agent, have an active QR mapping, or have a pending lifecycle operation.
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:manage]
+      x-required-role: IT_ADMIN
+      responses:
+        '204': { description: Asset permanently deleted; no response body. }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
         '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
 
   /api/v1/asset-topology/data-centers/{data_center_id}/sites:
     parameters:
@@ -475,6 +494,7 @@ paths:
           $ref: ../baseline.yaml#/components/responses/Problem
         '404':
           $ref: ../baseline.yaml#/components/responses/Problem
+
     patch:
       operationId: updateSite
       summary: Update a Site name
@@ -504,6 +524,23 @@ paths:
           $ref: ../baseline.yaml#/components/responses/Problem
         '404':
           $ref: ../baseline.yaml#/components/responses/Problem
+
+  /api/v1/asset-topology/sites/{site_id}/purge:
+    parameters:
+      - $ref: '#/components/parameters/SiteId'
+    delete:
+      operationId: purgeSite
+      summary: Permanently delete an empty Site
+      description: Permanently deletes the Site. Purge is rejected while any Room records remain; child records are never cascaded.
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:manage]
+      x-required-role: IT_ADMIN
+      responses:
+        '204': { description: Site permanently deleted; no response body. }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
 
   /api/v1/asset-topology/sites/{site_id}/rooms:
     parameters:
@@ -707,6 +744,23 @@ paths:
         '404': { $ref: ../baseline.yaml#/components/responses/Problem }
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
 
+  /api/v1/asset-topology/rooms/{room_id}/purge:
+    parameters:
+      - $ref: '#/components/parameters/RoomId'
+    delete:
+      operationId: purgeRoom
+      summary: Permanently delete an unoccupied Room
+      description: Permanently deletes the Room while retaining rack-location history and Audit Facts. Purge is rejected while an active Rack placement remains; child records are never cascaded.
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:manage]
+      x-required-role: IT_ADMIN
+      responses:
+        '204': { description: Room permanently deleted; no response body. }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
+
   /api/v1/asset-topology/rooms/{room_id}/map:
     parameters:
       - $ref: '#/components/parameters/RoomId'
@@ -898,6 +952,26 @@ paths:
         '404': { $ref: ../baseline.yaml#/components/responses/Problem }
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
 
+  /api/v1/asset-topology/racks/{rack_id}/purge:
+    parameters:
+      - name: rack_id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    delete:
+      operationId: purgeRack
+      summary: Permanently delete an unplaced Rack
+      description: Permanently deletes the Rack while retaining its QR and location history. The Rack must be unplaced, contain no placed Assets, and have no active QR mapping.
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:manage]
+      x-required-role: IT_ADMIN
+      responses:
+        '204': { description: Rack permanently deleted; no response body. }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
+
   /api/v1/asset-topology/racks/{rack_id}/location:
     parameters:
       - name: rack_id
@@ -945,7 +1019,6 @@ paths:
         '400': { $ref: ../baseline.yaml#/components/responses/Problem }
         '401': { $ref: ../baseline.yaml#/components/responses/Problem }
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
         '409':
           description: The destination Room is retired.
           content:

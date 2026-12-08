@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { AssetWriteController } from '../asset-write.controller';
 import { updateAssetSchema } from '../asset-registry.schemas';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api/http-route-policy';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 
 describe('AssetWriteController', () => {
   it('requires IT Admin before dispatching mutations', async () => {
@@ -14,6 +15,7 @@ describe('AssetWriteController', () => {
       update as never,
       getAsset as never,
       retire as never,
+      {} as never,
       {} as never,
     );
 
@@ -42,6 +44,7 @@ describe('AssetWriteController', () => {
     };
     const controller = new AssetWriteController(
       register as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -110,6 +113,22 @@ describe('AssetWriteController', () => {
     expect(Reflect.getMetadata('__httpCode__', retireHandler)).toBe(204);
   });
 
+  it('exposes Asset purge as a distinct protected DELETE route', () => {
+    const handler = Object.getOwnPropertyDescriptor(
+      AssetWriteController.prototype,
+      'purge',
+    )?.value as object | undefined;
+    expect(handler).toBeDefined();
+    if (!handler) return;
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(':asset_id/purge');
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(3);
+    expect(Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, handler)).toEqual({
+      kind: 'permissions',
+      permissions: ['asset:manage'],
+    });
+    expect(Reflect.getMetadata('__httpCode__', handler)).toBe(204);
+  });
+
   it('requires an IT Admin and dispatches retirement by Asset ID', async () => {
     const retire = { execute: jest.fn().mockResolvedValue(undefined) };
     const controller = new AssetWriteController(
@@ -117,6 +136,7 @@ describe('AssetWriteController', () => {
       {} as never,
       {} as never,
       retire as never,
+      {} as never,
       {} as never,
     );
     const assetId = '00000000-0000-4000-8000-000000000001';
@@ -153,6 +173,7 @@ describe('AssetWriteController', () => {
       {} as never,
       {} as never,
       unretire as never,
+      {} as never,
     );
     const assetId = '00000000-0000-4000-8000-000000000001';
 

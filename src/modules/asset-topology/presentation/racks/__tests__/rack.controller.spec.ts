@@ -2,8 +2,27 @@
 import { RackController } from '../rack.controller';
 import { DomainError } from '../../../domain/shared/domain-error';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 
 describe('RackController', () => {
+  it('exposes Rack purge as a distinct protected DELETE route', () => {
+    const handler = Object.getOwnPropertyDescriptor(
+      RackController.prototype,
+      'purge',
+    )?.value as object | undefined;
+    expect(handler).toBeDefined();
+    if (!handler) return;
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(
+      'racks/:rack_id/purge',
+    );
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(3);
+    expect(Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, handler)).toEqual({
+      kind: 'permissions',
+      permissions: ['asset:manage'],
+    });
+    expect(Reflect.getMetadata('__httpCode__', handler)).toBe(204);
+  });
+
   it('lists Racks with optional name and status filters', async () => {
     const queries = {
       listRacks: jest.fn(async () => [

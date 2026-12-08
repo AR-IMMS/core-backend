@@ -77,8 +77,7 @@ export class RackQueryUseCase implements AssetTopologyRackQueries {
 
   async getRackLocationHistory(
     rackId: RackId,
-  ): Promise<readonly RackLocationHistoryEntry[] | null> {
-    if (!(await this.racks.getRack(rackId))) return null;
+  ): Promise<readonly RackLocationHistoryEntry[]> {
     const locations = await this.racks.listLocationHistory(rackId);
     return locations.map((location) => ({
       roomId: location.roomId as RoomId,
