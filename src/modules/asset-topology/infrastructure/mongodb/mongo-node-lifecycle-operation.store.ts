@@ -15,6 +15,7 @@ import type {
   NodeLifecycleOperation,
   NodeLifecycleOperationPort,
   NodeLifecycleStage,
+  PendingNodeLifecycleStage,
 } from '../../application/lifecycle/node-lifecycle-operation.port';
 import { isMaintenanceAction } from '../../application/lifecycle/node-lifecycle-operation.port';
 import { parseMaintenanceIntent } from './node-maintenance-intent';
@@ -126,17 +127,41 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
 
   async findPending(input: {
     readonly nodeId?: string;
+    readonly stage?: PendingNodeLifecycleStage;
     readonly limit: number;
-  }): Promise<readonly NodeLifecycleOperation[]> {
+    readonly after?: {
+      readonly createdAt: Date;
+      readonly operationId: string;
+    };
+  }): Promise<{
+    readonly items: readonly NodeLifecycleOperation[];
+    readonly hasMore: boolean;
+  }> {
     const found = await this.operations
       .find({
-        stage: { $ne: 'COMPLETE' },
+        ...(input.stage
+          ? { stage: input.stage }
+          : { stage: { $ne: 'COMPLETE' } }),
         ...(input.nodeId ? { nodeId: input.nodeId } : {}),
+        ...(input.after
+          ? {
+              $or: [
+                { createdAt: { $gt: input.after.createdAt } },
+                {
+                  createdAt: input.after.createdAt,
+                  operationId: { $gt: input.after.operationId },
+                },
+              ],
+            }
+          : {}),
       })
-      .sort({ createdAt: 1 })
-      .limit(input.limit)
+      .sort({ createdAt: 1, operationId: 1 })
+      .limit(input.limit + 1)
       .toArray();
-    return found.map(parseOperation);
+    return {
+      items: found.slice(0, input.limit).map(parseOperation),
+      hasMore: found.length > input.limit,
+    };
   }
 
   async recordGate(

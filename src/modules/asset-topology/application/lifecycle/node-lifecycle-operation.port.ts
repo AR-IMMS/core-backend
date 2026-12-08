@@ -21,6 +21,7 @@ export type NodeLifecycleStage =
   | 'COMMIT_PENDING_GATE_FINALIZE'
   | 'ABORT_PENDING_GATE_RESTORE'
   | 'COMPLETE';
+export type PendingNodeLifecycleStage = Exclude<NodeLifecycleStage, 'COMPLETE'>;
 export type NodeLifecycleOutcome = 'COMMIT' | 'ABORT';
 
 export interface NodeLifecycleOperation {
@@ -58,8 +59,16 @@ export interface NodeLifecycleOperationPort {
   findById(operationId: string): Promise<NodeLifecycleOperation | null>;
   findPending(input: {
     readonly nodeId?: string;
+    readonly stage?: PendingNodeLifecycleStage;
     readonly limit: number;
-  }): Promise<readonly NodeLifecycleOperation[]>;
+    readonly after?: {
+      readonly createdAt: Date;
+      readonly operationId: string;
+    };
+  }): Promise<{
+    readonly items: readonly NodeLifecycleOperation[];
+    readonly hasMore: boolean;
+  }>;
   recordGate(
     operationId: string,
     gate: AgentNodeEnrollmentGate,
