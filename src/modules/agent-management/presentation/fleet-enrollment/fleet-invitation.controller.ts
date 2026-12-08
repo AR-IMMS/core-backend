@@ -138,9 +138,7 @@ export class FleetInvitationController {
         ...(result.invitationToken
           ? { invitation_token: result.invitationToken }
           : {}),
-        ...(result.installationId
-          ? { installation_id: result.installationId }
-          : {}),
+        ...(result.installationId ? { agent_id: result.installationId } : {}),
       };
     } catch (error) {
       if (error instanceof AgentNodeNotFoundError)

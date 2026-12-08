@@ -26,6 +26,7 @@ import type { EnrollmentOperationPort } from './enrollment-operation.port';
 import type { BindingProjectionPort } from '../binding/binding-projection.port';
 import { matchesBinding } from '../binding/binding.types';
 import type { NodeEligibilityPort } from '../ports/node-eligibility.port';
+import { FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR } from '../../contracts';
 
 export interface FleetEnrollmentSyncResponse {
   readonly operationId: string;
@@ -370,20 +371,23 @@ export class SynchronizeFleetEnrollmentUseCase {
       event_id: this.generateId(),
       event_type: AUDIT_FACT_EVENT_TYPE,
       event_version: AUDIT_FACT_EVENT_VERSION_V2,
-      producer: 'agent-management',
+      producer: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.producer,
       occurred_at: this.now().toISOString(),
       resource: {
-        type: 'agent-management.fleet-binding',
+        type: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.resourceType,
         id: `fleet:${invitation.invitationId}`,
         sequence: 1,
       },
       payload: {
         actor: { type: systemActor ? 'service' : 'user', id: actor.actorId },
-        action: 'agent_management.fleet_enrollment.synchronized',
+        action: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.actions[0],
         changes: [
           { field: 'node_id', after: nodeId },
           { field: 'invitation_id', after: invitation.invitationId },
-          { field: 'agent_id', after: installationId },
+          {
+            field: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.agentIdField,
+            after: installationId,
+          },
         ],
       },
       context: {

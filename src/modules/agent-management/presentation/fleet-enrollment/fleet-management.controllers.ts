@@ -43,14 +43,14 @@ function actor(
   return { actorId: principal.userId, requestId: getRequestId(request) };
 }
 
-@ApiTags('Fleet Installations')
+@ApiTags('Fleet Agents')
 @ApiBearerAuth('HumanAccessToken')
-@Controller('fleet/installations')
+@Controller('fleet/agents')
 export class FleetInstallationController {
   constructor(private readonly queries: FleetInstallationQueries) {}
   @Get()
   @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'List canonical Fleet installations' })
+  @ApiOperation({ summary: 'List canonical Fleet Agents' })
   list(
     @Query() query: InstallationListDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -62,7 +62,7 @@ export class FleetInstallationController {
           cursor: query.cursor,
           limit: query.limit,
           nodeId: query.node_id,
-          status: query.status,
+          status: query.trust_status,
         },
         actor(principal, request),
       );
@@ -72,23 +72,23 @@ export class FleetInstallationController {
       });
     });
   }
-  @Get(':installationId')
+  @Get(':agentId')
   @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'Read an installation with Core asset context' })
+  @ApiOperation({ summary: 'Read an Agent with Core asset context' })
   get(
     @Param() params: InstallationParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: { id?: unknown },
   ) {
     return fleetResponse(() =>
-      this.queries.get(params.installationId, actor(principal, request)),
+      this.queries.get(params.agentId, actor(principal, request)),
     );
   }
 }
 
-@ApiTags('Fleet Bindings')
+@ApiTags('Fleet Asset Associations')
 @ApiBearerAuth('HumanAccessToken')
-@Controller('fleet/bindings')
+@Controller('fleet/asset-associations')
 export class FleetBindingController {
   constructor(
     private readonly queries: FleetBindingQueries,
@@ -96,15 +96,20 @@ export class FleetBindingController {
   ) {}
   @Get()
   @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'List active and historical business bindings' })
+  @ApiOperation({ summary: 'List active and historical asset associations' })
   list(@Query() query: BindingListDto) {
     return fleetResponse(async () => {
       const page = await this.queries.list({
         cursor: query.cursor,
         limit: query.limit,
         nodeId: query.node_id,
-        installationId: query.installation_id,
-        status: query.status,
+        installationId: query.agent_id,
+        status:
+          query.association_status === 'ACTIVE'
+            ? 'active'
+            : query.association_status === 'REVOKED'
+              ? 'revoked'
+              : undefined,
       });
       return new PaginatedResult([...page.items], {
         type: 'cursor',
@@ -112,13 +117,13 @@ export class FleetBindingController {
       });
     });
   }
-  @Get(':bindingId')
+  @Get(':associationId')
   @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'Read an exact business binding' })
+  @ApiOperation({ summary: 'Read an exact asset association' })
   get(@Param() params: BindingParamsDto) {
-    return fleetResponse(() => this.queries.get(params.bindingId));
+    return fleetResponse(() => this.queries.get(params.associationId));
   }
-  @Post(':bindingId/unlink')
+  @Post(':associationId/unlink')
   @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions('agent:manage')
   @ApiOperation({ summary: 'Submit an idempotent Agent unlink operation' })
@@ -130,7 +135,7 @@ export class FleetBindingController {
   ) {
     return fleetResponse(async () => {
       const result = await this.unlinkUseCase.execute(
-        params.bindingId,
+        params.associationId,
         actor(principal, request),
       );
       response.setHeader(
@@ -139,7 +144,7 @@ export class FleetBindingController {
       );
       return {
         operation_id: result.operationId,
-        binding_id: result.bindingId,
+        asset_association_id: result.bindingId,
         status: result.status,
       };
     });

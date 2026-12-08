@@ -124,6 +124,47 @@ describe('MongoAuditRecordStore query methods', () => {
     });
   });
 
+  test('limits agent_id filtering to completed Fleet lifecycle facts', async () => {
+    const find = jest.fn(() =>
+      createQuery([]),
+    ) as unknown as MongoAuditRecordModel['find'];
+    const store = new MongoAuditRecordStore({
+      create: jest.fn(),
+      find,
+      findOne: jest.fn(),
+    });
+    const agentId = 'bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5';
+    const cursorDate = new Date('2026-10-08T00:00:00.000Z');
+    await store.list({
+      filters: {
+        agentId,
+        action: 'agent_management.fleet_binding.revoked',
+      },
+      cursor: { occurredAt: cursorDate, eventId: 'event-9' },
+      pageSize: 20,
+    });
+    expect(find).toHaveBeenCalledWith({
+      action: 'agent_management.fleet_binding.revoked',
+      $and: [
+        { producer: 'agent-management' },
+        { 'resource.type': 'agent-management.fleet-binding' },
+        {
+          action: {
+            $in: [
+              'agent_management.fleet_enrollment.synchronized',
+              'agent_management.fleet_binding.revoked',
+            ],
+          },
+        },
+        { changes: { $elemMatch: { field: 'agent_id', after: agentId } } },
+      ],
+      $or: [
+        { occurredAt: { $lt: cursorDate } },
+        { occurredAt: cursorDate, eventId: { $lt: 'event-9' } },
+      ],
+    });
+  });
+
   /** It maps one stored record's createdAt timestamp to the public recordedAt field. */
   test('gets one record by event ID with its recorded timestamp', async () => {
     const row = storedRecord('event-1', '2026-10-08T00:00:00.000Z');

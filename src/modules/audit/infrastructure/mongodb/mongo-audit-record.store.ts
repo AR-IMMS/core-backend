@@ -1,3 +1,4 @@
+import { FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR } from '@modules/agent-management/contracts';
 import type { AuditRecordStorePort } from '../../application/ports/audit-record-store.port';
 import type { AuditRecordQueryStorePort } from '../../application/ports/audit-record-query-store.port';
 import type { AuditRecord } from '../../domain/audit-record';
@@ -102,6 +103,27 @@ function buildAuditRecordFilter(
     filter['resource.id'] = query.filters.resourceId;
   if (query.filters.requestId) {
     filter['context.request_id'] = query.filters.requestId;
+  }
+  if (query.filters.agentId) {
+    filter.$and = [
+      { producer: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.producer },
+      {
+        'resource.type': FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.resourceType,
+      },
+      {
+        action: {
+          $in: [...FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.actions],
+        },
+      },
+      {
+        changes: {
+          $elemMatch: {
+            field: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.agentIdField,
+            after: query.filters.agentId,
+          },
+        },
+      },
+    ];
   }
   if (query.cursor) {
     filter.$or = [

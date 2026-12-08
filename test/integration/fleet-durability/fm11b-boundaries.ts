@@ -332,7 +332,8 @@ async function isolatedBoundary(
     async () => {
       const operationId = unlinkOperationId(bindingId);
       assert.equal(
-        (await api(`bindings/${bindingId}/unlink`, 202, 'POST')).operation_id,
+        (await api(`asset-associations/${bindingId}/unlink`, 202, 'POST'))
+          .operation_id,
         operationId,
       );
       await until(

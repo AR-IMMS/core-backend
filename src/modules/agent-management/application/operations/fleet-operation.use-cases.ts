@@ -87,7 +87,7 @@ export function operationView(value: FleetOperationView) {
   return {
     operation_id: value.operationId,
     type: 'AGENT_UNLINK',
-    target: { type: 'BINDING', id: value.bindingId },
+    target: { type: 'ASSET_ASSOCIATION', id: value.bindingId },
     status: value.status,
     requested_at: value.requestedAt,
     completed_at: value.completedAt,

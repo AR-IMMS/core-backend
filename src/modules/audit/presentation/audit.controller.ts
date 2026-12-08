@@ -82,6 +82,7 @@ export class AuditController {
           : undefined,
         occurredTo: query.occurred_to ? new Date(query.occurred_to) : undefined,
         actorId: query.actor_id,
+        agentId: query.agent_id,
         action: query.action,
         resourceType: query.resource_type,
         resourceId: query.resource_id,

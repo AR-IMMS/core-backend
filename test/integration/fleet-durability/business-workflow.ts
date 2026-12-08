@@ -112,10 +112,10 @@ async function synchronize(
 
   assert(
     body.data.status === 'BOUND' &&
-      body.data.binding_id === `fleet:${enrollment.invitationId}`,
+      body.data.asset_association_id === `fleet:${enrollment.invitationId}`,
   );
 
-  return body.data.binding_id;
+  return body.data.asset_association_id;
 }
 
 /** Invoke the isolated test caller through Restate ingress. */

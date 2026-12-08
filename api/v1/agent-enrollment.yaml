@@ -116,7 +116,7 @@ paths:
                       invitation_token:
                         type: string
                         description: Present only while the invitation is pending and unexpired.
-                      installation_id:
+                      agent_id:
                         type: string
                         format: uuid
                   meta: &id003
@@ -167,8 +167,9 @@ paths:
                   format: uuid
                 target_agent_id:
                   type: string
-                  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                  description: Optional canonical lowercase UUID of an existing revoked Agent on the same Node for targeted re-enrollment.
+                  pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                  description: Optional canonical lowercase UUID of an existing revoked Agent on the same
+                    Node for targeted re-enrollment.
               required:
               - node_id
   /api/v1/fleet/invitations/{invitationId}:
@@ -200,23 +201,23 @@ paths:
                         - CANCELLED
                         - EXPIRED
                         - UNKNOWN
-                      installation_id: &id002
-                        type:
-                        - string
-                        - 'null'
-                      binding_id: *id002
                       expires_at: &id005
                         type:
                         - string
                         - 'null'
                         format: date-time
+                      agent_id: &id002
+                        type:
+                        - string
+                        - 'null'
+                      asset_association_id: *id002
                     required:
                     - invitation_id
                     - operation_id
                     - node_id
                     - status
-                    - installation_id
-                    - binding_id
+                    - agent_id
+                    - asset_association_id
                     - expires_at
                   meta: *id003
                 required:
@@ -241,10 +242,10 @@ paths:
         in: path
         required: true
         schema: *id001
-  /api/v1/fleet/installations:
+  /api/v1/fleet/agents:
     get:
-      operationId: listFleetInstallations
-      summary: List canonical Fleet installations with Core context
+      operationId: listFleetAgents
+      summary: List Fleet Agents
       responses:
         '200':
           description: Successful operation
@@ -258,13 +259,6 @@ paths:
                     items: &id004
                       type: object
                       properties:
-                        installation_id: *id001
-                        status:
-                          type: string
-                          enum:
-                          - ACTIVE
-                          - REVOKED
-                          - UNKNOWN
                         node:
                           oneOf:
                           - type: object
@@ -275,25 +269,33 @@ paths:
                             - id
                             - name
                           - type: 'null'
-                        binding:
+                        agent_id: *id001
+                        trust_status:
+                          type: string
+                          enum:
+                          - ACTIVE
+                          - REVOKED
+                          - UNKNOWN
+                        asset_association:
                           oneOf:
                           - type: object
                             properties:
-                              id: *id001
-                              status:
+                              asset_association_id:
+                                type: string
+                              association_status:
                                 type: string
                                 enum:
-                                - active
-                                - revoked
+                                - ACTIVE
+                                - REVOKED
                             required:
-                            - id
-                            - status
+                            - asset_association_id
+                            - association_status
                           - type: 'null'
                       required:
-                      - installation_id
-                      - status
                       - node
-                      - binding
+                      - agent_id
+                      - trust_status
+                      - asset_association
                   meta: *id003
                   pagination: &id006
                     type: object
@@ -333,8 +335,8 @@ paths:
         in: query
         schema:
           type: string
-          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      - &id009
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      - &id008
         name: limit
         in: query
         schema:
@@ -342,17 +344,17 @@ paths:
           minimum: 1
           maximum: 50
           default: 20
-      - name: status
+      - name: trust_status
         in: query
         schema:
           type: string
           enum:
           - ACTIVE
           - REVOKED
-  /api/v1/fleet/installations/{installationId}:
+  /api/v1/fleet/agents/{agentId}:
     get:
-      operationId: getFleetInstallation
-      summary: Read one canonical installation
+      operationId: getFleetAgent
+      summary: Get Fleet Agent with Core asset context
       responses:
         '200':
           description: Successful operation
@@ -381,16 +383,16 @@ paths:
         '503':
           $ref: '#/components/responses/Problem'
       parameters:
-      - name: installationId
+      - name: agentId
         in: path
         required: true
         schema:
           type: string
-          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  /api/v1/fleet/bindings:
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+  /api/v1/fleet/asset-associations:
     get:
-      operationId: listFleetBindings
-      summary: List Core business associations
+      operationId: listFleetAssetAssociations
+      summary: List Asset Associations including revoked history
       responses:
         '200':
           description: Successful operation
@@ -401,32 +403,32 @@ paths:
                 properties:
                   data:
                     type: array
-                    items: &id010
+                    items: &id009
                       type: object
                       properties:
-                        binding_id: *id001
                         invitation_id: *id001
-                        installation_id: *id001
                         node_id: *id001
-                        status:
-                          type: string
-                          enum:
-                          - active
-                          - revoked
-                        created_at: &id013
+                        created_at: &id012
                           type: string
                           format: date-time
                         revoked_at: *id005
                         revocation_operation_id: *id002
+                        asset_association_id: *id001
+                        agent_id: *id001
+                        association_status:
+                          type: string
+                          enum:
+                          - ACTIVE
+                          - REVOKED
                       required:
-                      - binding_id
                       - invitation_id
-                      - installation_id
                       - node_id
-                      - status
                       - created_at
                       - revoked_at
                       - revocation_operation_id
+                      - asset_association_id
+                      - agent_id
+                      - association_status
                   meta: *id003
                   pagination: *id006
                 required:
@@ -449,27 +451,26 @@ paths:
           $ref: '#/components/responses/Problem'
       parameters:
       - *id007
-      - &id008
-        name: cursor
+      - name: cursor
         in: query
         schema: *id001
-      - *id009
-      - name: status
+      - *id008
+      - name: association_status
         in: query
         schema:
           type: string
           enum:
-          - active
-          - revoked
-      - name: installation_id
+          - ACTIVE
+          - REVOKED
+      - name: agent_id
         in: query
         schema:
           type: string
-          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  /api/v1/fleet/bindings/{bindingId}:
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+  /api/v1/fleet/asset-associations/{associationId}:
     get:
-      operationId: getFleetBinding
-      summary: Read exact business association
+      operationId: getFleetAssetAssociation
+      summary: Get Asset Association
       responses:
         '200':
           description: Successful operation
@@ -478,7 +479,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  data: *id010
+                  data: *id009
                   meta: *id003
                 required:
                 - data
@@ -498,14 +499,16 @@ paths:
         '503':
           $ref: '#/components/responses/Problem'
       parameters:
-      - name: bindingId
+      - name: associationId
         in: path
         required: true
-        schema: *id001
-  /api/v1/fleet/bindings/{bindingId}/unlink:
+        schema:
+          type: string
+          pattern: ^fleet:[A-Za-z0-9._:-]+$
+  /api/v1/fleet/asset-associations/{associationId}/unlink:
     post:
       operationId: requestFleetUnlink
-      summary: Submit or return the existing unlink operation
+      summary: Unlink Asset Association
       responses:
         '202':
           description: Successful operation
@@ -517,11 +520,10 @@ paths:
                   data:
                     type: object
                     properties:
-                      operation_id: &id011
+                      operation_id: &id010
                         type: string
                         pattern: ^[a-f0-9]{64}$
-                      binding_id: *id001
-                      status: &id012
+                      status: &id011
                         type: string
                         enum:
                         - ACCEPTED
@@ -529,9 +531,10 @@ paths:
                         - COMPLETED
                         - REJECTED
                         - REQUIRES_ATTENTION
+                      asset_association_id: *id001
                     required:
                     - operation_id
-                    - binding_id
+                    - asset_association_id
                     - status
                   meta: *id003
                 required:
@@ -555,10 +558,12 @@ paths:
         '503':
           $ref: '#/components/responses/Problem'
       parameters:
-      - name: bindingId
+      - name: associationId
         in: path
         required: true
-        schema: *id001
+        schema:
+          type: string
+          pattern: ^fleet:[A-Za-z0-9._:-]+$
   /api/v1/fleet/operations/{operationId}:
     get:
       operationId: getFleetOperation
@@ -574,20 +579,20 @@ paths:
                   data:
                     type: object
                     properties:
-                      operation_id: *id011
+                      operation_id: *id010
                       type:
                         const: AGENT_UNLINK
                       target:
                         type: object
                         properties:
                           type:
-                            const: BINDING
+                            const: ASSET_ASSOCIATION
                           id: *id001
                         required:
                         - type
                         - id
-                      status: *id012
-                      requested_at: *id013
+                      status: *id011
+                      requested_at: *id012
                       completed_at: *id005
                       error:
                         oneOf:
@@ -627,4 +632,4 @@ paths:
       - name: operationId
         in: path
         required: true
-        schema: *id011
+        schema: *id010

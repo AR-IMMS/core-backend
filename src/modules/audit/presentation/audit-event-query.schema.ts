@@ -10,6 +10,10 @@ export const auditEventListQuerySchema = z
     occurred_from: z.iso.datetime({ offset: true }).optional(),
     occurred_to: z.iso.datetime({ offset: true }).optional(),
     actor_id: filterText.optional(),
+    agent_id: z
+      .string()
+      .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+      .optional(),
     action: filterText.optional(),
     resource_type: filterText.optional(),
     resource_id: filterText.optional(),

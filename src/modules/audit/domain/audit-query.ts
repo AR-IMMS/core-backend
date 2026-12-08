@@ -5,6 +5,7 @@ export interface AuditEventFilters {
   readonly occurredFrom?: Date;
   readonly occurredTo?: Date;
   readonly actorId?: string;
+  readonly agentId?: string;
   readonly action?: string;
   readonly resourceType?: string;
   readonly resourceId?: string;

@@ -237,7 +237,11 @@ async function publicCrash(
     'agent_management_unlink_outcomes',
   );
   try {
-    const submission = await api(`bindings/${bindingId}/unlink`, 202, 'POST');
+    const submission = await api(
+      `asset-associations/${bindingId}/unlink`,
+      202,
+      'POST',
+    );
     assert.equal(submission.operation_id, operationId);
     await waitBarrier(path);
     const observed = Date.now();
@@ -292,7 +296,10 @@ async function publicCrash(
       120_000,
     );
     assert.equal(record(await attach(invocation)).stage, 'COMPLETED');
-    assert.equal((await api(`bindings/${bindingId}`)).status, 'revoked');
+    assert.equal(
+      (await api(`asset-associations/${bindingId}`)).association_status,
+      'REVOKED',
+    );
     await assertPair(fleet, enrollment, 'REVOKED');
     await assertInvitation(fleet, pending, 'CANCELLED');
     const finalGate = await gates.findOne({ _id: node });
@@ -324,7 +331,11 @@ async function publicCrash(
     );
     await bound(api, replacement.invitationId);
     const before = await nodeSnapshot(fleet, node);
-    const duplicate = await api(`bindings/${bindingId}/unlink`, 202, 'POST');
+    const duplicate = await api(
+      `asset-associations/${bindingId}/unlink`,
+      202,
+      'POST',
+    );
     assert.equal(duplicate.operation_id, operationId);
     assert.equal((await api(`operations/${operationId}`)).status, 'COMPLETED');
     assert.deepEqual(await nodeSnapshot(fleet, node), before);

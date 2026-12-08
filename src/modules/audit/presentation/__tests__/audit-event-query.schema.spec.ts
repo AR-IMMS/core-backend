@@ -6,21 +6,25 @@ describe('auditEventListQuerySchema', () => {
     expect(
       auditEventListQuerySchema.parse({
         actor_id: 'admin-1',
+        agent_id: 'bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5',
         occurred_from: '2026-10-01T00:00:00.000Z',
       }),
     ).toEqual({
       page_size: 20,
       actor_id: 'admin-1',
+      agent_id: 'bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5',
       occurred_from: '2026-10-01T00:00:00.000Z',
     });
   });
 
-  /** It rejects unknown parameters and blank filter strings. */
+  /** It rejects unknown parameters, blank filter strings, and non-canonical agent_id. */
   test.each([
     { extra: 'no' },
     { actor_id: '   ' },
     { cursor: '   ' },
     { page_size: '101' },
+    { agent_id: 'BFBFE8C8-2BF5-4B77-86B0-29071C9CA1E5' },
+    { agent_id: 'not-a-uuid' },
   ])('rejects invalid query parameters', (query) => {
     expect(auditEventListQuerySchema.safeParse(query).success).toBe(false);
   });

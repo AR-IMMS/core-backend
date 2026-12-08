@@ -17,6 +17,7 @@ import type {
   FinalizeUnlinkResult,
 } from './agent-unlink.types';
 import { classifyUnlinkTarget } from './unlink-target';
+import { FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR } from '../../contracts';
 
 /** Commit Core business state only after the internal caller confirms technical unlink. */
 export class FinalizeAgentUnlinkUseCase {
@@ -101,20 +102,23 @@ export class FinalizeAgentUnlinkUseCase {
       event_id: eventId,
       event_type: AUDIT_FACT_EVENT_TYPE,
       event_version: AUDIT_FACT_EVENT_VERSION_V2,
-      producer: 'agent-management',
+      producer: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.producer,
       occurred_at: input.occurredAt.toISOString(),
       resource: {
-        type: 'agent-management.fleet-binding',
+        type: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.resourceType,
         id: target.bindingId,
         sequence: 2,
       },
       payload: {
         actor: { type: 'user', id: input.actor.actorId },
-        action: 'agent_management.fleet_binding.revoked',
+        action: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.actions[1],
         changes: [
           { field: 'status', before: 'active', after: 'revoked' },
           { field: 'node_id', after: target.nodeId },
-          { field: 'agent_id', after: target.installationId },
+          {
+            field: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.agentIdField,
+            after: target.installationId,
+          },
           { field: 'invitation_id', after: target.invitationId },
           { field: 'revocation_operation_id', after: operationId },
         ],
