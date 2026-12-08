@@ -6,6 +6,7 @@ export const rackIdParamsSchema = z.strictObject({ rack_id: id });
 export const rackRoomParamsSchema = z.strictObject({ room_id: id });
 export const rackListQuerySchema = z.strictObject({
   search: z.string().trim().min(1).max(128).optional(),
+  status: z.enum(['ACTIVE', 'RETIRED']).optional(),
 });
 export const createRackSchema = z.strictObject({
   column: z.number().int().nonnegative(),

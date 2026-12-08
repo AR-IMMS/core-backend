@@ -743,6 +743,11 @@ paths:
           required: false
           description: Case-insensitive partial match against Rack Name.
           schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: status
+          in: query
+          required: false
+          description: Filter by Rack status. Omission lists ACTIVE Racks only.
+          schema: { type: string, enum: [ACTIVE, RETIRED] }
       responses:
         '200':
           description: Racks in stable Rack ID order.

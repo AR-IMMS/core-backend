@@ -4,7 +4,7 @@ import { DomainError } from '../../../domain/shared/domain-error';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
 
 describe('RackController', () => {
-  it('lists Racks with an optional name search', async () => {
+  it('lists Racks with optional name and status filters', async () => {
     const queries = {
       listRacks: jest.fn(async () => [
         {
@@ -18,7 +18,9 @@ describe('RackController', () => {
     };
     const controller = new RackController({} as never, queries as never);
 
-    await expect(controller.listRacks({ search: 'core' })).resolves.toEqual([
+    await expect(
+      controller.listRacks({ search: 'core', status: 'RETIRED' }),
+    ).resolves.toEqual([
       {
         id: 'rack-1',
         name: 'Core Rack',
@@ -28,7 +30,7 @@ describe('RackController', () => {
         current_location: null,
       },
     ]);
-    expect(queries.listRacks).toHaveBeenCalledWith('core');
+    expect(queries.listRacks).toHaveBeenCalledWith('core', 'RETIRED');
   });
 
   it('removes a Rack from its Room and returns the updated layout ETag', async () => {
