@@ -38,6 +38,7 @@ import { RegisterAssetUseCase } from './application/assets/asset-registration.us
 import { UpdateAssetUseCase } from './application/assets/asset-update.use-case';
 import {
   GetAssetUseCase,
+  ListAssetModelsUseCase,
   ListAssetsUseCase,
 } from './application/assets/asset-query.use-case';
 import {
@@ -48,6 +49,7 @@ import {
 } from './contracts';
 import { ChangeAssetMaintenanceStateUseCase } from './application/assets/asset-maintenance-state.use-case';
 import { AssetReadController } from './presentation/assets/asset-read.controller';
+import { AssetModelReadController } from './presentation/assets/asset-model-read.controller';
 import { AssetWriteController } from './presentation/assets/asset-write.controller';
 import { AssetPlacementController } from './presentation/assets/asset-placement.controller';
 import {
@@ -113,6 +115,7 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     TopologyController,
     RackController,
     AssetReadController,
+    AssetModelReadController,
     AssetWriteController,
     AssetPlacementController,
     NodeLifecycleOperationController,
@@ -172,6 +175,7 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
       useExisting: RackQueryUseCase,
     },
     ListAssetsUseCase,
+    ListAssetModelsUseCase,
   ],
   exports: [
     ASSET_TOPOLOGY_BATCH_QUERIES_PORT,

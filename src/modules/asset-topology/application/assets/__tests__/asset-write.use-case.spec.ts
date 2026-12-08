@@ -11,7 +11,11 @@ describe('Asset registry write use cases', () => {
     findById: jest.Mock;
     list: jest.Mock;
   };
-  let catalog: { findType: jest.Mock; findModel: jest.Mock };
+  let catalog: {
+    findType: jest.Mock;
+    findModel: jest.Mock;
+    listModels: jest.Mock;
+  };
   let outbox: { append: jest.Mock };
   let unitOfWork: { run: jest.Mock };
   let qrMappings: { replaceActive: jest.Mock };
@@ -28,6 +32,7 @@ describe('Asset registry write use cases', () => {
       findModel: jest
         .fn()
         .mockResolvedValue({ id: 'model-1', assetTypeId: 'type-node' }),
+      listModels: jest.fn().mockResolvedValue([]),
     };
     outbox = { append: jest.fn().mockResolvedValue(undefined) };
     unitOfWork = { run: jest.fn((callback) => callback(context)) };

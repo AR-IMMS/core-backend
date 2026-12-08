@@ -304,6 +304,12 @@ export class TopologyController {
   @ApiOkResponse({
     description:
       'Room details and Room map, including retired status for history.',
+    headers: {
+      'Cache-Control': {
+        description: 'no-store; clients must refetch mutable Room data.',
+        schema: { type: 'string' },
+      },
+    },
   })
   @ApiNotFoundResponse({ description: 'Room was not found.' })
   getRoom(
@@ -318,6 +324,7 @@ export class TopologyController {
       );
       const room = await this.topology.getRoom(params.room_id as never);
       response?.setHeader('ETag', layoutEtag(room.layoutRevision));
+      response?.setHeader('Cache-Control', 'no-store');
       return serializeRoom(room);
     });
   }

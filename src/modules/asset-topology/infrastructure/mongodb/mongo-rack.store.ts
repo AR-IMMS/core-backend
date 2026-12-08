@@ -62,10 +62,13 @@ export class MongoRackStore implements RackStorePort {
     return doc ? toRack(doc) : null;
   }
 
-  async listRacks(search?: string): Promise<readonly Rack[]> {
-    const filter: Record<string, unknown> = {
-      status: { $ne: 'RETIRED' },
-    };
+  async listRacks(
+    search?: string,
+    status?: 'ACTIVE' | 'RETIRED',
+  ): Promise<readonly Rack[]> {
+    const filter: Record<string, unknown> = status
+      ? { status }
+      : { status: { $ne: 'RETIRED' } };
     if (search) {
       filter['name'] = {
         $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),

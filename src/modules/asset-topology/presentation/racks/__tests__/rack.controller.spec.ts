@@ -4,7 +4,7 @@ import { DomainError } from '../../../domain/shared/domain-error';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
 
 describe('RackController', () => {
-  it('lists Racks with an optional name search', async () => {
+  it('lists Racks with optional name and status filters', async () => {
     const queries = {
       listRacks: jest.fn(async () => [
         {
@@ -18,7 +18,9 @@ describe('RackController', () => {
     };
     const controller = new RackController({} as never, queries as never);
 
-    await expect(controller.listRacks({ search: 'core' })).resolves.toEqual([
+    await expect(
+      controller.listRacks({ search: 'core', status: 'RETIRED' }),
+    ).resolves.toEqual([
       {
         id: 'rack-1',
         name: 'Core Rack',
@@ -28,7 +30,40 @@ describe('RackController', () => {
         current_location: null,
       },
     ]);
-    expect(queries.listRacks).toHaveBeenCalledWith('core');
+    expect(queries.listRacks).toHaveBeenCalledWith('core', 'RETIRED');
+  });
+
+  it('prevents caching a Room map that includes mutable Room and Rack data', async () => {
+    const queries = {
+      getRoomMap: jest.fn(async () => ({
+        id: 'room-1',
+        status: 'ACTIVE',
+        widthMm: 1000,
+        depthMm: 1000,
+        gridSnapMm: 100,
+        columns: 10,
+        rows: 10,
+        layoutRevision: 2,
+        walkwayCells: [],
+        capacity: {
+          totalCells: 100,
+          rackCapacityCells: 100,
+          activeRackCount: 0,
+          freeRackCells: 100,
+        },
+        racks: [],
+      })),
+    };
+    const controller = new RackController({} as never, queries as never);
+    const response = { setHeader: jest.fn() };
+
+    await controller.getRoomMap({ room_id: 'room-1' }, response);
+
+    expect(response.setHeader).toHaveBeenCalledWith('ETag', '"2"');
+    expect(response.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'no-store',
+    );
   });
 
   it('removes a Rack from its Room and returns the updated layout ETag', async () => {

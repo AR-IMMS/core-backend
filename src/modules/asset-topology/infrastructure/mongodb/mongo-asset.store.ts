@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { ClientSession } from 'mongoose';
 import type { UnitOfWorkContext } from '@platform/events';
 import type { AssetCatalogStorePort } from '../../application/assets/asset-catalog.port';
+import type { AssetModelCatalogEntry } from '../../application/assets/asset-catalog.port';
 import type { AssetStorePort } from '../../application/assets/asset-store.port';
 import { Asset } from '../../domain/asset/asset';
 import type {
@@ -43,6 +44,7 @@ interface AssetDocument {
 interface CatalogDocument {
   id: string;
   assetTypeId?: string;
+  name?: string;
 }
 interface Model<T> {
   aggregate<R>(
@@ -88,6 +90,28 @@ export class MongoAssetStore implements AssetStorePort, AssetCatalogStorePort {
     return found?.assetTypeId
       ? { id: found.id, assetTypeId: found.assetTypeId }
       : null;
+  }
+
+  async listModels(
+    assetTypeId?: string,
+  ): Promise<readonly AssetModelCatalogEntry[]> {
+    const filter = assetTypeId ? { assetTypeId } : {};
+    const documents = await this.models
+      .find(filter)
+      .select('id assetTypeId name')
+      .sort({ id: 1 })
+      .lean()
+      .exec();
+    return documents
+      .filter(
+        (
+          document,
+        ): document is CatalogDocument & {
+          assetTypeId: string;
+          name: string;
+        } => Boolean(document.assetTypeId && document.name),
+      )
+      .map(({ id, assetTypeId, name }) => ({ id, assetTypeId, name }));
   }
 
   async findById(

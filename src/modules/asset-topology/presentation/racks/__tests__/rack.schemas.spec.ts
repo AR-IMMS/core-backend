@@ -1,4 +1,8 @@
-import { createRackSchema, updateRackSchema } from '../rack.schemas';
+import {
+  createRackSchema,
+  rackListQuerySchema,
+  updateRackSchema,
+} from '../rack.schemas';
 
 describe('Rack request schemas', () => {
   const createRequest = {
@@ -31,5 +35,15 @@ describe('Rack request schemas', () => {
     );
     expect(updateRackSchema.safeParse({ name: '  ' }).success).toBe(false);
     expect(updateRackSchema.safeParse({ name: '' }).success).toBe(false);
+  });
+
+  it('accepts only ACTIVE or RETIRED Rack list status filters', () => {
+    expect(rackListQuerySchema.parse({})).toEqual({});
+    expect(rackListQuerySchema.parse({ status: 'RETIRED' })).toEqual({
+      status: 'RETIRED',
+    });
+    expect(rackListQuerySchema.safeParse({ status: 'UNKNOWN' }).success).toBe(
+      false,
+    );
   });
 });

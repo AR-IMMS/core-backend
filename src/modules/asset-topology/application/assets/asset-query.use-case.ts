@@ -7,7 +7,9 @@ import type {
   AssetTopologyAssetQueries,
 } from '../../contracts';
 import type { AssetStorePort } from './asset-store.port';
+import type { AssetCatalogStorePort } from './asset-catalog.port';
 import { ASSET_STORE } from './asset-store.token';
+import { ASSET_CATALOG_STORE } from './asset-store.token';
 import type { Asset } from '../../domain/asset/asset';
 import type { AssetPlacementStorePort } from '../placements/asset-placement-store.port';
 import { ASSET_PLACEMENT_STORE } from '../placements/asset-placement-store.token';
@@ -146,6 +148,18 @@ export class ListAssetsUseCase {
       currentPlacements,
       nextCursorAssetId: result.hasMore && last ? last.id : null,
     };
+  }
+}
+
+@Injectable()
+export class ListAssetModelsUseCase {
+  constructor(
+    @Inject(ASSET_CATALOG_STORE)
+    private readonly catalog: AssetCatalogStorePort,
+  ) {}
+
+  execute(assetTypeId?: string) {
+    return this.catalog.listModels(assetTypeId);
   }
 }
 

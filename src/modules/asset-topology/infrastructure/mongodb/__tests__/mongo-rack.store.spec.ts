@@ -17,6 +17,15 @@ describe('MongoRackStore', () => {
     });
   });
 
+  it('lists only retired Racks when the retired status is requested', async () => {
+    const racks = { find: jest.fn(() => query([])) };
+    const store = new MongoRackStore(racks as never, {} as never);
+
+    await store.listRacks(undefined, 'RETIRED');
+
+    expect(racks.find).toHaveBeenCalledWith({ status: 'RETIRED' });
+  });
+
   it('restores the persisted Rack name', async () => {
     const rackDoc = {
       id: 'rack-1',

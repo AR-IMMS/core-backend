@@ -28,8 +28,11 @@ export class RackQueryUseCase implements AssetTopologyRackQueries {
     return this.toReference(rack, await this.racks.getActiveLocation(rack.id));
   }
 
-  async listRacks(search?: string): Promise<readonly RackReference[]> {
-    const racks = await this.racks.listRacks(search);
+  async listRacks(
+    search?: string,
+    status?: 'ACTIVE' | 'RETIRED',
+  ): Promise<readonly RackReference[]> {
+    const racks = await this.racks.listRacks(search, status);
     return Promise.all(
       racks.map(async (rack) =>
         this.toReference(rack, await this.racks.getActiveLocation(rack.id)),

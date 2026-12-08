@@ -9,6 +9,29 @@ info:
     update operation. Parent references are chosen at creation and are immutable.
 
 paths:
+  /api/v1/asset-topology/asset-models:
+    get:
+      operationId: listAssetModels
+      summary: List read-only Asset Model catalog entries
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [asset:read]
+      parameters:
+        - name: asset_type
+          in: query
+          required: false
+          description: Filter Models by Asset Type. Omission lists all Models.
+          schema: { type: string, enum: [NODE] }
+      responses:
+        '200':
+          description: Asset Model catalog entries in stable ID order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetModelListResponse' }
+        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+
   /api/v1/asset-topology/assets:
     get:
       operationId: listAssets
@@ -535,7 +558,10 @@ paths:
           description: Room details and map configuration, including its ACTIVE or RETIRED status. Retired Rooms remain readable for history.
           headers:
             ETag:
-              description: Strong quoted decimal Room layout revision, for example `"12"`.
+              description: Quoted decimal Room layout revision used for layout write preconditions, for example `"12"`.
+              schema: { type: string }
+            Cache-Control:
+              description: "no-store; Room status and other mutable fields must be fetched again."
               schema: { type: string }
           content:
             application/json:
@@ -672,7 +698,10 @@ paths:
           description: Generated full-cell grid, Room status, walkway cells, capacity, and active Rack placements. Retired Rooms remain readable but cannot receive Rack placements.
           headers:
             ETag:
-              description: Strong quoted decimal Room layout revision, for example `"12"`.
+              description: Quoted decimal Room layout revision used for layout write preconditions, for example `"12"`.
+              schema: { type: string }
+            Cache-Control:
+              description: "no-store; map status and Rack details must be fetched again."
               schema: { type: string }
           content:
             application/json:
@@ -743,6 +772,11 @@ paths:
           required: false
           description: Case-insensitive partial match against Rack Name.
           schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: status
+          in: query
+          required: false
+          description: Filter by Rack status. Omission lists ACTIVE Racks only.
+          schema: { type: string, enum: [ACTIVE, RETIRED] }
       responses:
         '200':
           description: Racks in stable Rack ID order.
@@ -1241,6 +1275,13 @@ components:
             description: Blank values clear the serial number.,
           }
   schemas:
+    AssetModel:
+      type: object
+      required: [id, asset_type, name]
+      properties:
+        id: { type: string }
+        asset_type: { type: string, enum: [NODE] }
+        name: { type: string }
     CurrentAssetPlacement:
       type: object
       required: [rack_id, u_position]
@@ -1659,6 +1700,14 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/AssetReference' }
+    AssetModelListResponse:
+      allOf:
+        - $ref: '#/components/schemas/ListResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/AssetModel' }
     AssetPlacementResponse:
       allOf:
         - $ref: '#/components/schemas/SingleResponse'
