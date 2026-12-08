@@ -193,11 +193,11 @@ describe('MongoTopologyStore', () => {
           gridSnapMm: 100,
           walkwayCells: [{ column: 1, row: 2 }],
           layoutRevision: 4,
+          status: 'ACTIVE',
         },
         $setOnInsert: {
           id: 'room-1',
           siteId: 'site-1',
-          status: 'ACTIVE',
         },
         $inc: { auditSequence: 1 },
       },
@@ -281,6 +281,21 @@ describe('MongoTopologyStore', () => {
         status: { $ne: 'RETIRED' },
       },
       { $set: { status: 'RETIRED' }, $inc: { auditSequence: 1 } },
+      expect.objectContaining({ new: true, session: context }),
+    );
+  });
+
+  it('restores a Room by compare-and-set and increments its Audit sequence', async () => {
+    const context = {} as never;
+    roomModel.findOneAndUpdate.mockReturnValue(
+      query({ auditSequence: 6 }) as never,
+    );
+
+    await expect(store.unretireRoom('room-1', 4, context)).resolves.toBe(6);
+
+    expect(roomModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { id: 'room-1', layoutRevision: 4, status: 'RETIRED' },
+      { $set: { status: 'ACTIVE' }, $inc: { auditSequence: 1 } },
       expect.objectContaining({ new: true, session: context }),
     );
   });

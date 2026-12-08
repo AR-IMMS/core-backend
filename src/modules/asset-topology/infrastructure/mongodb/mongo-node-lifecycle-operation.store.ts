@@ -232,6 +232,7 @@ function parseOperation(
     typeof document['nodeId'] !== 'string' ||
     typeof document['actorId'] !== 'string' ||
     (document['action'] !== 'RETIRE' &&
+      document['action'] !== 'UNRETIRE' &&
       document['action'] !== 'UNMAP' &&
       document['action'] !== 'ENTER_MAINTENANCE' &&
       document['action'] !== 'EXIT_MAINTENANCE') ||

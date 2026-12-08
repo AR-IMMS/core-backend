@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/require-await -- Controller dependencies are Promise-returning test doubles. */
 import { RackController } from '../rack.controller';
 import { DomainError } from '../../../domain/shared/domain-error';
+import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
 
 describe('RackController', () => {
   it('lists Racks with an optional name search', async () => {
@@ -10,6 +11,7 @@ describe('RackController', () => {
           id: 'rack-1',
           name: 'Core Rack',
           uCapacity: 42,
+          status: 'ACTIVE',
           currentLocation: null,
         },
       ]),
@@ -21,6 +23,7 @@ describe('RackController', () => {
         id: 'rack-1',
         name: 'Core Rack',
         u_capacity: 42,
+        status: 'ACTIVE',
         location_label: null,
         current_location: null,
       },
@@ -432,6 +435,7 @@ describe('RackController', () => {
           id: 'rack-1',
           name: 'Core Rack',
           uCapacity: 42,
+          status: 'RETIRED',
           currentLocation: null,
         })),
       } as never,
@@ -439,8 +443,46 @@ describe('RackController', () => {
 
     await expect(controller.get({ rack_id: 'rack-1' })).resolves.toMatchObject({
       name: 'Core Rack',
+      status: 'RETIRED',
       location_label: null,
       current_location: null,
+    });
+  });
+
+  it('requires asset:manage and IT Admin for Rack retirement', async () => {
+    const management = {
+      retire: jest.fn().mockResolvedValue(undefined),
+      unretire: jest.fn().mockResolvedValue(undefined),
+    };
+    const controller = new RackController(management as never, {} as never);
+    const request = { user: { userId: 'admin-1', role: 'IT_ADMIN' } } as never;
+    const retireHandler = Object.getOwnPropertyDescriptor(
+      RackController.prototype,
+      'retire',
+    )?.value as object;
+    expect(
+      Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, retireHandler),
+    ).toEqual({ kind: 'permissions', permissions: ['asset:manage'] });
+
+    await expect(
+      controller.retire(
+        { user: { userId: 'operator', role: 'OPERATOR' } },
+        { rack_id: 'rack-1' },
+      ),
+    ).rejects.toThrow();
+    await expect(
+      controller.retire(request, { rack_id: 'rack-1' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      controller.unretire(request, { rack_id: 'rack-1' }),
+    ).resolves.toBeUndefined();
+    expect(management.retire).toHaveBeenCalledWith('rack-1', {
+      type: 'user',
+      id: 'admin-1',
+    });
+    expect(management.unretire).toHaveBeenCalledWith('rack-1', {
+      type: 'user',
+      id: 'admin-1',
     });
   });
 

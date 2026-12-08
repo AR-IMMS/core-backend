@@ -31,6 +31,7 @@ interface RackDocument {
   id: string;
   name: string;
   uCapacity: number;
+  status?: 'ACTIVE' | 'RETIRED';
   auditSequence: number;
 }
 interface LocationDocument {
@@ -62,14 +63,15 @@ export class MongoRackStore implements RackStorePort {
   }
 
   async listRacks(search?: string): Promise<readonly Rack[]> {
-    const filter = search
-      ? {
-          name: {
-            $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-            $options: 'i',
-          },
-        }
-      : {};
+    const filter: Record<string, unknown> = {
+      status: { $ne: 'RETIRED' },
+    };
+    if (search) {
+      filter['name'] = {
+        $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+        $options: 'i',
+      };
+    }
     const docs = await this.racks.find(filter).sort({ id: 1 }).lean().exec();
     return docs.map(toRack);
   }
@@ -109,6 +111,7 @@ export class MongoRackStore implements RackStorePort {
     const set: Record<string, unknown> = {
       name: rack.name,
       uCapacity: rack.uCapacity,
+      status: rack.status,
     };
     const update: Record<string, unknown> = {
       $set: set,
@@ -180,6 +183,7 @@ function toRack(doc: RackDocument): Rack {
     id: doc.id,
     name: doc.name,
     uCapacity: doc.uCapacity,
+    status: doc.status ?? 'ACTIVE',
   });
 }
 

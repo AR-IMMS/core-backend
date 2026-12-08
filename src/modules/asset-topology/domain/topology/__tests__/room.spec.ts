@@ -70,4 +70,24 @@ describe('Room', () => {
     expect(room.layoutRevision).toBe(0);
     expect(updated.layoutRevision).toBe(0);
   });
+
+  it('reactivates a retired Room and preserves its layout history', () => {
+    const room = Room.create({
+      id: 'room-1' as RoomId,
+      name: 'Server Room A',
+      siteId: 'site-1' as SiteId,
+      layoutRevision: 8,
+      roomMap: RoomMap.create({
+        widthMm: 1_000,
+        depthMm: 1_000,
+        gridSnapMm: 100,
+      }),
+    }).retire();
+
+    expect(room.unretire()).toMatchObject({
+      id: 'room-1',
+      status: 'ACTIVE',
+      layoutRevision: 8,
+    });
+  });
 });

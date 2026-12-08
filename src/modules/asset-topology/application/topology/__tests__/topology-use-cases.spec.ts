@@ -83,6 +83,18 @@ describe('TopologyUseCases', () => {
         rooms[index] = current.retire();
         return 2;
       }),
+      unretireRoom: jest.fn(async (id: string, expectedRevision: number) => {
+        const index = rooms.findIndex((current) => current.id === id);
+        const current = rooms[index];
+        if (
+          !current ||
+          current.layoutRevision !== expectedRevision ||
+          current.status !== 'RETIRED'
+        )
+          return null;
+        rooms[index] = current.unretire();
+        return 3;
+      }),
     } as unknown as jest.Mocked<TopologyStorePort>;
     const unitOfWork: UnitOfWorkPort = {
       run: (operation) => operation({} as never),
@@ -280,6 +292,40 @@ describe('TopologyUseCases', () => {
     expect(rackStore.listActiveLocationsInRoom).not.toHaveBeenCalled();
     expect(store.retireRoom).not.toHaveBeenCalled();
     expect(facts).toHaveLength(0);
+  });
+
+  it('restores a retired Room, preserves its map, and appends an Audit Fact', async () => {
+    const retired = Room.create({
+      id: 'room-1' as never,
+      name: 'Room A',
+      siteId: 'site-1' as never,
+      layoutRevision: 7,
+      roomMap: RoomMap.create({
+        widthMm: 6_000,
+        depthMm: 4_000,
+        gridSnapMm: 1_000,
+      }),
+    }).retire();
+    rooms.push(retired);
+
+    await expect(
+      useCases.unretireRoom(retired.id, actor),
+    ).resolves.toMatchObject({
+      status: 'ACTIVE',
+      layoutRevision: 7,
+      roomMap: retired.roomMap,
+    });
+    expect(store.unretireRoom).toHaveBeenCalledWith(
+      retired.id,
+      7,
+      expect.anything(),
+    );
+    expect(facts[0]).toMatchObject({
+      payload: {
+        action: 'asset_topology.room.unretired',
+        changes: [{ field: 'status', before: 'RETIRED', after: 'ACTIVE' }],
+      },
+    });
   });
 
   it('updates only the supplied Room name and retains omitted map values', async () => {

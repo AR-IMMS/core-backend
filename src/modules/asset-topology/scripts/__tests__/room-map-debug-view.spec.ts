@@ -37,6 +37,7 @@ describe('getRoomMapDebugView', () => {
     id: id as RackReference['id'],
     name,
     uCapacity: 42,
+    status: 'ACTIVE',
     currentLocation: {
       roomId: room.id,
       column,

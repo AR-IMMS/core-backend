@@ -65,6 +65,7 @@ describe('Asset & Topology consumer contract', () => {
           id: 'rack-1' as RackId,
           name: 'Core Rack',
           uCapacity: 42,
+          status: 'ACTIVE',
           currentLocation: {
             roomId: 'room-1' as RoomId,
             column: 1,

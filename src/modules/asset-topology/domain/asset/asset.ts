@@ -245,6 +245,26 @@ export class Asset {
     );
   }
 
+  /** Restores a retired Asset while preserving its identity and references. */
+  unretire(): Asset {
+    if (this.lifecycleState === 'ACTIVE') return this;
+    if (this.lifecycleState !== 'RETIRED') {
+      throw new DomainError(
+        AssetErrorCode.INVALID_RETIREMENT,
+        'Only RETIRED Assets can be restored',
+      );
+    }
+
+    return new Asset(
+      this.id,
+      this.name,
+      this.assetTypeId,
+      this.assetModelId,
+      this.serialNumber,
+      'ACTIVE',
+    );
+  }
+
   private assertNotRetired(): void {
     if (this.lifecycleState === 'RETIRED') {
       throw new DomainError(

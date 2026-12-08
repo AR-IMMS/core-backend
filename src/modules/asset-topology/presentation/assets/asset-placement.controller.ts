@@ -180,6 +180,12 @@ export class AssetPlacementController {
           stage: error.stage,
         });
       }
+      if (error instanceof DomainError && error.code === 'RACK_RETIRED') {
+        throw new ConflictException({
+          code: error.code,
+          message: error.message,
+        });
+      }
       if (error instanceof DomainError)
         throw new BadRequestException({ message: error.message });
       if (error instanceof ForbiddenException) throw error;

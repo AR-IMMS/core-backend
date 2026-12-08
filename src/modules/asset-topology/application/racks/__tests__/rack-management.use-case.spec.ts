@@ -24,6 +24,7 @@ describe('RackManagementUseCases', () => {
   let rackStore: jest.Mocked<RackStorePort>;
   let topologyStore: jest.Mocked<TopologyStorePort>;
   let outbox: jest.Mocked<OutboxWriterPort>;
+  let assetPlacements: { listActiveAssetIdsByRack: jest.Mock };
   let useCases: RackManagementUseCases;
 
   beforeEach(() => {
@@ -56,11 +57,13 @@ describe('RackManagementUseCases', () => {
     outbox = {
       append: jest.fn(async () => undefined),
     } as unknown as jest.Mocked<OutboxWriterPort>;
+    assetPlacements = { listActiveAssetIdsByRack: jest.fn(async () => []) };
     useCases = new RackManagementUseCases(
       rackStore,
       topologyStore,
       unitOfWork,
       outbox,
+      assetPlacements as never,
       () => now,
       () => 'rack-1',
     );
@@ -143,6 +146,77 @@ describe('RackManagementUseCases', () => {
         payload: expect.objectContaining({
           action: 'asset_topology.rack.updated',
           changes: [{ field: 'name', before: 'Core Rack', after: 'Edge Rack' }],
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('retires only an unplaced Rack with no Assets and records the transition', async () => {
+    const rack = Rack.create({
+      id: 'rack-1',
+      name: 'Core Rack',
+      uCapacity: 42,
+    });
+    rackStore.getRack.mockResolvedValue(rack);
+
+    await useCases.retire(rack.id, actor);
+
+    expect(rackStore.getActiveLocation).toHaveBeenCalledWith(
+      rack.id,
+      expect.anything(),
+    );
+    expect(assetPlacements.listActiveAssetIdsByRack).toHaveBeenCalledWith(
+      rack.id,
+      expect.anything(),
+    );
+    expect(rackStore.saveRack).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'RETIRED' }),
+      expect.anything(),
+    );
+    expect(outbox.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          action: 'asset_topology.rack.retired',
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('rejects retiring a Rack that is still placed in a Room', async () => {
+    rackStore.getRack.mockResolvedValue(
+      Rack.create({ id: 'rack-1', name: 'Core Rack', uCapacity: 42 }),
+    );
+    rackStore.getActiveLocation.mockResolvedValue({} as never);
+
+    await expect(useCases.retire('rack-1', actor)).rejects.toMatchObject({
+      code: 'RACK_MUST_BE_UNPLACED',
+    });
+    expect(rackStore.saveRack).not.toHaveBeenCalled();
+    expect(outbox.append).not.toHaveBeenCalled();
+  });
+
+  it('restores a retired Rack and leaves it unplaced', async () => {
+    rackStore.getRack.mockResolvedValue(
+      Rack.create({
+        id: 'rack-1',
+        name: 'Core Rack',
+        uCapacity: 42,
+        status: 'RETIRED',
+      }),
+    );
+
+    await useCases.unretire('rack-1', actor);
+
+    expect(rackStore.saveRack).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'ACTIVE' }),
+      expect.anything(),
+    );
+    expect(outbox.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          action: 'asset_topology.rack.unretired',
         }),
       }),
       expect.anything(),

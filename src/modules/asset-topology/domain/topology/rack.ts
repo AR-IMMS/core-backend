@@ -13,19 +13,23 @@ export interface CreateRackProps {
   readonly id: string;
   readonly name: string;
   readonly uCapacity: number;
+  readonly status?: RackStatus;
 }
+
+export type RackStatus = 'ACTIVE' | 'RETIRED';
 
 export interface UpdateRackProps {
   readonly name?: string;
   readonly uCapacity?: number;
 }
 
-/** Rack identity, required name, and declared U capacity. */
+/** Rack identity, lifecycle, required name, and declared U capacity. */
 export class Rack {
   private constructor(
     public readonly id: string,
     public readonly name: string,
     public readonly uCapacity: number,
+    public readonly status: RackStatus,
   ) {}
 
   static create(props: CreateRackProps): Rack {
@@ -49,19 +53,40 @@ export class Rack {
       );
     }
 
-    return new Rack(id, name, props.uCapacity);
+    return new Rack(id, name, props.uCapacity, props.status ?? 'ACTIVE');
   }
 
   update(props: UpdateRackProps): Rack {
+    this.assertActive();
     return Rack.create({
       id: this.id,
       name: props.name ?? this.name,
       uCapacity: props.uCapacity ?? this.uCapacity,
+      status: this.status,
     });
+  }
+
+  retire(): Rack {
+    if (this.status === 'RETIRED') return this;
+    return new Rack(this.id, this.name, this.uCapacity, 'RETIRED');
+  }
+
+  unretire(): Rack {
+    if (this.status === 'ACTIVE') return this;
+    return new Rack(this.id, this.name, this.uCapacity, 'ACTIVE');
+  }
+
+  assertActive(): void {
+    if (this.status === 'RETIRED') {
+      throw new DomainError('RACK_RETIRED', 'Retired Rack cannot be changed');
+    }
   }
 
   /** @throws {DomainError} If the position is above this Rack's capacity. */
   validateUPosition(position: RackUnitPosition): void {
+    if (this.status === 'RETIRED') {
+      throw new DomainError('RACK_RETIRED', 'Retired Rack cannot hold Assets');
+    }
     if (position.value > this.uCapacity) {
       throw new DomainError(
         RackErrorCode.POSITION_EXCEEDS_CAPACITY,

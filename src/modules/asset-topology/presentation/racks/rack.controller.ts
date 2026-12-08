@@ -6,6 +6,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  HttpCode,
   HttpException,
   HttpStatus,
   NotFoundException,
@@ -25,6 +26,7 @@ import {
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiNoContentResponse,
   ApiOperation,
   ApiHeader,
   ApiQuery,
@@ -288,6 +290,48 @@ export class RackController {
     });
   }
 
+  @Post('racks/:rack_id/retire')
+  @RequirePermissions('asset:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Retire an unplaced Rack with no placed Assets' })
+  @ApiNoContentResponse({ description: 'Rack retired or already retired.' })
+  @ApiNotFoundResponse({ description: 'Rack was not found.' })
+  @ApiConflictResponse({
+    description: 'Rack must be unplaced and contain no placed Assets.',
+  })
+  retire(@Req() request: RackRequest, @Param() paramsValue: RackIdParamsDto) {
+    return this.execute(async () => {
+      const actor = actorFrom(request);
+      const params = parseTopologyRequest(
+        rackIdParamsSchema,
+        paramsValue,
+        'Invalid Rack ID',
+      );
+      await this.racks.retire(params.rack_id, actor);
+    });
+  }
+
+  @Post('racks/:rack_id/unretire')
+  @RequirePermissions('asset:manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Restore a retired Rack to ACTIVE' })
+  @ApiNoContentResponse({ description: 'Rack restored in the unplaced state.' })
+  @ApiNotFoundResponse({ description: 'Rack was not found.' })
+  @ApiConflictResponse({
+    description: 'Rack must remain unplaced and contain no placed Assets.',
+  })
+  unretire(@Req() request: RackRequest, @Param() paramsValue: RackIdParamsDto) {
+    return this.execute(async () => {
+      const actor = actorFrom(request);
+      const params = parseTopologyRequest(
+        rackIdParamsSchema,
+        paramsValue,
+        'Invalid Rack ID',
+      );
+      await this.racks.unretire(params.rack_id, actor);
+    });
+  }
+
   @Patch('racks/:rack_id/location')
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Move or rotate a Rack within the Room map' })
@@ -501,7 +545,12 @@ export class RackController {
             428,
           );
         }
-        if (error.code === 'ROOM_RETIRED') {
+        if (
+          error.code === 'ROOM_RETIRED' ||
+          error.code === 'RACK_RETIRED' ||
+          error.code === 'RACK_MUST_BE_UNPLACED' ||
+          error.code === 'RACK_HAS_PLACED_ASSETS'
+        ) {
           throw new ConflictException({
             code: error.code,
             message: error.message,
@@ -570,6 +619,7 @@ function serializeRack(
     id: rack.id,
     name: rack.name,
     u_capacity: rack.uCapacity,
+    status: rack.status,
     location_label: rack.currentLocation
       ? formatLocationLabel(
           rack.currentLocation.row,

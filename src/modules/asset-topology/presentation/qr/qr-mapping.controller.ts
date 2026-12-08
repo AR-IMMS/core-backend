@@ -211,6 +211,7 @@ function serializeQrTarget(
     id: rack.id,
     name: rack.name,
     u_capacity: rack.uCapacity,
+    status: rack.status,
     location_label: rack.currentLocation
       ? formatLocationLabel(
           rack.currentLocation.row,

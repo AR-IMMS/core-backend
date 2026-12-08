@@ -76,6 +76,21 @@ describe('Rack', () => {
     });
   });
 
+  it('retires and reactivates a Rack without changing its identity', () => {
+    const rack = Rack.create({
+      id: 'rack-1',
+      name: 'Core Rack',
+      uCapacity: 42,
+    });
+
+    expect(rack.retire().status).toBe('RETIRED');
+    expect(rack.retire().unretire()).toMatchObject({
+      id: 'rack-1',
+      name: 'Core Rack',
+      status: 'ACTIVE',
+    });
+  });
+
   it('rejects U positions above capacity', () => {
     const rack = Rack.create({
       id: 'rack-1',

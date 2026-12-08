@@ -45,6 +45,7 @@ describe('TopologyController', () => {
       getRoom: jest.fn(),
       updateRoom: jest.fn(),
       retireRoom: jest.fn(),
+      unretireRoom: jest.fn(),
     } as unknown as jest.Mocked<TopologyUseCases>;
     controller = new TopologyController(useCases);
   });
@@ -92,6 +93,26 @@ describe('TopologyController', () => {
         status: 'ARCHIVED',
       } as never),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('requires asset:manage and restores a Room by ID', async () => {
+    useCases.unretireRoom.mockResolvedValue({} as never);
+    const handler = Object.getOwnPropertyDescriptor(
+      TopologyController.prototype,
+      'unretireRoom',
+    )?.value as object;
+    expect(Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, handler)).toEqual({
+      kind: 'permissions',
+      permissions: ['asset:manage'],
+    });
+
+    await expect(
+      controller.unretireRoom(
+        { user: { userId: 'admin-1', role: 'IT_ADMIN' } },
+        { room_id: 'room-1' },
+      ),
+    ).resolves.toBeUndefined();
+    expect(useCases.unretireRoom).toHaveBeenCalledWith('room-1', actor);
   });
 
   it('publishes request body schemas for topology create routes in Swagger', async () => {

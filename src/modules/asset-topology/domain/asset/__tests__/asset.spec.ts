@@ -110,6 +110,21 @@ describe('Asset', () => {
     expect(asset.lifecycleState).toBe('ACTIVE');
   });
 
+  it('restores a retired Asset to ACTIVE without changing its identity', () => {
+    const asset = Asset.register({
+      id: 'asset-1',
+      name: 'Node 01',
+      type: nodeType,
+    });
+    const retired = asset.retire();
+
+    expect(retired.unretire()).toMatchObject({
+      id: 'asset-1',
+      name: 'Node 01',
+      lifecycleState: 'ACTIVE',
+    });
+  });
+
   it('rejects retiring an Asset in maintenance', () => {
     const asset = Asset.register({
       id: 'asset-1',

@@ -87,4 +87,17 @@ export class Room {
       'RETIRED',
     );
   }
+
+  /** Restores a retired Room without changing its map or layout revision. */
+  unretire(): Room {
+    if (this.status === 'ACTIVE') return this;
+    return new Room(
+      this.id,
+      this.name,
+      this.siteId,
+      this.roomMap,
+      this.layoutRevision,
+      'ACTIVE',
+    );
+  }
 }

@@ -216,11 +216,11 @@ export class MongoTopologyStore implements TopologyStorePort {
             gridSnapMm: room.roomMap.gridSnapMm,
             walkwayCells: room.roomMap.walkwayCells,
             layoutRevision: room.layoutRevision,
+            status: room.status,
           },
           $setOnInsert: {
             id: room.id,
             siteId: room.siteId,
-            status: 'ACTIVE',
           },
           $inc: { auditSequence: 1 },
         },
@@ -250,6 +250,22 @@ export class MongoTopologyStore implements TopologyStorePort {
           status: { $ne: 'RETIRED' },
         },
         { $set: { status: 'RETIRED' }, $inc: { auditSequence: 1 } },
+        { new: true, session: context as unknown as ClientSession },
+      )
+      .lean()
+      .exec();
+    return result?.auditSequence ?? null;
+  }
+
+  async unretireRoom(
+    id: string,
+    expectedRevision: number,
+    context: UnitOfWorkContext,
+  ): Promise<number | null> {
+    const result = await this.rooms
+      .findOneAndUpdate(
+        { id, layoutRevision: expectedRevision, status: 'RETIRED' },
+        { $set: { status: 'ACTIVE' }, $inc: { auditSequence: 1 } },
         { new: true, session: context as unknown as ClientSession },
       )
       .lean()

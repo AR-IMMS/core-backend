@@ -13,6 +13,7 @@ describe('MongoRackStore', () => {
 
     expect(racks.find).toHaveBeenCalledWith({
       name: { $regex: 'Core\\.\\*', $options: 'i' },
+      status: { $ne: 'RETIRED' },
     });
   });
 
@@ -80,7 +81,7 @@ describe('MongoRackStore', () => {
     expect(racks.findOneAndUpdate).toHaveBeenCalledWith(
       { id: 'rack-1' },
       {
-        $set: { name: 'Core Rack', uCapacity: 42 },
+        $set: { name: 'Core Rack', uCapacity: 42, status: 'ACTIVE' },
         $setOnInsert: { id: 'rack-1' },
         $inc: { auditSequence: 1 },
         $unset: { rowLabel: '', positionInRow: '' },

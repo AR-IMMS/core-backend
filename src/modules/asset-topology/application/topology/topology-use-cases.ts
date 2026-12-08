@@ -268,6 +268,42 @@ export class TopologyUseCases {
     });
   }
 
+  async unretireRoom(roomId: RoomId, actor: TopologyActor): Promise<Room> {
+    return this.unitOfWork.run(async (context) => {
+      const current = await this.store.getRoom(roomId, context);
+      if (!current) throw new TopologyResourceNotFoundError('Room');
+      if (current.status === 'ACTIVE') return current;
+
+      const activeLocations =
+        await this.requireRackStore().listActiveLocationsInRoom(
+          roomId,
+          context,
+        );
+      if (activeLocations.length > 0) throw new RoomHasActiveRacksError();
+
+      const sequence = await this.store.unretireRoom(
+        roomId,
+        current.layoutRevision,
+        context,
+      );
+      if (sequence === null) throw new RoomLayoutRevisionConflictError();
+
+      const restored = current.unretire();
+      await this.outbox.append(
+        this.createAuditFact({
+          actor,
+          action: 'asset_topology.room.unretired',
+          resourceType: 'asset-topology.room',
+          resourceId: roomId,
+          sequence,
+          changes: [{ field: 'status', before: 'RETIRED', after: 'ACTIVE' }],
+        }),
+        context,
+      );
+      return restored;
+    });
+  }
+
   async updateRoom(
     roomId: RoomId,
     input: UpdateRoomInput,

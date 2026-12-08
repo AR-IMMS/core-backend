@@ -5,7 +5,7 @@ import type { AgentNodeEnrollmentGate } from '@modules/agent-management/contract
 import type { RequestAssetMaintenanceStateChange } from '../../contracts';
 
 export type NodeLifecycleAction =
-  'RETIRE' | 'UNMAP' | 'ENTER_MAINTENANCE' | 'EXIT_MAINTENANCE';
+  'RETIRE' | 'UNRETIRE' | 'UNMAP' | 'ENTER_MAINTENANCE' | 'EXIT_MAINTENANCE';
 export type GateCompletionState = 'OPEN' | 'CLOSED';
 export interface MaintenanceIntent {
   readonly source: RequestAssetMaintenanceStateChange['source'];
