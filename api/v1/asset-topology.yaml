@@ -558,7 +558,10 @@ paths:
           description: Room details and map configuration, including its ACTIVE or RETIRED status. Retired Rooms remain readable for history.
           headers:
             ETag:
-              description: Strong quoted decimal Room layout revision, for example `"12"`.
+              description: Quoted decimal Room layout revision used for layout write preconditions, for example `"12"`.
+              schema: { type: string }
+            Cache-Control:
+              description: "no-store; Room status and other mutable fields must be fetched again."
               schema: { type: string }
           content:
             application/json:
@@ -695,7 +698,10 @@ paths:
           description: Generated full-cell grid, Room status, walkway cells, capacity, and active Rack placements. Retired Rooms remain readable but cannot receive Rack placements.
           headers:
             ETag:
-              description: Strong quoted decimal Room layout revision, for example `"12"`.
+              description: Quoted decimal Room layout revision used for layout write preconditions, for example `"12"`.
+              schema: { type: string }
+            Cache-Control:
+              description: "no-store; map status and Rack details must be fetched again."
               schema: { type: string }
           content:
             application/json:

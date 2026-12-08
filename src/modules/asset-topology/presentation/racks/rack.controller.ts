@@ -121,7 +121,16 @@ export class RackController {
   @Get('rooms/:room_id/map')
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'Retrieve a Room map and confirmed Rack cells' })
-  @ApiOkResponse({ description: 'Room grid and active Rack cells.' })
+  @ApiOkResponse({
+    description: 'Room grid and active Rack cells.',
+    headers: {
+      'Cache-Control': {
+        description:
+          'no-store; clients must refetch mutable Room and Rack data.',
+        schema: { type: 'string' },
+      },
+    },
+  })
   @ApiNotFoundResponse({ description: 'Room was not found.' })
   getRoomMap(
     @Param() paramsValue: RackRoomParamsDto,
@@ -136,6 +145,7 @@ export class RackController {
       const map = await this.queries.getRoomMap(params.room_id as never);
       if (!map) throw new RackResourceNotFoundError('Room');
       response?.setHeader('ETag', layoutEtag(map.layoutRevision));
+      response?.setHeader('Cache-Control', 'no-store');
       return {
         id: map.id,
         status: map.status,

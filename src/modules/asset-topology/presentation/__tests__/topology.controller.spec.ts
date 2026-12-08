@@ -378,6 +378,10 @@ describe('TopologyController', () => {
       walkway_cells: [],
     });
     expect(response.setHeader).toHaveBeenCalledWith('ETag', '"0"');
+    expect(response.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'no-store',
+    );
   });
 
   it('returns retired status when a Room is directly retrieved for history', async () => {
