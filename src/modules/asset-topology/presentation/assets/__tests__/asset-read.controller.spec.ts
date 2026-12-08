@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { AssetReadController } from '../asset-read.controller';
+import { AssetModelReadController } from '../asset-model-read.controller';
+import { assetModelListQuerySchema } from '../asset-registry.schemas';
 
 describe('AssetReadController', () => {
   it('serves the Asset query and rejects malformed cursors', async () => {
@@ -68,5 +70,31 @@ describe('AssetReadController', () => {
         valid_to: null,
       },
     ]);
+  });
+
+  it('lists catalog Models for a supported Asset Type', async () => {
+    const models = {
+      execute: jest
+        .fn()
+        .mockResolvedValue([
+          { id: 'model-1', assetTypeId: 'type-node', name: 'PowerEdge R750' },
+        ]),
+    };
+    const controller = new AssetModelReadController(models as never);
+
+    await expect(controller.list({ asset_type: 'NODE' })).resolves.toEqual([
+      {
+        id: 'model-1',
+        asset_type: 'NODE',
+        name: 'PowerEdge R750',
+      },
+    ]);
+    expect(models.execute).toHaveBeenCalledWith('type-node');
+  });
+
+  it('rejects unsupported Asset Model list query parameters', () => {
+    expect(
+      assetModelListQuerySchema.safeParse({ search: 'server' }).success,
+    ).toBe(false);
   });
 });

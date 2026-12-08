@@ -13,4 +13,11 @@ export interface AssetCatalogStorePort {
     modelId: string,
     context?: UnitOfWorkContext,
   ): Promise<AssetModelReference | null>;
+  listModels(assetTypeId?: string): Promise<readonly AssetModelCatalogEntry[]>;
+}
+
+export interface AssetModelCatalogEntry {
+  readonly id: string;
+  readonly assetTypeId: string;
+  readonly name: string;
 }

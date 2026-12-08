@@ -144,5 +144,31 @@ describe('MongoAssetStore', () => {
       assetTypeId: 'type-node',
     });
   });
+
+  it('lists catalog Models by stable ID with their display names', async () => {
+    const models = [
+      { id: 'model-a', assetTypeId: 'type-node', name: 'Model A' },
+    ];
+    const query: { select: jest.Mock; sort: jest.Mock; lean: jest.Mock } = {
+      select: jest.fn(),
+      sort: jest.fn(),
+      lean: jest.fn(() => ({ exec: async () => models })),
+    };
+    query.select.mockReturnValue(query);
+    query.sort.mockReturnValue(query);
+    const modelStore = { find: jest.fn(() => query) };
+    const store = new MongoAssetStore(
+      {} as never,
+      {} as never,
+      modelStore as never,
+    );
+
+    await expect(store.listModels('type-node')).resolves.toEqual([
+      { id: 'model-a', assetTypeId: 'type-node', name: 'Model A' },
+    ]);
+    expect(modelStore.find).toHaveBeenCalledWith({ assetTypeId: 'type-node' });
+    expect(query.select).toHaveBeenCalledWith('id assetTypeId name');
+    expect(query.sort).toHaveBeenCalledWith({ id: 1 });
+  });
 });
 /* eslint-enable @typescript-eslint/require-await */
