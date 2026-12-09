@@ -31,7 +31,31 @@ RUN node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('pa
 RUN --mount=type=cache,target=/root/.cache/node/corepack \
     HUSKY=0 corepack pnpm install --prod --frozen-lockfile
 
-FROM ${RUNTIME_IMAGE} AS runtime
+# Temporary Debian security overlay for CVE-2026-136270 (DSA-6693-1).
+# Remove this stage and its runtime COPY when the pinned Distroless image
+# includes libc6 >= 2.41-12+deb13u6.
+FROM ${RUNTIME_IMAGE} AS runtime-base
+
+FROM ${BUILD_IMAGE} AS glibc-security
+
+WORKDIR /tmp/glibc-security
+COPY --from=runtime-base /var/lib/dpkg/status.d/libc6 /tmp/runtime-libc6-status
+
+RUN set -eux; \
+    grep -Fx 'Version: 2.41-12+deb13u5' /tmp/runtime-libc6-status; \
+    apt-get update; \
+    apt-get download libc6=2.41-12+deb13u6; \
+    set -- libc6_*.deb; \
+    test "$#" -eq 1; \
+    test "$(dpkg-deb --field "$1" Version)" = '2.41-12+deb13u6'; \
+    dpkg-deb --extract "$1" /glibc-patch; \
+    mkdir -p /glibc-patch/var/lib/dpkg/status.d; \
+    { dpkg-deb --field "$1"; printf 'Status: install ok installed\n'; } \
+        > /glibc-patch/var/lib/dpkg/status.d/libc6
+
+FROM runtime-base AS runtime
+
+COPY --from=glibc-security /glibc-patch/ /
 
 ENV NODE_ENV=production
 WORKDIR /app
