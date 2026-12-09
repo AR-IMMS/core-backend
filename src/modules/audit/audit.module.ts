@@ -21,10 +21,11 @@ import {
 } from './infrastructure/mongodb/mongo-audit-record.store';
 import { AUDIT_RECORD_STORE_PORT } from './infrastructure/mongodb/audit-record-store.port.token';
 import { AuditController } from './presentation/audit.controller';
+import { FleetAuditController } from './presentation/fleet-audit.controller';
 
 /** Composes Audit's internal consumer and append-only MongoDB adapter. */
 @Module({
-  controllers: [AuditController],
+  controllers: [AuditController, FleetAuditController],
   imports: [
     PermissionCatalogModule,
     MongooseModule.forFeature([

@@ -18,7 +18,7 @@ export class InstallationListDto extends createZodDto(
     .object({
       ...page,
       cursor: canonicalUuid.optional(),
-      status: z.enum(['ACTIVE', 'REVOKED']).optional(),
+      trust_status: z.enum(['ACTIVE', 'REVOKED']).optional(),
     })
     .strict(),
 ) {}
@@ -27,19 +27,27 @@ export class BindingListDto extends createZodDto(
     .object({
       ...page,
       cursor: id.optional(),
-      installation_id: canonicalUuid.optional(),
-      status: z.enum(['active', 'revoked']).optional(),
+      agent_id: canonicalUuid.optional(),
+      association_status: z.enum(['ACTIVE', 'REVOKED']).optional(),
     })
     .strict(),
 ) {}
 export class BindingParamsDto extends createZodDto(
-  z.object({ bindingId: binding }).strict(),
+  z.object({ associationId: binding }).strict(),
 ) {}
 export class InstallationParamsDto extends createZodDto(
-  z.object({ installationId: canonicalUuid }).strict(),
+  z.object({ agentId: canonicalUuid }).strict(),
 ) {}
 export class OperationParamsDto extends createZodDto(
-  z.object({ operationId: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+  z
+    .object({
+      operationId: z
+        .string()
+        .regex(
+          /^(?:[a-f0-9]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/,
+        ),
+    })
+    .strict(),
 ) {}
 export class InvitationParamsDto extends createZodDto(
   z.object({ invitationId: id }).strict(),

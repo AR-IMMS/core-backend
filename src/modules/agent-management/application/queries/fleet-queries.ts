@@ -58,8 +58,8 @@ export class GetFleetInvitationUseCase {
       operation_id: op.operationId,
       node_id: op.nodeId,
       status,
-      installation_id: installationId ?? null,
-      binding_id:
+      agent_id: installationId ?? null,
+      asset_association_id:
         op.status === 'BOUND' || op.status === 'REVOKED'
           ? `fleet:${invitationId}`
           : null,
@@ -71,11 +71,11 @@ export class GetFleetInvitationUseCase {
 /** Project business binding history without exposing technical generation IDs. */
 export function bindingView(binding: AgentBinding) {
   return {
-    binding_id: binding.bindingId,
+    asset_association_id: binding.bindingId,
     invitation_id: binding.invitationId,
-    installation_id: binding.installationId,
+    agent_id: binding.installationId,
     node_id: binding.nodeId,
-    status: binding.status,
+    association_status: binding.status === 'active' ? 'ACTIVE' : 'REVOKED',
     created_at: binding.createdAt.toISOString(),
     revoked_at: binding.revokedAt?.toISOString() ?? null,
     revocation_operation_id: binding.revocationOperationId ?? null,
@@ -146,12 +146,18 @@ export class FleetInstallationQueries {
         ? byNode.get(item.nodeId as AssetId)
         : undefined;
       return {
-        installation_id: item.installationId,
-        status: item.status,
+        agent_id: item.installationId,
+        trust_status: item.status,
         node: item.nodeId
           ? { id: item.nodeId, name: asset?.name ?? null }
           : null,
-        binding: exact ? { id: exact.bindingId, status: exact.status } : null,
+        asset_association: exact
+          ? {
+              asset_association_id: exact.bindingId,
+              association_status:
+                exact.status === 'active' ? 'ACTIVE' : 'REVOKED',
+            }
+          : null,
       };
     });
   }

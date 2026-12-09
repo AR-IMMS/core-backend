@@ -102,11 +102,11 @@ async function main() {
           for (const [path, method] of [
             ['invitations', 'POST'],
             ['invitations/missing', 'GET'],
-            ['installations', 'GET'],
-            ['installations/00000000-0000-4000-8000-000000000000', 'GET'],
-            ['bindings', 'GET'],
-            ['bindings/fleet:missing', 'GET'],
-            ['bindings/fleet:missing/unlink', 'POST'],
+            ['agents', 'GET'],
+            ['agents/00000000-0000-4000-8000-000000000000', 'GET'],
+            ['asset-associations', 'GET'],
+            ['asset-associations/fleet:missing', 'GET'],
+            ['asset-associations/fleet:missing/unlink', 'POST'],
             [`operations/${'0'.repeat(64)}`, 'GET'],
           ]) {
             const init = {
@@ -118,12 +118,12 @@ async function main() {
             await api(path, 401, init, '');
             await api(path, 403, init, limited);
           }
-          await api('installations?limit=51', 400);
-          await api('bindings?status=UNKNOWN', 400);
+          await api('agents?limit=51', 400);
+          await api('asset-associations?association_status=UNKNOWN', 400);
           await api('operations/invalid', 400);
-          await api('installations/invalid', 400);
-          await api('bindings/fleet:missing', 404);
-          await api('installations/00000000-0000-4000-8000-000000000000', 404);
+          await api('agents/invalid', 400);
+          await api('asset-associations/fleet:missing', 404);
+          await api('agents/00000000-0000-4000-8000-000000000000', 404);
           await api('invitations/missing', 404);
           await api(`operations/${'0'.repeat(64)}`, 404);
           await eventPost({ payload: 'e30', signature: '0'.repeat(64) }, 403);
@@ -219,14 +219,17 @@ async function main() {
         'fact.resource.sequence': 1,
       };
       await scenario('automatic binding and all resource reads', async () => {
-        const binding = await read(`bindings/${bindingId}`);
-        assert.equal(binding.status, 'active');
-        const installation = await read(`installations/${first.agentId}`);
-        assert.equal(record(installation.binding).id, bindingId);
+        const binding = await read(`asset-associations/${bindingId}`);
+        assert.equal(binding.association_status, 'ACTIVE');
+        const installation = await read(`agents/${first.agentId}`);
+        assert.equal(
+          record(installation.asset_association).asset_association_id,
+          bindingId,
+        );
         assert.equal(record(installation.node).id, node);
         for (const path of [
-          `installations?node_id=${node}&status=ACTIVE&limit=1`,
-          `bindings?node_id=${node}&status=active&limit=1`,
+          `agents?node_id=${node}&trust_status=ACTIVE&limit=1`,
+          `asset-associations?node_id=${node}&association_status=ACTIVE&limit=1`,
         ]) {
           const page = await api(path);
           assert(Array.isArray(page.data) && page.data.length === 1);
@@ -245,7 +248,9 @@ async function main() {
         async () => {
           const replies = await Promise.all(
             Array.from({ length: 4 }, () =>
-              api(`bindings/${bindingId}/unlink`, 202, { method: 'POST' }),
+              api(`asset-associations/${bindingId}/unlink`, 202, {
+                method: 'POST',
+              }),
             ),
           );
           const op = text(record(replies[0].data).operation_id);
@@ -256,13 +261,16 @@ async function main() {
             async () => (await read(`operations/${op}`)).status === 'COMPLETED',
             120_000,
           );
-          assert.equal((await read(`bindings/${bindingId}`)).status, 'revoked');
+          assert.equal(
+            (await read(`asset-associations/${bindingId}`)).association_status,
+            'REVOKED',
+          );
           assert.equal(
             (await read(`invitations/${primary.id}`)).status,
             'REVOKED',
           );
           assert.equal(
-            (await read(`installations/${first.agentId}`)).status,
+            (await read(`agents/${first.agentId}`)).trust_status,
             'REVOKED',
           );
           await assertPair(fleet, first, 'REVOKED');
@@ -296,14 +304,19 @@ async function main() {
           const replacementBinding = await waitBound(replacement);
           const before = await nodeSnapshot(fleet, node);
           await replayEvent('HISTORICAL');
-          const duplicate = await api(`bindings/${bindingId}/unlink`, 202, {
-            method: 'POST',
-          });
+          const duplicate = await api(
+            `asset-associations/${bindingId}/unlink`,
+            202,
+            {
+              method: 'POST',
+            },
+          );
           assert.equal(record(duplicate.data).operation_id, op);
           assert.deepEqual(await nodeSnapshot(fleet, node), before);
           assert.equal(
-            (await read(`bindings/${replacementBinding}`)).status,
-            'active',
+            (await read(`asset-associations/${replacementBinding}`))
+              .association_status,
+            'ACTIVE',
           );
           await assertPair(fleet, replacement, 'ACTIVE');
           assert.equal(
@@ -312,16 +325,16 @@ async function main() {
               .countDocuments(audit),
             1,
           );
-          const page = await api(`bindings?node_id=${node}&limit=1`);
+          const page = await api(`asset-associations?node_id=${node}&limit=1`);
           assert(Array.isArray(page.data) && page.data.length === 1);
           const cursor = text(record(page.pagination).next_cursor);
           const second = await api(
-            `bindings?node_id=${node}&limit=1&cursor=${encodeURIComponent(cursor)}`,
+            `asset-associations?node_id=${node}&limit=1&cursor=${encodeURIComponent(cursor)}`,
           );
           assert(Array.isArray(second.data) && second.data.length === 1);
           assert.notEqual(
-            record(page.data[0]).binding_id,
-            record(second.data[0]).binding_id,
+            record(page.data[0]).asset_association_id,
+            record(second.data[0]).asset_association_id,
           );
         },
       );

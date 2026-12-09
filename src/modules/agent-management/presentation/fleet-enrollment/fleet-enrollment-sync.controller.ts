@@ -43,7 +43,7 @@ export class FleetEnrollmentSyncController {
   ) {}
 
   @Post(':invitationId/synchronize')
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({
     summary: 'Synchronize Fleet registration into Core Node binding',
   })
@@ -64,10 +64,8 @@ export class FleetEnrollmentSyncController {
         invitation_id: result.invitationId,
         node_id: result.nodeId,
         status: result.status,
-        ...(result.installationId
-          ? { installation_id: result.installationId }
-          : {}),
-        ...(result.bindingId ? { binding_id: result.bindingId } : {}),
+        ...(result.installationId ? { agent_id: result.installationId } : {}),
+        ...(result.bindingId ? { asset_association_id: result.bindingId } : {}),
       };
     } catch (error) {
       if (error instanceof FleetNotFoundError) throw new NotFoundException();

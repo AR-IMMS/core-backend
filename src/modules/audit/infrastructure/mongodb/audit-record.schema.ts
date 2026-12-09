@@ -1,6 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Schema as MongooseSchema } from 'mongoose';
 
+import {
+  FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR,
+  FLEET_AUDIT_PRODUCER,
+} from '@modules/agent-management/contracts';
 import type { AuditActor } from '@platform/events';
 import type { AuditChange, AuditRecord } from '../../domain/audit-record';
 
@@ -84,4 +88,25 @@ AuditRecordSchema.index(
 AuditRecordSchema.index(
   { 'resource.type': 1, 'resource.id': 1, occurredAt: -1 },
   { name: 'ix_audit_record_resource_time' },
+);
+
+AuditRecordSchema.index(
+  { 'changes.after': 1, occurredAt: -1, eventId: -1 },
+  {
+    name: 'ix_audit_record_fleet_agent_time',
+    partialFilterExpression: {
+      producer: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.producer,
+      'resource.type': FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.resourceType,
+    },
+  },
+);
+
+AuditRecordSchema.index(
+  { 'changes.after': 1, occurredAt: -1, eventId: -1 },
+  {
+    name: 'ix_audit_record_fleet_events_time',
+    partialFilterExpression: {
+      producer: FLEET_AUDIT_PRODUCER,
+    },
+  },
 );

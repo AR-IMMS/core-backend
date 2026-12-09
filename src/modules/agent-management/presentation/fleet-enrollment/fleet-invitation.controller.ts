@@ -71,7 +71,7 @@ export class FleetInvitationController {
   ) {}
 
   @Get(':invitationId')
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:read')
   @ApiOperation({
     summary: 'Read enrollment progress without mutating the binding',
   })
@@ -91,7 +91,7 @@ export class FleetInvitationController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Request a Fleet enrollment invitation for a Node' })
   @ApiHeader({
     name: 'Idempotency-Key',
@@ -138,9 +138,7 @@ export class FleetInvitationController {
         ...(result.invitationToken
           ? { invitation_token: result.invitationToken }
           : {}),
-        ...(result.installationId
-          ? { installation_id: result.installationId }
-          : {}),
+        ...(result.installationId ? { agent_id: result.installationId } : {}),
       };
     } catch (error) {
       if (error instanceof AgentNodeNotFoundError)

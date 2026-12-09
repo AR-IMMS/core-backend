@@ -4,14 +4,35 @@ import { readFileSync } from 'node:fs';
 import { FLEET_INVITATION_PORT } from '../../application/ports/fleet/fleet-invitation.port';
 import { FLEET_INSTALLATION_PORT } from '../../application/ports/fleet/fleet-installation.port';
 import { FLEET_NODE_ENROLLMENT_GATE_PORT } from '../../application/ports/fleet/fleet-node-enrollment-gate.port';
+import {
+  FLEET_CONFIGURATION_PORT,
+  type FleetConfigurationPort,
+} from '../../application/ports/fleet/fleet-configuration.port';
+import {
+  FLEET_ROLLOUT_PORT,
+  type FleetRolloutPort,
+} from '../../application/ports/fleet/fleet-rollout.port';
+import {
+  FLEET_OPERATIONS_PORT,
+  type FleetOperationsPort,
+} from '../../application/ports/fleet/fleet-operations.port';
+import {
+  FLEET_RUNTIME_PORT,
+  type FleetRuntimePort,
+} from '../../application/ports/fleet/fleet-runtime.port';
 import { FleetGrpcClient } from './fleet-grpc-client';
 import { FleetInvitationGrpcAdapter } from './fleet-invitation.grpc-adapter';
 import { FleetInstallationGrpcAdapter } from './fleet-installation.grpc-adapter';
 import { FleetNodeEnrollmentGateGrpcAdapter } from './fleet-node-enrollment-gate.grpc-adapter';
+import { FleetConfigurationGrpcAdapter } from './fleet-configuration.grpc-adapter';
+import { FleetRolloutGrpcAdapter } from './fleet-rollout.grpc-adapter';
+import { FleetOperationsGrpcAdapter } from './fleet-operations.grpc-adapter';
+import { FleetRuntimeGrpcAdapter } from './fleet-runtime.grpc-adapter';
 import {
   DisabledFleetInvitationPort,
   DisabledFleetInstallationPort,
   DisabledFleetNodeEnrollmentGatePort,
+  disabledFleetProxy,
 } from './disabled-fleet-ports';
 import { FLEET_INSTALLATION_LIST_PORT } from '../../application/queries/fleet-read.port';
 import { FleetUnavailableError } from '../../application/ports/fleet/fleet-errors';
@@ -81,12 +102,80 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
           : new DisabledFleetNodeEnrollmentGatePort(),
       inject: [FleetGrpcClient],
     },
+    {
+      provide: FLEET_CONFIGURATION_PORT,
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetConfigurationGrpcAdapter(grpcClient)
+          : disabledFleetProxy<FleetConfigurationPort>([
+              'createRevision',
+              'getRevision',
+              'listRevisions',
+              'validateConfig',
+              'listCatalogComponents',
+              'listTemplates',
+              'instantiateTemplate',
+              'composeRevision',
+            ]),
+      inject: [FleetGrpcClient],
+    },
+    {
+      provide: FLEET_ROLLOUT_PORT,
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetRolloutGrpcAdapter(grpcClient)
+          : disabledFleetProxy<FleetRolloutPort>([
+              'getAssignment',
+              'assignAgent',
+              'rollbackAgent',
+              'releaseManualOwnership',
+              'createDeployment',
+              'listDeployments',
+              'getDeployment',
+              'rollbackDeploymentTarget',
+              'createPolicy',
+              'listPolicies',
+              'getPolicy',
+              'updatePolicy',
+              'deletePolicy',
+            ]),
+      inject: [FleetGrpcClient],
+    },
+    {
+      provide: FLEET_OPERATIONS_PORT,
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetOperationsGrpcAdapter(grpcClient)
+          : disabledFleetProxy<FleetOperationsPort>([
+              'captureSnapshot',
+              'previewProcessor',
+              'getAgentDiagnostics',
+              'restartCollector',
+              'getRestartOperation',
+            ]),
+      inject: [FleetGrpcClient],
+    },
+    {
+      provide: FLEET_RUNTIME_PORT,
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetRuntimeGrpcAdapter(grpcClient)
+          : disabledFleetProxy<FleetRuntimePort>([
+              'getAgentRuntime',
+              'checkCompatibility',
+            ]),
+      inject: [FleetGrpcClient],
+    },
   ],
   exports: [
     FLEET_INSTALLATION_LIST_PORT,
     FLEET_INVITATION_PORT,
     FLEET_INSTALLATION_PORT,
     FLEET_NODE_ENROLLMENT_GATE_PORT,
+    FLEET_CONFIGURATION_PORT,
+    FLEET_ROLLOUT_PORT,
+    FLEET_OPERATIONS_PORT,
+    FLEET_RUNTIME_PORT,
   ],
 })
 export class FleetManagerAdapterModule {}

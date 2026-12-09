@@ -1,0 +1,136 @@
+import type { FleetActorContext } from './fleet.types';
+
+export interface ComponentRefView {
+  readonly kind: string;
+  readonly type: string;
+}
+
+export type RevisionSourceView = 'RAW_YAML' | 'COMPOSER' | 'UNSPECIFIED';
+export type RevisionStatusView = 'VALIDATED' | 'UNSPECIFIED';
+
+export interface RevisionView {
+  readonly revision_id: string;
+  readonly sha256: string;
+  readonly raw_yaml?: string;
+  readonly required_components: readonly ComponentRefView[];
+  readonly source: RevisionSourceView;
+  readonly status: RevisionStatusView;
+  readonly description?: string;
+  readonly created_by: string;
+  readonly created_at: string;
+}
+
+export interface CreateRevisionResult {
+  readonly revision: RevisionView;
+  readonly deduplicated: boolean;
+}
+
+export interface ListRevisionsResult {
+  readonly items: readonly RevisionView[];
+  readonly next_cursor: string | null;
+}
+
+export interface ValidateConfigResult {
+  readonly valid: boolean;
+  readonly required_components: readonly ComponentRefView[];
+  readonly diagnostics: readonly string[];
+}
+
+export interface CatalogComponentView {
+  readonly kind: string;
+  readonly type: string;
+  readonly display_name: string;
+  readonly description: string;
+  readonly supported_signals: readonly string[];
+  readonly json_schema: unknown;
+  readonly supervisor_managed: boolean;
+}
+
+export interface ListCatalogComponentsResult {
+  readonly catalog_version: string;
+  readonly items: readonly CatalogComponentView[];
+}
+
+export interface IntegrationTemplateSummaryView {
+  readonly template_id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly params_schema: unknown;
+  readonly required_components: readonly ComponentRefView[];
+}
+
+export interface ListTemplatesResult {
+  readonly items: readonly IntegrationTemplateSummaryView[];
+  readonly next_cursor: string | null;
+}
+
+export interface InstantiateTemplateResult {
+  readonly draft_json: unknown;
+  readonly raw_yaml_preview: string;
+  readonly required_components: readonly ComponentRefView[];
+}
+
+export interface ComposeRevisionResult {
+  readonly valid: boolean;
+  readonly raw_yaml: string;
+  readonly required_components: readonly ComponentRefView[];
+  readonly diagnostics: readonly string[];
+  readonly revision?: RevisionView;
+  readonly deduplicated?: boolean;
+}
+
+export interface FleetConfigurationPort {
+  createRevision(
+    input: { readonly rawYaml: string; readonly description?: string },
+    actor: FleetActorContext,
+  ): Promise<CreateRevisionResult>;
+
+  getRevision(
+    revisionId: string,
+    actor: FleetActorContext,
+  ): Promise<RevisionView>;
+
+  listRevisions(
+    query: {
+      readonly cursor?: string;
+      readonly limit?: number;
+      readonly source?: 'RAW_YAML' | 'COMPOSER';
+    },
+    actor: FleetActorContext,
+  ): Promise<ListRevisionsResult>;
+
+  validateConfig(
+    rawYaml: string,
+    actor: FleetActorContext,
+  ): Promise<ValidateConfigResult>;
+
+  listCatalogComponents(
+    kind: string | undefined,
+    actor: FleetActorContext,
+  ): Promise<ListCatalogComponentsResult>;
+
+  listTemplates(
+    query: { readonly cursor?: string; readonly limit?: number },
+    actor: FleetActorContext,
+  ): Promise<ListTemplatesResult>;
+
+  instantiateTemplate(
+    input: {
+      readonly templateId: string;
+      readonly paramsJson: string;
+      readonly inheritLive?: boolean;
+    },
+    actor: FleetActorContext,
+  ): Promise<InstantiateTemplateResult>;
+
+  composeRevision(
+    input: {
+      readonly composerJson: string;
+      readonly dryRun: boolean;
+      readonly description?: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<ComposeRevisionResult>;
+}
+
+export const FLEET_CONFIGURATION_PORT = Symbol('FLEET_CONFIGURATION_PORT');

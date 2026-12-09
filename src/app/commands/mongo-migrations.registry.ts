@@ -1,4 +1,5 @@
 import { IAM_MONGO_MIGRATIONS } from '@modules/iam/migrations';
+import { AUDIT_MONGO_MIGRATIONS } from '@modules/audit/migrations';
 import { ASSET_TOPOLOGY_MONGO_MIGRATIONS } from '@modules/asset-topology/migrations';
 import { AGENT_MANAGEMENT_MONGO_MIGRATIONS } from '@modules/agent-management/migrations';
 import type { MongoMigration } from '@platform/database/mongodb/migrations/mongo-migration';
@@ -7,6 +8,7 @@ import type { MongoMigration } from '@platform/database/mongodb/migrations/mongo
 // Import the migrations from their respective modules and add them to this array.
 export const APPLICATION_MONGO_MIGRATIONS: readonly MongoMigration[] = [
   ...IAM_MONGO_MIGRATIONS,
+  ...AUDIT_MONGO_MIGRATIONS,
   ...ASSET_TOPOLOGY_MONGO_MIGRATIONS,
   ...AGENT_MANAGEMENT_MONGO_MIGRATIONS,
 ];

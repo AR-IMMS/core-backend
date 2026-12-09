@@ -1,3 +1,9 @@
+import {
+  FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR,
+  FLEET_AUDIT_AGENT_ID_FIELD,
+  FLEET_AUDIT_PRODUCER,
+  FLEET_AUDIT_REVISION_ID_FIELD,
+} from '@modules/agent-management/contracts';
 import type { AuditRecordStorePort } from '../../application/ports/audit-record-store.port';
 import type { AuditRecordQueryStorePort } from '../../application/ports/audit-record-query-store.port';
 import type { AuditRecord } from '../../domain/audit-record';
@@ -93,6 +99,7 @@ function buildAuditRecordFilter(
     occurredAt.$lte = query.filters.occurredTo;
   }
   if (Object.keys(occurredAt).length > 0) filter['occurredAt'] = occurredAt;
+  if (query.filters.producer) filter['producer'] = query.filters.producer;
   if (query.filters.actorId) filter['actor.id'] = query.filters.actorId;
   if (query.filters.action) filter['action'] = query.filters.action;
   if (query.filters.resourceType) {
@@ -102,6 +109,54 @@ function buildAuditRecordFilter(
     filter['resource.id'] = query.filters.resourceId;
   if (query.filters.requestId) {
     filter['context.request_id'] = query.filters.requestId;
+  }
+  const andConditions: Record<string, unknown>[] = [];
+  if (query.filters.agentId) {
+    andConditions.push(
+      { producer: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.producer },
+      {
+        'resource.type': FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.resourceType,
+      },
+      {
+        action: {
+          $in: [...FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.actions],
+        },
+      },
+      {
+        changes: {
+          $elemMatch: {
+            field: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.agentIdField,
+            after: query.filters.agentId,
+          },
+        },
+      },
+    );
+  }
+  if (query.filters.fleetAgentId) {
+    andConditions.push(
+      { producer: FLEET_AUDIT_PRODUCER },
+      {
+        changes: {
+          $elemMatch: {
+            field: FLEET_AUDIT_AGENT_ID_FIELD,
+            after: query.filters.fleetAgentId,
+          },
+        },
+      },
+    );
+  }
+  if (query.filters.revisionId) {
+    andConditions.push({
+      changes: {
+        $elemMatch: {
+          field: FLEET_AUDIT_REVISION_ID_FIELD,
+          after: query.filters.revisionId,
+        },
+      },
+    });
+  }
+  if (andConditions.length > 0) {
+    filter.$and = andConditions;
   }
   if (query.cursor) {
     filter.$or = [

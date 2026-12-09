@@ -579,6 +579,16 @@ export class UserAdministrationService {
       'asset:manage': 'Create, update, and remove assets and mappings',
       'agent:manage':
         'Issue Agent bootstrap tokens and manage Agent enrollment',
+      'fleet:read':
+        'Inspect Fleet agents, revisions, deployments, diagnostics, policies, and audit trails',
+      'fleet:config:write':
+        'Create, validate, instantiate templates, and compile Fleet Collector configuration revisions',
+      'fleet:rollout:execute':
+        'Assign, rollback, release manual locks, and orchestrate Fleet bulk deployments',
+      'fleet:ops:execute':
+        'Capture live telemetry snapshots, run isolated previews, and restart Collector instances',
+      'fleet:policy:write':
+        'Create, update, enable, disable, and delete Fleet reconciliation policies',
       'monitoring:read': 'View monitoring status, metrics, and alerts',
       'monitoring:manage': 'Manage monitoring configuration and alert rules',
       'incident:read': 'View incidents, episodes, and evidence',

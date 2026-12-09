@@ -1,0 +1,637 @@
+import type { OnModuleDestroy } from '@nestjs/common';
+import {
+  AssignmentState,
+  DeploymentStatus,
+  DeploymentTargetState,
+  ManagedBy,
+  RolloutServiceClient,
+  type AssignAgentResponse,
+  type Assignment,
+  type CreateDeploymentResponse,
+  type CreatePolicyResponse,
+  type DeletePolicyResponse,
+  type Deployment,
+  type DeploymentSummaryItem,
+  type DeploymentTarget,
+  type GetAssignmentResponse,
+  type GetDeploymentResponse,
+  type GetPolicyResponse,
+  type ListDeploymentsResponse,
+  type ListPoliciesResponse,
+  type Policy,
+  type ReleaseManualOwnershipResponse,
+  type RollbackAgentResponse,
+  type RollbackDeploymentTargetResponse,
+  type UpdatePolicyResponse,
+} from '@/generated-fleet/fleet/rollout/v1/rollout';
+import type {
+  AssignmentView,
+  CreateDeploymentResult,
+  DeploymentTargetView,
+  DeploymentView,
+  FleetRolloutPort,
+  ListDeploymentsResult,
+  ListPoliciesResult,
+  PolicyEvaluationResult,
+  PolicyView,
+  RollbackDeploymentTargetResult,
+} from '../../application/ports/fleet/fleet-rollout.port';
+import type { FleetActorContext } from '../../application/ports/fleet/fleet.types';
+import { FleetGrpcClient } from './fleet-grpc-client';
+
+export class FleetRolloutGrpcAdapter
+  implements FleetRolloutPort, OnModuleDestroy
+{
+  private readonly stub: RolloutServiceClient | null;
+
+  constructor(
+    private readonly client: FleetGrpcClient,
+    stub?: RolloutServiceClient,
+  ) {
+    this.stub =
+      stub ??
+      client.createServiceClient(
+        (target, creds, opts) => new RolloutServiceClient(target, creds, opts),
+      );
+  }
+
+  onModuleDestroy(): void {
+    this.stub?.close();
+  }
+
+  async getAssignment(
+    agentId: string,
+    actor: FleetActorContext,
+  ): Promise<AssignmentView> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      GetAssignmentResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) => stub.getAssignment({ agentId }, md, opts, cb),
+      { actor, readOnly: true, retryable: true },
+    );
+    return mapAssignment(res.assignment);
+  }
+
+  async assignAgent(
+    input: {
+      readonly agentId: string;
+      readonly revisionId: string;
+      readonly idempotencyKey: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<AssignmentView> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      AssignAgentResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.assignAgent(
+          {
+            agentId: input.agentId,
+            revisionId: input.revisionId,
+            idempotencyKey: input.idempotencyKey,
+          },
+          md,
+          opts,
+          cb,
+        ),
+      {
+        actor: { ...actor, idempotencyKey: input.idempotencyKey },
+        readOnly: false,
+        retryable: false,
+      },
+    );
+    return mapAssignment(res.assignment);
+  }
+
+  async rollbackAgent(
+    input: {
+      readonly agentId: string;
+      readonly targetRevisionId?: string;
+      readonly idempotencyKey: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<AssignmentView> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      RollbackAgentResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.rollbackAgent(
+          {
+            agentId: input.agentId,
+            targetRevisionId: input.targetRevisionId ?? '',
+            idempotencyKey: input.idempotencyKey,
+          },
+          md,
+          opts,
+          cb,
+        ),
+      {
+        actor: { ...actor, idempotencyKey: input.idempotencyKey },
+        readOnly: false,
+        retryable: false,
+      },
+    );
+    return mapAssignment(res.assignment);
+  }
+
+  async releaseManualOwnership(
+    agentId: string,
+    actor: FleetActorContext,
+  ): Promise<AssignmentView> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      ReleaseManualOwnershipResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.releaseManualOwnership(
+          { agentId, idempotencyKey: actor.idempotencyKey ?? '' },
+          md,
+          opts,
+          cb,
+        ),
+      { actor, readOnly: false, retryable: false },
+    );
+    return mapAssignment(res.assignment);
+  }
+
+  async createDeployment(
+    input: {
+      readonly revisionId: string;
+      readonly targetAgentIds: readonly string[];
+      readonly forceOverride?: boolean;
+      readonly idempotencyKey: string;
+      readonly targetQuery?: string;
+      readonly canaryPercent?: number;
+      readonly strategy?: string;
+      readonly scheduledAt?: Date;
+    },
+    actor: FleetActorContext,
+  ): Promise<CreateDeploymentResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      CreateDeploymentResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.createDeployment(
+          {
+            revisionId: input.revisionId,
+            targetAgentIds: [...input.targetAgentIds],
+            forceOverride: input.forceOverride ?? false,
+            idempotencyKey: input.idempotencyKey,
+            targetQuery: input.targetQuery ?? '',
+            canaryPercent: input.canaryPercent ?? 0,
+            strategy: input.strategy ?? '',
+            scheduledAt: input.scheduledAt,
+          },
+          md,
+          opts,
+          cb,
+        ),
+      {
+        actor: { ...actor, idempotencyKey: input.idempotencyKey },
+        readOnly: false,
+        retryable: false,
+      },
+    );
+    return {
+      deployment: mapDeployment(res.deployment),
+      deduplicated: res.deduplicated,
+    };
+  }
+
+  async listDeployments(
+    query: {
+      readonly cursor?: string;
+      readonly limit?: number;
+      readonly status?: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<ListDeploymentsResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      ListDeploymentsResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.listDeployments(
+          {
+            cursor: query.cursor ?? '',
+            limit: query.limit ?? 20,
+            status: toProtoDeploymentStatus(query.status),
+          },
+          md,
+          opts,
+          cb,
+        ),
+      { actor, readOnly: true, retryable: true },
+    );
+    return {
+      items: res.items.map(mapDeploymentSummaryItem),
+      next_cursor: res.nextCursor || null,
+    };
+  }
+
+  async getDeployment(
+    deploymentId: string,
+    actor: FleetActorContext,
+  ): Promise<DeploymentView> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      GetDeploymentResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.getDeployment({ deploymentId }, md, opts, cb),
+      { actor, readOnly: true, retryable: true },
+    );
+    return mapDeployment(res.deployment);
+  }
+
+  async rollbackDeploymentTarget(
+    input: {
+      readonly deploymentId: string;
+      readonly agentId: string;
+      readonly idempotencyKey: string;
+      readonly atomicAll?: boolean;
+    },
+    actor: FleetActorContext,
+  ): Promise<RollbackDeploymentTargetResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      RollbackDeploymentTargetResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.rollbackDeploymentTarget(
+          {
+            deploymentId: input.deploymentId,
+            agentId: input.agentId,
+            idempotencyKey: input.idempotencyKey,
+            atomicAll: input.atomicAll ?? false,
+          },
+          md,
+          opts,
+          cb,
+        ),
+      {
+        actor: { ...actor, idempotencyKey: input.idempotencyKey },
+        readOnly: false,
+        retryable: false,
+      },
+    );
+    return {
+      deployment_id: res.deploymentId,
+      agent_id: res.agentId,
+      target_state: mapTargetState(res.targetState),
+      ...(res.assignment ? { assignment: mapAssignment(res.assignment) } : {}),
+    };
+  }
+
+  async createPolicy(
+    input: {
+      readonly name: string;
+      readonly selector: Readonly<Record<string, string>>;
+      readonly desiredRevisionId: string;
+      readonly enabled: boolean;
+      readonly idempotencyKey?: string;
+      readonly selectorCel?: string;
+      readonly priority?: number;
+      readonly remediationScript?: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<PolicyEvaluationResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      CreatePolicyResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.createPolicy(
+          {
+            name: input.name,
+            selector: { ...input.selector },
+            desiredRevisionId: input.desiredRevisionId,
+            enabled: input.enabled,
+            idempotencyKey: input.idempotencyKey ?? '',
+            selectorCel: input.selectorCel ?? '',
+            priority: input.priority ?? 0,
+            remediationScript: input.remediationScript ?? '',
+          },
+          md,
+          opts,
+          cb,
+        ),
+      {
+        actor: input.idempotencyKey
+          ? { ...actor, idempotencyKey: input.idempotencyKey }
+          : actor,
+        readOnly: false,
+        retryable: false,
+      },
+    );
+    return {
+      policy: mapPolicy(res.policy),
+      matched_agents: [...res.matchedAgents],
+      conflict_agents: [...res.conflictAgents],
+      overridden_manual_agents: [...res.overriddenManualAgents],
+    };
+  }
+
+  async listPolicies(
+    query: {
+      readonly cursor?: string;
+      readonly limit?: number;
+      readonly enabled?: boolean;
+    },
+    actor: FleetActorContext,
+  ): Promise<ListPoliciesResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      ListPoliciesResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.listPolicies(
+          {
+            cursor: query.cursor ?? '',
+            limit: query.limit ?? 20,
+            ...(query.enabled !== undefined ? { enabled: query.enabled } : {}),
+          },
+          md,
+          opts,
+          cb,
+        ),
+      { actor, readOnly: true, retryable: true },
+    );
+    return {
+      items: res.items.map((item) => ({
+        policy: mapPolicy(item.policy),
+        matched_count: item.matchedCount,
+        conflict_count: item.conflictCount,
+        overridden_manual_count: item.overriddenManualCount,
+      })),
+      next_cursor: res.nextCursor || null,
+    };
+  }
+
+  async getPolicy(
+    policyId: string,
+    actor: FleetActorContext,
+  ): Promise<PolicyEvaluationResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      GetPolicyResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) => stub.getPolicy({ policyId }, md, opts, cb),
+      { actor, readOnly: true, retryable: true },
+    );
+    return {
+      policy: mapPolicy(res.policy),
+      matched_agents: [...res.matchedAgents],
+      conflict_agents: [...res.conflictAgents],
+      overridden_manual_agents: [...res.overriddenManualAgents],
+    };
+  }
+
+  async updatePolicy(
+    input: {
+      readonly policyId: string;
+      readonly name?: string;
+      readonly selector?: Readonly<Record<string, string>>;
+      readonly clearSelector?: boolean;
+      readonly desiredRevisionId?: string;
+      readonly enabled?: boolean;
+      readonly selectorCel?: string;
+      readonly priority?: number;
+      readonly remediationScript?: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<PolicyEvaluationResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      UpdatePolicyResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.updatePolicy(
+          {
+            policyId: input.policyId,
+            name: input.name ?? '',
+            selector: input.selector ? { ...input.selector } : {},
+            clearSelector: input.clearSelector ?? false,
+            desiredRevisionId: input.desiredRevisionId ?? '',
+            ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+            selectorCel: input.selectorCel ?? '',
+            priority: input.priority ?? 0,
+            remediationScript: input.remediationScript ?? '',
+          },
+          md,
+          opts,
+          cb,
+        ),
+      { actor, readOnly: false, retryable: false },
+    );
+    return {
+      policy: mapPolicy(res.policy),
+      matched_agents: [...res.matchedAgents],
+      conflict_agents: [...res.conflictAgents],
+      overridden_manual_agents: [...res.overriddenManualAgents],
+    };
+  }
+
+  async deletePolicy(
+    policyId: string,
+    actor: FleetActorContext,
+  ): Promise<void> {
+    await this.client.invokeGateway<RolloutServiceClient, DeletePolicyResponse>(
+      this.stub,
+      (stub, md, opts, cb) => stub.deletePolicy({ policyId }, md, opts, cb),
+      { actor, readOnly: false, retryable: false },
+    );
+  }
+}
+
+function mapManagedBy(v: ManagedBy): string {
+  switch (v) {
+    case ManagedBy.MANAGED_BY_MANUAL:
+      return 'MANUAL';
+    case ManagedBy.MANAGED_BY_DEPLOYMENT:
+      return 'DEPLOYMENT';
+    case ManagedBy.MANAGED_BY_POLICY:
+      return 'POLICY';
+    default:
+      return 'UNSPECIFIED';
+  }
+}
+
+function mapAssignmentState(v: AssignmentState): string {
+  switch (v) {
+    case AssignmentState.ASSIGNMENT_STATE_DESIRED:
+      return 'DESIRED';
+    case AssignmentState.ASSIGNMENT_STATE_RECEIVED:
+      return 'RECEIVED';
+    case AssignmentState.ASSIGNMENT_STATE_APPLYING:
+      return 'APPLYING';
+    case AssignmentState.ASSIGNMENT_STATE_APPLIED:
+      return 'APPLIED';
+    case AssignmentState.ASSIGNMENT_STATE_EFFECTIVE:
+      return 'EFFECTIVE';
+    case AssignmentState.ASSIGNMENT_STATE_FAILED:
+      return 'FAILED';
+    case AssignmentState.ASSIGNMENT_STATE_CONFLICT:
+      return 'CONFLICT';
+    case AssignmentState.ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED:
+      return 'DRIFT_RECONCILE_HALTED';
+    default:
+      return 'UNSPECIFIED';
+  }
+}
+
+function mapDeploymentStatus(v: DeploymentStatus): string {
+  switch (v) {
+    case DeploymentStatus.DEPLOYMENT_STATUS_IN_PROGRESS:
+      return 'IN_PROGRESS';
+    case DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED:
+      return 'COMPLETED';
+    case DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES:
+      return 'COMPLETED_WITH_FAILURES';
+    default:
+      return 'UNSPECIFIED';
+  }
+}
+
+function toProtoDeploymentStatus(v: string | undefined): DeploymentStatus {
+  switch (v) {
+    case 'IN_PROGRESS':
+      return DeploymentStatus.DEPLOYMENT_STATUS_IN_PROGRESS;
+    case 'COMPLETED':
+      return DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED;
+    case 'COMPLETED_WITH_FAILURES':
+      return DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES;
+    default:
+      return DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED;
+  }
+}
+
+function mapTargetState(v: DeploymentTargetState): string {
+  switch (v) {
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE:
+      return 'PENDING_OFFLINE';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_IN_PROGRESS:
+      return 'IN_PROGRESS';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_EFFECTIVE:
+      return 'EFFECTIVE';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_FAILED:
+      return 'FAILED';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_SKIPPED:
+      return 'SKIPPED';
+    default:
+      return 'UNSPECIFIED';
+  }
+}
+
+function mapAssignment(a: Assignment | undefined): AssignmentView {
+  return {
+    agent_id: a?.agentId ?? '',
+    enrollment_id: a?.enrollmentId ?? '',
+    managed_by: mapManagedBy(a?.managedBy ?? ManagedBy.MANAGED_BY_UNSPECIFIED),
+    owner_id: a?.ownerId ?? '',
+    desired_revision_id: a?.desiredRevisionId ?? '',
+    desired_hash: a?.desiredHash ?? '',
+    ...(a?.previousRevisionId
+      ? { previous_revision_id: a.previousRevisionId }
+      : {}),
+    ...(a?.reportedHash ? { reported_hash: a.reportedHash } : {}),
+    ...(a?.effectiveHash ? { effective_hash: a.effectiveHash } : {}),
+    state: mapAssignmentState(
+      a?.state ?? AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED,
+    ),
+    ...(a?.lastError ? { last_error: a.lastError } : {}),
+    updated_by: a?.updatedBy ?? '',
+    updated_at: a?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+    ...(a?.effectiveAt ? { effective_at: a.effectiveAt.toISOString() } : {}),
+    drift_failures: a?.driftFailures ?? 0,
+    ...(a?.lastDriftAt ? { last_drift_at: a.lastDriftAt.toISOString() } : {}),
+  };
+}
+
+function mapTarget(t: DeploymentTarget): DeploymentTargetView {
+  return {
+    agent_id: t.agentId,
+    managed_by: mapManagedBy(t.managedBy),
+    state: mapTargetState(t.state),
+    ...(t.skipReason ? { skip_reason: t.skipReason } : {}),
+    ...(t.previousRevisionId
+      ? { previous_revision_id: t.previousRevisionId }
+      : {}),
+    ...(t.lastError ? { last_error: t.lastError } : {}),
+    updated_at: t.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+  };
+}
+
+function mapDeployment(d: Deployment | undefined): DeploymentView {
+  return {
+    deployment_id: d?.deploymentId ?? '',
+    revision_id: d?.revisionId ?? '',
+    revision_hash: d?.revisionHash ?? '',
+    force_override: d?.forceOverride ?? false,
+    status: mapDeploymentStatus(
+      d?.status ?? DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED,
+    ),
+    summary: {
+      total: d?.summary?.total ?? 0,
+      pending_offline: d?.summary?.pendingOffline ?? 0,
+      in_progress: d?.summary?.inProgress ?? 0,
+      effective: d?.summary?.effective ?? 0,
+      failed: d?.summary?.failed ?? 0,
+      skipped: d?.summary?.skipped ?? 0,
+    },
+    targets: (d?.targets ?? []).map(mapTarget),
+    created_by: d?.createdBy ?? '',
+    created_at: d?.createdAt?.toISOString() ?? new Date(0).toISOString(),
+    updated_at: d?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+  };
+}
+
+function mapDeploymentSummaryItem(d: DeploymentSummaryItem): DeploymentView {
+  return {
+    deployment_id: d.deploymentId,
+    revision_id: d.revisionId,
+    revision_hash: d.revisionHash,
+    force_override: d.forceOverride,
+    status: mapDeploymentStatus(d.status),
+    summary: {
+      total: d.summary?.total ?? 0,
+      pending_offline: d.summary?.pendingOffline ?? 0,
+      in_progress: d.summary?.inProgress ?? 0,
+      effective: d.summary?.effective ?? 0,
+      failed: d.summary?.failed ?? 0,
+      skipped: d.summary?.skipped ?? 0,
+    },
+    created_by: d.createdBy,
+    created_at: d.createdAt?.toISOString() ?? new Date(0).toISOString(),
+    updated_at: d.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+  };
+}
+
+function mapPolicy(p: Policy | undefined): PolicyView {
+  return {
+    policy_id: p?.policyId ?? '',
+    name: p?.name ?? '',
+    selector: { ...(p?.selector ?? {}) },
+    desired_revision_id: p?.desiredRevisionId ?? '',
+    enabled: p?.enabled ?? false,
+    created_by: p?.createdBy ?? '',
+    created_at: p?.createdAt?.toISOString() ?? new Date(0).toISOString(),
+    updated_at: p?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+  };
+}

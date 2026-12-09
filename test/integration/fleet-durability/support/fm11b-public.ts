@@ -30,7 +30,7 @@ export async function waitCore(): Promise<void> {
     'Core HTTP listener',
     async () => {
       try {
-        const response = await fetch(`${CORE_API}/fleet/bindings`, {
+        const response = await fetch(`${CORE_API}/fleet/asset-associations`, {
           signal: AbortSignal.timeout(2000),
           redirect: 'error',
         });

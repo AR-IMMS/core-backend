@@ -13,7 +13,7 @@ describe('FleetEnrollmentSyncController', () => {
       ),
     ).toEqual({
       kind: 'permissions',
-      permissions: ['agent:manage'],
+      permissions: ['fleet:rollout:execute'],
     });
   });
 
@@ -37,13 +37,13 @@ describe('FleetEnrollmentSyncController', () => {
           userId: 'admin-1',
           role: 'IT_ADMIN',
           status: 'ACTIVE',
-          effectivePermissions: ['agent:manage'],
+          effectivePermissions: ['fleet:rollout:execute'],
         },
         { id: 'request-1' },
       ),
     ).resolves.toMatchObject({
       status: 'BOUND',
-      binding_id: 'fleet:e9a95012-1c46-4e85-97a0-a6b909b5c935',
+      asset_association_id: 'fleet:e9a95012-1c46-4e85-97a0-a6b909b5c935',
     });
   });
 });

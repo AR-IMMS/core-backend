@@ -8,6 +8,10 @@ import {
   FleetProtocolError,
 } from '../ports/fleet/fleet-errors';
 import type {
+  FleetOperationsPort,
+  RestartOperationResult,
+} from '../ports/fleet/fleet-operations.port';
+import type {
   FleetOperationPort,
   FleetOperationView,
 } from './fleet-operation.port';
@@ -68,29 +72,65 @@ export class GetFleetOperationUseCase {
   constructor(
     private readonly operations: FleetOperationPort,
     private readonly bindings: FleetBindingReadPort,
+    private readonly fleetOperations?: FleetOperationsPort,
   ) {}
-  async execute(id: string) {
+  async execute(
+    id: string,
+    actor: FleetActorContext = { actorId: 'system-read', requestId: '' },
+  ): Promise<
+    | { readonly kind: 'UNLINK'; readonly unlink: FleetOperationView }
+    | { readonly kind: 'RESTART'; readonly restart: RestartOperationResult }
+  > {
     const value = await this.operations.getStatus(id);
-    if (!value) throw new FleetNotFoundError();
-    const binding = await this.bindings.get(value.bindingId);
-    if (
-      !binding ||
-      binding.nodeId !== value.nodeId ||
-      value.operationId !== id ||
-      unlinkOperationId(value.bindingId) !== id
-    )
-      throw new FleetProtocolError();
-    return value;
+    if (value) {
+      const binding = await this.bindings.get(value.bindingId);
+      if (
+        !binding ||
+        binding.nodeId !== value.nodeId ||
+        value.operationId !== id ||
+        unlinkOperationId(value.bindingId) !== id
+      )
+        throw new FleetProtocolError();
+      return { kind: 'UNLINK', unlink: value };
+    }
+    if (this.fleetOperations) {
+      const restart = await this.fleetOperations.getRestartOperation(id, actor);
+      return { kind: 'RESTART', restart };
+    }
+    throw new FleetNotFoundError();
   }
 }
-export function operationView(value: FleetOperationView) {
+export function operationView(
+  result:
+    | FleetOperationView
+    | { readonly kind: 'UNLINK'; readonly unlink: FleetOperationView }
+    | { readonly kind: 'RESTART'; readonly restart: RestartOperationResult },
+) {
+  if ('kind' in result) {
+    if (result.kind === 'RESTART') {
+      const r = result.restart;
+      return {
+        operation_id: r.operation_id,
+        type: 'COLLECTOR_RESTART',
+        agent_id: r.agent_id,
+        target: { type: 'AGENT', id: r.agent_id },
+        status: r.status,
+        previous_start_time: r.previous_start_time_unix_nano,
+        new_start_time: r.new_start_time_unix_nano,
+        requested_at: r.requested_at,
+        completed_at: r.verified_at ?? null,
+        error: r.last_error ? { message: r.last_error } : null,
+      };
+    }
+    result = result.unlink;
+  }
   return {
-    operation_id: value.operationId,
+    operation_id: result.operationId,
     type: 'AGENT_UNLINK',
-    target: { type: 'BINDING', id: value.bindingId },
-    status: value.status,
-    requested_at: value.requestedAt,
-    completed_at: value.completedAt,
-    error: value.failureCode ? { code: value.failureCode } : null,
+    target: { type: 'ASSET_ASSOCIATION', id: result.bindingId },
+    status: result.status,
+    requested_at: result.requestedAt,
+    completed_at: result.completedAt,
+    error: result.failureCode ? { code: result.failureCode } : null,
   };
 }

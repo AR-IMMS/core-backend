@@ -54,14 +54,17 @@ describe('AuditController read integration', () => {
     },
   ];
 
+  let listExecute: jest.Mock;
+
   beforeAll(async () => {
     const page: AuditEventPage = { items: events, nextCursor: null };
+    listExecute = jest.fn().mockResolvedValue(page);
     const moduleRef = await Test.createTestingModule({
       controllers: [AuditController],
       providers: [
         {
           provide: ListAuditEventsUseCase,
-          useValue: { execute: jest.fn().mockResolvedValue(page) },
+          useValue: { execute: listExecute },
         },
         {
           provide: GetAuditEventUseCase,
@@ -140,6 +143,19 @@ describe('AuditController read integration', () => {
   test('reads a single v2 event and preserves arrays', async () => {
     const response = await get('/api/v1/audit/events/v2-event');
     expect(response.body.changes[0].after).toEqual(['user:read', 'audit:read']);
+  });
+
+  /** It forwards canonical agent_id queries and rejects non-canonical UUIDs. */
+  test('filters audit events by canonical agent_id', async () => {
+    const agentId = 'bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5';
+    const ok = await get(`/api/v1/audit/events?agent_id=${agentId}`);
+    expect(ok.status).toBe(200);
+    const calls = listExecute.mock.calls as Array<
+      [{ filters: { agentId?: string } }]
+    >;
+    expect(calls.at(-1)?.[0].filters.agentId).toBe(agentId);
+    const bad = await get('/api/v1/audit/events?agent_id=INVALID');
+    expect(bad.status).toBe(400);
   });
 
   /** It returns 401 when Audit has no valid IAM bearer principal. */

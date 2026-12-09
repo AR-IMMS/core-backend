@@ -40,17 +40,21 @@ function actor(
   principal: AuthenticatedHumanContext,
   request: { id?: unknown },
 ) {
-  return { actorId: principal.userId, requestId: getRequestId(request) };
+  return {
+    actorId: principal.userId,
+    actorRole: principal.role,
+    requestId: getRequestId(request),
+  };
 }
 
-@ApiTags('Fleet Installations')
+@ApiTags('Fleet Agents')
 @ApiBearerAuth('HumanAccessToken')
-@Controller('fleet/installations')
+@Controller('fleet/agents')
 export class FleetInstallationController {
   constructor(private readonly queries: FleetInstallationQueries) {}
   @Get()
-  @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'List canonical Fleet installations' })
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'List canonical Fleet Agents' })
   list(
     @Query() query: InstallationListDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -62,7 +66,7 @@ export class FleetInstallationController {
           cursor: query.cursor,
           limit: query.limit,
           nodeId: query.node_id,
-          status: query.status,
+          status: query.trust_status,
         },
         actor(principal, request),
       );
@@ -72,39 +76,44 @@ export class FleetInstallationController {
       });
     });
   }
-  @Get(':installationId')
-  @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'Read an installation with Core asset context' })
+  @Get(':agentId')
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'Read an Agent with Core asset context' })
   get(
     @Param() params: InstallationParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: { id?: unknown },
   ) {
     return fleetResponse(() =>
-      this.queries.get(params.installationId, actor(principal, request)),
+      this.queries.get(params.agentId, actor(principal, request)),
     );
   }
 }
 
-@ApiTags('Fleet Bindings')
+@ApiTags('Fleet Asset Associations')
 @ApiBearerAuth('HumanAccessToken')
-@Controller('fleet/bindings')
+@Controller('fleet/asset-associations')
 export class FleetBindingController {
   constructor(
     private readonly queries: FleetBindingQueries,
     private readonly unlinkUseCase: RequestAgentUnlinkUseCase,
   ) {}
   @Get()
-  @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'List active and historical business bindings' })
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'List active and historical asset associations' })
   list(@Query() query: BindingListDto) {
     return fleetResponse(async () => {
       const page = await this.queries.list({
         cursor: query.cursor,
         limit: query.limit,
         nodeId: query.node_id,
-        installationId: query.installation_id,
-        status: query.status,
+        installationId: query.agent_id,
+        status:
+          query.association_status === 'ACTIVE'
+            ? 'active'
+            : query.association_status === 'REVOKED'
+              ? 'revoked'
+              : undefined,
       });
       return new PaginatedResult([...page.items], {
         type: 'cursor',
@@ -112,15 +121,15 @@ export class FleetBindingController {
       });
     });
   }
-  @Get(':bindingId')
-  @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'Read an exact business binding' })
+  @Get(':associationId')
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'Read an exact asset association' })
   get(@Param() params: BindingParamsDto) {
-    return fleetResponse(() => this.queries.get(params.bindingId));
+    return fleetResponse(() => this.queries.get(params.associationId));
   }
-  @Post(':bindingId/unlink')
+  @Post(':associationId/unlink')
   @HttpCode(HttpStatus.ACCEPTED)
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:ops:execute')
   @ApiOperation({ summary: 'Submit an idempotent Agent unlink operation' })
   unlink(
     @Param() params: BindingParamsDto,
@@ -130,7 +139,7 @@ export class FleetBindingController {
   ) {
     return fleetResponse(async () => {
       const result = await this.unlinkUseCase.execute(
-        params.bindingId,
+        params.associationId,
         actor(principal, request),
       );
       response.setHeader(
@@ -139,7 +148,7 @@ export class FleetBindingController {
       );
       return {
         operation_id: result.operationId,
-        binding_id: result.bindingId,
+        asset_association_id: result.bindingId,
         status: result.status,
       };
     });
@@ -152,11 +161,19 @@ export class FleetBindingController {
 export class FleetOperationController {
   constructor(private readonly query: GetFleetOperationUseCase) {}
   @Get(':operationId')
-  @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'Read the retained unlink operation status' })
-  get(@Param() params: OperationParamsDto) {
+  @RequirePermissions('fleet:read')
+  @ApiOperation({
+    summary: 'Read an unlink or collector restart operation status',
+  })
+  get(
+    @Param() params: OperationParamsDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
     return fleetResponse(async () =>
-      operationView(await this.query.execute(params.operationId)),
+      operationView(
+        await this.query.execute(params.operationId, actor(principal, request)),
+      ),
     );
   }
 }

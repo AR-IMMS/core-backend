@@ -6,9 +6,46 @@ export class FleetUnavailableError extends Error {
 }
 
 export class FleetConflictError extends Error {
-  constructor(readonly code: string) {
-    super('Fleet rejected the operation due to a conflict');
+  constructor(
+    readonly code: string,
+    readonly detail?: string,
+    readonly branchTag?: string,
+    readonly fallback?: string,
+  ) {
+    super(detail || 'Fleet rejected the operation due to a conflict');
     this.name = 'FleetConflictError';
+  }
+}
+
+export class FleetBranchDeferredError extends Error {
+  constructor(
+    readonly code: string,
+    readonly detail: string,
+    readonly branchTag: string,
+    readonly fallback?: string,
+  ) {
+    super(detail || 'Requested capability is not implemented on this trunk');
+    this.name = 'FleetBranchDeferredError';
+  }
+}
+
+export class FleetInvalidRequestError extends Error {
+  constructor(
+    readonly code: string,
+    readonly detail: string,
+  ) {
+    super(detail || 'Fleet request is invalid');
+    this.name = 'FleetInvalidRequestError';
+  }
+}
+
+export class FleetPermissionDeniedError extends Error {
+  constructor(
+    readonly code: string,
+    readonly detail: string,
+  ) {
+    super(detail || 'Fleet permission denied');
+    this.name = 'FleetPermissionDeniedError';
   }
 }
 
