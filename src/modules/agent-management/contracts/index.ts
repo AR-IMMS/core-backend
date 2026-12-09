@@ -8,4 +8,10 @@ export {
   type AgentNodeLifecycleCoordination,
   type AgentNodeLifecycleActor,
 } from './agent-node-lifecycle.contract';
-export { FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR } from './fleet-audit.contract';
+export {
+  FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR,
+  FLEET_AUDIT_ACTIONS,
+  FLEET_AUDIT_AGENT_ID_FIELD,
+  FLEET_AUDIT_PRODUCER,
+  FLEET_AUDIT_REVISION_ID_FIELD,
+} from './fleet-audit.contract';

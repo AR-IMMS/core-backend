@@ -1,0 +1,105 @@
+import type { OnModuleDestroy } from '@nestjs/common';
+import {
+  AgentRuntimeServiceClient,
+  type CheckCompatibilityResponse,
+  type GetAgentRuntimeResponse,
+} from '@/generated-fleet/fleet/identity/v1/runtime';
+import type { ComponentRefView } from '../../application/ports/fleet/fleet-configuration.port';
+import type {
+  AgentRuntimeView,
+  CheckCompatibilityResult,
+  FleetRuntimePort,
+} from '../../application/ports/fleet/fleet-runtime.port';
+import type { FleetActorContext } from '../../application/ports/fleet/fleet.types';
+import { FleetGrpcClient } from './fleet-grpc-client';
+
+export class FleetRuntimeGrpcAdapter
+  implements FleetRuntimePort, OnModuleDestroy
+{
+  private readonly stub: AgentRuntimeServiceClient | null;
+
+  constructor(
+    private readonly client: FleetGrpcClient,
+    stub?: AgentRuntimeServiceClient,
+  ) {
+    this.stub =
+      stub ??
+      client.createServiceClient(
+        (target, creds, opts) =>
+          new AgentRuntimeServiceClient(target, creds, opts),
+      );
+  }
+
+  onModuleDestroy(): void {
+    this.stub?.close();
+  }
+
+  async getAgentRuntime(
+    agentId: string,
+    actor: FleetActorContext,
+  ): Promise<AgentRuntimeView> {
+    const res = await this.client.invokeGateway<
+      AgentRuntimeServiceClient,
+      GetAgentRuntimeResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) => stub.getAgentRuntime({ agentId }, md, opts, cb),
+      { actor, readOnly: true, retryable: true },
+    );
+    return {
+      agent_id: res.agentId,
+      live: res.live,
+      ...(res.os ? { os: res.os } : {}),
+      ...(res.env ? { env: res.env } : {}),
+      ...(res.serviceName ? { service_name: res.serviceName } : {}),
+      ...(res.serviceVersion ? { service_version: res.serviceVersion } : {}),
+      host_tags: { ...(res.hostTags ?? {}) },
+      advertised_capabilities: [...res.advertisedCapabilities],
+      available_components: {
+        ...(res.availableComponents?.hash
+          ? { hash: res.availableComponents.hash }
+          : {}),
+        complete: res.availableComponents?.complete ?? false,
+        items: (res.availableComponents?.items ?? []).map((item) => ({
+          kind: item.kind,
+          type: item.type,
+        })),
+        ...(res.availableComponents?.reportedAt
+          ? { reported_at: res.availableComponents.reportedAt.toISOString() }
+          : {}),
+      },
+    };
+  }
+
+  async checkCompatibility(
+    agentId: string,
+    requiredComponents: readonly ComponentRefView[],
+    actor: FleetActorContext,
+  ): Promise<CheckCompatibilityResult> {
+    const res = await this.client.invokeGateway<
+      AgentRuntimeServiceClient,
+      CheckCompatibilityResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.checkCompatibility(
+          {
+            agentId,
+            requiredComponents: requiredComponents.map((ref) => ({
+              kind: ref.kind,
+              type: ref.type,
+            })),
+          },
+          md,
+          opts,
+          cb,
+        ),
+      { actor, readOnly: true, retryable: true },
+    );
+    return {
+      compatible: res.compatible,
+      reason: res.reason,
+      missing: res.missing.map((m) => ({ kind: m.kind, type: m.type })),
+    };
+  }
+}

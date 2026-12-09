@@ -43,7 +43,7 @@ export class FleetEnrollmentSyncController {
   ) {}
 
   @Post(':invitationId/synchronize')
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({
     summary: 'Synchronize Fleet registration into Core Node binding',
   })

@@ -18,6 +18,31 @@ import { FLEET_INVITATION_PORT } from './application/ports/fleet/fleet-invitatio
 import type { FleetInvitationPort } from './application/ports/fleet/fleet-invitation.port';
 import { FLEET_INSTALLATION_PORT } from './application/ports/fleet/fleet-installation.port';
 import type { FleetInstallationPort } from './application/ports/fleet/fleet-installation.port';
+import {
+  FLEET_CONFIGURATION_PORT,
+  type FleetConfigurationPort,
+} from './application/ports/fleet/fleet-configuration.port';
+import {
+  FLEET_ROLLOUT_PORT,
+  type FleetRolloutPort,
+} from './application/ports/fleet/fleet-rollout.port';
+import {
+  FLEET_OPERATIONS_PORT,
+  type FleetOperationsPort,
+} from './application/ports/fleet/fleet-operations.port';
+import {
+  FLEET_RUNTIME_PORT,
+  type FleetRuntimePort,
+} from './application/ports/fleet/fleet-runtime.port';
+import { FleetAuditEmitter } from './application/fleet/fleet-audit-emitter';
+import { FleetConfigurationService } from './application/fleet/fleet-configuration.service';
+import { FleetRolloutService } from './application/fleet/fleet-rollout.service';
+import { FleetOperationsService } from './application/fleet/fleet-operations.service';
+import { FleetRuntimeService } from './application/fleet/fleet-runtime.service';
+import { FleetConfigurationController } from './presentation/fleet-management/fleet-configuration.controller';
+import { FleetRolloutController } from './presentation/fleet-management/fleet-rollout.controller';
+import { FleetOperationsController } from './presentation/fleet-management/fleet-operations.controller';
+import { FleetRuntimeController } from './presentation/fleet-management/fleet-runtime.controller';
 import { ENROLLMENT_OPERATION_PORT } from './application/enrollment/enrollment-operation.port';
 import type { EnrollmentOperationPort } from './application/enrollment/enrollment-operation.port';
 import { BINDING_PROJECTION_PORT } from './application/binding/binding-projection.port';
@@ -78,6 +103,10 @@ import {
     FleetInstallationController,
     FleetBindingController,
     FleetOperationController,
+    FleetConfigurationController,
+    FleetRolloutController,
+    FleetOperationsController,
+    FleetRuntimeController,
   ],
   providers: [
     MongoTerminalUnlinkOutcomeStore,
@@ -146,8 +175,45 @@ import {
       useFactory: (
         operations: FleetOperationPort,
         bindings: FleetBindingReadPort,
-      ) => new GetFleetOperationUseCase(operations, bindings),
-      inject: [FLEET_OPERATION_PORT, FLEET_BINDING_READ_PORT],
+        fleetOperations: FleetOperationsPort,
+      ) => new GetFleetOperationUseCase(operations, bindings, fleetOperations),
+      inject: [
+        FLEET_OPERATION_PORT,
+        FLEET_BINDING_READ_PORT,
+        FLEET_OPERATIONS_PORT,
+      ],
+    },
+    {
+      provide: FleetAuditEmitter,
+      useFactory: (unitOfWork: UnitOfWorkPort, outbox: OutboxWriterPort) =>
+        new FleetAuditEmitter(unitOfWork, outbox),
+      inject: [UNIT_OF_WORK_PORT, OUTBOX_WRITER_PORT],
+    },
+    {
+      provide: FleetConfigurationService,
+      useFactory: (port: FleetConfigurationPort, audit: FleetAuditEmitter) =>
+        new FleetConfigurationService(port, audit),
+      inject: [FLEET_CONFIGURATION_PORT, FleetAuditEmitter],
+    },
+    {
+      provide: FleetRolloutService,
+      useFactory: (port: FleetRolloutPort, audit: FleetAuditEmitter) =>
+        new FleetRolloutService(port, audit),
+      inject: [FLEET_ROLLOUT_PORT, FleetAuditEmitter],
+    },
+    {
+      provide: FleetOperationsService,
+      useFactory: (port: FleetOperationsPort, audit: FleetAuditEmitter) =>
+        new FleetOperationsService(port, audit),
+      inject: [FLEET_OPERATIONS_PORT, FleetAuditEmitter],
+    },
+    {
+      provide: FleetRuntimeService,
+      useFactory: (
+        runtimePort: FleetRuntimePort,
+        configPort: FleetConfigurationPort,
+      ) => new FleetRuntimeService(runtimePort, configPort),
+      inject: [FLEET_RUNTIME_PORT, FLEET_CONFIGURATION_PORT],
     },
     {
       provide: PrepareAgentUnlinkUseCase,

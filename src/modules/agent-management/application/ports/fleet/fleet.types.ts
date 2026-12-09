@@ -1,6 +1,8 @@
 export interface FleetActorContext {
   readonly actorId: string;
   readonly requestId: string;
+  readonly actorRole?: string;
+  readonly idempotencyKey?: string;
 }
 
 export type FleetInvitationState =

@@ -18,6 +18,7 @@ const rolePermissions: Readonly<Record<RoleCode, readonly PermissionCode[]>> = {
   IT_ADMIN: IAM_PERMISSION_CODES,
   OPERATOR: [
     'asset:read',
+    'fleet:read',
     'monitoring:read',
     'incident:read',
     'incident:investigate',

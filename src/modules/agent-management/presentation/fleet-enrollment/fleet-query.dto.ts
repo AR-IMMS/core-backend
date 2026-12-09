@@ -39,7 +39,15 @@ export class InstallationParamsDto extends createZodDto(
   z.object({ agentId: canonicalUuid }).strict(),
 ) {}
 export class OperationParamsDto extends createZodDto(
-  z.object({ operationId: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+  z
+    .object({
+      operationId: z
+        .string()
+        .regex(
+          /^(?:[a-f0-9]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/,
+        ),
+    })
+    .strict(),
 ) {}
 export class InvitationParamsDto extends createZodDto(
   z.object({ invitationId: id }).strict(),

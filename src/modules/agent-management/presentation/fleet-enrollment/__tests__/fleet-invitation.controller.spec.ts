@@ -68,7 +68,7 @@ describe('FleetInvitationController', () => {
 
     expect(policy).toEqual({
       kind: 'permissions',
-      permissions: ['agent:manage'],
+      permissions: ['fleet:rollout:execute'],
     });
   });
 

@@ -13,7 +13,7 @@ describe('FleetEnrollmentSyncController', () => {
       ),
     ).toEqual({
       kind: 'permissions',
-      permissions: ['agent:manage'],
+      permissions: ['fleet:rollout:execute'],
     });
   });
 
@@ -37,7 +37,7 @@ describe('FleetEnrollmentSyncController', () => {
           userId: 'admin-1',
           role: 'IT_ADMIN',
           status: 'ACTIVE',
-          effectivePermissions: ['agent:manage'],
+          effectivePermissions: ['fleet:rollout:execute'],
         },
         { id: 'request-1' },
       ),

@@ -71,7 +71,7 @@ export class FleetInvitationController {
   ) {}
 
   @Get(':invitationId')
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:read')
   @ApiOperation({
     summary: 'Read enrollment progress without mutating the binding',
   })
@@ -91,7 +91,7 @@ export class FleetInvitationController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Request a Fleet enrollment invitation for a Node' })
   @ApiHeader({
     name: 'Idempotency-Key',

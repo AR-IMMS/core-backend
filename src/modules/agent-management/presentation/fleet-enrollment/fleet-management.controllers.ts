@@ -40,7 +40,11 @@ function actor(
   principal: AuthenticatedHumanContext,
   request: { id?: unknown },
 ) {
-  return { actorId: principal.userId, requestId: getRequestId(request) };
+  return {
+    actorId: principal.userId,
+    actorRole: principal.role,
+    requestId: getRequestId(request),
+  };
 }
 
 @ApiTags('Fleet Agents')
@@ -49,7 +53,7 @@ function actor(
 export class FleetInstallationController {
   constructor(private readonly queries: FleetInstallationQueries) {}
   @Get()
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List canonical Fleet Agents' })
   list(
     @Query() query: InstallationListDto,
@@ -73,7 +77,7 @@ export class FleetInstallationController {
     });
   }
   @Get(':agentId')
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Read an Agent with Core asset context' })
   get(
     @Param() params: InstallationParamsDto,
@@ -95,7 +99,7 @@ export class FleetBindingController {
     private readonly unlinkUseCase: RequestAgentUnlinkUseCase,
   ) {}
   @Get()
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List active and historical asset associations' })
   list(@Query() query: BindingListDto) {
     return fleetResponse(async () => {
@@ -118,14 +122,14 @@ export class FleetBindingController {
     });
   }
   @Get(':associationId')
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Read an exact asset association' })
   get(@Param() params: BindingParamsDto) {
     return fleetResponse(() => this.queries.get(params.associationId));
   }
   @Post(':associationId/unlink')
   @HttpCode(HttpStatus.ACCEPTED)
-  @RequirePermissions('agent:manage')
+  @RequirePermissions('fleet:ops:execute')
   @ApiOperation({ summary: 'Submit an idempotent Agent unlink operation' })
   unlink(
     @Param() params: BindingParamsDto,
@@ -157,11 +161,19 @@ export class FleetBindingController {
 export class FleetOperationController {
   constructor(private readonly query: GetFleetOperationUseCase) {}
   @Get(':operationId')
-  @RequirePermissions('agent:manage')
-  @ApiOperation({ summary: 'Read the retained unlink operation status' })
-  get(@Param() params: OperationParamsDto) {
+  @RequirePermissions('fleet:read')
+  @ApiOperation({
+    summary: 'Read an unlink or collector restart operation status',
+  })
+  get(
+    @Param() params: OperationParamsDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
     return fleetResponse(async () =>
-      operationView(await this.query.execute(params.operationId)),
+      operationView(
+        await this.query.execute(params.operationId, actor(principal, request)),
+      ),
     );
   }
 }

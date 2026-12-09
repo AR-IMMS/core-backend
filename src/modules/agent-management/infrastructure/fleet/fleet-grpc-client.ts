@@ -27,12 +27,16 @@ import {
   type ListAgentsResponse,
 } from '@/generated/arimms/fleet/v1/fleet';
 import {
+  FleetBranchDeferredError,
   FleetConflictError,
+  FleetInvalidRequestError,
   FleetNotFoundError,
+  FleetPermissionDeniedError,
   FleetProtocolError,
   FleetUnavailableError,
 } from '../../application/ports/fleet/fleet-errors';
 import type { FleetActorContext } from '../../application/ports/fleet/fleet.types';
+import { decodeGrpcErrorInfo } from './grpc-error-details';
 
 export interface FleetGrpcConfig {
   readonly target: string;
@@ -138,6 +142,71 @@ export class FleetGrpcClient implements OnModuleDestroy {
     if (!this.client) {
       throw new FleetUnavailableError(!options.readOnly);
     }
+    return this.invokeStub(
+      this.client,
+      call,
+      options,
+      translateLegacyGrpcError,
+    );
+  }
+
+  async invokeGateway<TStub extends { close(): void }, TResponse>(
+    stub: TStub | null,
+    call: (
+      clientStub: TStub,
+      metadata: Metadata,
+      options: Partial<CallOptions>,
+      callback: (err: ServiceError | null, response: TResponse) => void,
+    ) => void,
+    options: FleetGrpcCallOptions,
+  ): Promise<TResponse> {
+    if (!stub) {
+      throw new FleetUnavailableError(!options.readOnly);
+    }
+    return this.invokeStub(stub, call, options, translateGatewayGrpcError);
+  }
+
+  createServiceClient<TStub extends { close(): void }>(
+    factory: (
+      target: string,
+      creds: ReturnType<typeof credentials.createSsl>,
+      channelOptions: Record<string, unknown>,
+    ) => TStub,
+  ): TStub | null {
+    if (
+      !this.config.target?.trim() ||
+      !this.config.clientCertificate.trim() ||
+      !this.config.clientKey.trim()
+    ) {
+      return null;
+    }
+    try {
+      const creds = credentials.createSsl(
+        this.config.caCertificate
+          ? Buffer.from(this.config.caCertificate, 'utf8')
+          : null,
+        Buffer.from(this.config.clientKey, 'utf8'),
+        Buffer.from(this.config.clientCertificate, 'utf8'),
+      );
+      return factory(this.config.target, creds, {
+        'grpc.enable_http_proxy': 0,
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  private async invokeStub<TStub, TResponse>(
+    stub: TStub,
+    call: (
+      clientStub: TStub,
+      metadata: Metadata,
+      options: Partial<CallOptions>,
+      callback: (err: ServiceError | null, response: TResponse) => void,
+    ) => void,
+    options: FleetGrpcCallOptions,
+    translate: (error: ServiceError | undefined, readOnly: boolean) => Error,
+  ): Promise<TResponse> {
     const maxAttempts = options.retryable ? this.config.maxRetries + 1 : 1;
     const deadlineMs = Date.now() + this.config.timeoutMs;
     const metadata = buildMetadata(options.actor);
@@ -148,12 +217,7 @@ export class FleetGrpcClient implements OnModuleDestroy {
         throw new FleetUnavailableError(!options.readOnly);
       }
       try {
-        return await invokeOnce(
-          this.client,
-          call,
-          metadata,
-          new Date(deadlineMs),
-        );
+        return await invokeOnce(stub, call, metadata, new Date(deadlineMs));
       } catch (error) {
         const grpcError = asServiceError(error);
         if (
@@ -170,7 +234,7 @@ export class FleetGrpcClient implements OnModuleDestroy {
             continue;
           }
         }
-        throw translateGrpcError(grpcError, options.readOnly);
+        throw translate(grpcError, options.readOnly);
       }
     }
     throw new FleetUnavailableError(!options.readOnly);
@@ -199,16 +263,27 @@ function createClientStub(
 
 function buildMetadata(actor: FleetActorContext): Metadata {
   const metadata = new Metadata();
+  if (actor.actorId?.trim()) {
+    metadata.set('x-arimms-actor-id', actor.actorId.trim());
+  }
+  if (actor.actorRole?.trim()) {
+    metadata.set('x-arimms-actor-role', actor.actorRole.trim());
+  }
   if (actor.requestId.trim()) {
     metadata.set('x-request-id', actor.requestId);
+    metadata.set('x-arimms-request-id', actor.requestId);
+  }
+  if (actor.idempotencyKey?.trim()) {
+    metadata.set('x-idempotency-key', actor.idempotencyKey.trim());
+    metadata.set('idempotency-key', actor.idempotencyKey.trim());
   }
   return metadata;
 }
 
-function invokeOnce<TResponse>(
-  stub: FleetGrpcServiceStub,
+function invokeOnce<TStub, TResponse>(
+  stub: TStub,
   call: (
-    stub: FleetGrpcServiceStub,
+    stub: TStub,
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (err: ServiceError | null, response: TResponse) => void,
@@ -239,7 +314,7 @@ function asServiceError(error: unknown): ServiceError | undefined {
   return undefined;
 }
 
-function translateGrpcError(
+function translateLegacyGrpcError(
   error: ServiceError | undefined,
   readOnly: boolean,
 ): Error {
@@ -256,6 +331,56 @@ function translateGrpcError(
       return new FleetUnavailableError(!readOnly);
     case status.UNAUTHENTICATED:
     case status.PERMISSION_DENIED:
+    case status.INTERNAL:
+    default:
+      return new FleetUnavailableError(!readOnly);
+  }
+}
+
+function translateGatewayGrpcError(
+  error: ServiceError | undefined,
+  readOnly: boolean,
+): Error {
+  const info = decodeGrpcErrorInfo(error?.metadata);
+  const detail = error?.details || error?.message || '';
+  switch (error?.code) {
+    case status.NOT_FOUND:
+      return new FleetNotFoundError();
+    case status.UNIMPLEMENTED:
+      return new FleetBranchDeferredError(
+        info?.reason || 'BRANCH_CAPABILITY_DEFERRED',
+        detail || 'Requested capability is not implemented on this trunk',
+        info?.branchTag || 'BRANCH[UNSPECIFIED]',
+        info?.fallback,
+      );
+    case status.FAILED_PRECONDITION:
+      return new FleetConflictError(
+        info?.reason || 'FLEET_CONFLICT',
+        detail || undefined,
+        info?.branchTag,
+        info?.fallback,
+      );
+    case status.ALREADY_EXISTS:
+      return new FleetConflictError(
+        info?.reason || 'FLEET_ALREADY_EXISTS',
+        detail || undefined,
+        info?.branchTag,
+        info?.fallback,
+      );
+    case status.INVALID_ARGUMENT:
+      return new FleetInvalidRequestError(
+        info?.reason || 'INVALID_ARGUMENT',
+        detail || 'Fleet rejected invalid request arguments',
+      );
+    case status.PERMISSION_DENIED:
+      return new FleetPermissionDeniedError(
+        info?.reason || 'FLEET_PERMISSION_DENIED',
+        detail || 'Caller lacks required Fleet actor authorization metadata',
+      );
+    case status.UNAVAILABLE:
+    case status.DEADLINE_EXCEEDED:
+    case status.CANCELLED:
+    case status.UNAUTHENTICATED:
     case status.INTERNAL:
     default:
       return new FleetUnavailableError(!readOnly);

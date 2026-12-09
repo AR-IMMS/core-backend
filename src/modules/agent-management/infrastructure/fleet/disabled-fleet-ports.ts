@@ -45,3 +45,13 @@ export class DisabledFleetNodeEnrollmentGatePort implements FleetNodeEnrollmentG
     return Promise.resolve();
   }
 }
+
+export function disabledFleetProxy<T extends object>(
+  methodNames: readonly (keyof T)[],
+): T {
+  const out: Record<string, () => Promise<never>> = {};
+  for (const name of methodNames) {
+    out[String(name)] = () => Promise.reject(new FleetUnavailableError(false));
+  }
+  return out as T;
+}

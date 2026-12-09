@@ -4,8 +4,11 @@ import type { AuditRecord } from './audit-record';
 export interface AuditEventFilters {
   readonly occurredFrom?: Date;
   readonly occurredTo?: Date;
+  readonly producer?: string;
   readonly actorId?: string;
   readonly agentId?: string;
+  readonly fleetAgentId?: string;
+  readonly revisionId?: string;
   readonly action?: string;
   readonly resourceType?: string;
   readonly resourceId?: string;

@@ -15,6 +15,8 @@ export interface ProblemDetailsResponse {
   instance: string;
   code: string;
   request_id: string;
+  branchTag?: string;
+  fallback?: string;
   errors?: ValidationFieldError[];
 }
 
@@ -85,6 +87,15 @@ const HTTP_ERROR_PRESENTATIONS = new Map<number, HttpErrorPresentation>([
       detail: 'Too many requests were received.',
     },
   ],
+  [
+    HttpStatus.NOT_IMPLEMENTED,
+    {
+      code: 'NOT_IMPLEMENTED',
+      title: 'Not Implemented',
+      detail:
+        'The requested capability is not implemented on this release trunk.',
+    },
+  ],
 ]);
 
 /** Converts exceptions into the public Problem Details response shape.
@@ -150,7 +161,12 @@ function mapHttpException(
 ): ProblemDetailsResponse {
   const status = exception.getStatus();
   const presentation = getHttpErrorPresentation(status);
-  const isServerError = status >= INTERNAL_SERVER_ERROR_THRESHOLD;
+  const response = exception.getResponse();
+  const isDeferredBranch = status === Number(HttpStatus.NOT_IMPLEMENTED);
+  const isServerError =
+    status >= INTERNAL_SERVER_ERROR_THRESHOLD && !isDeferredBranch;
+  const branchTag = getHttpExceptionStringField(response, 'branchTag');
+  const fallback = getHttpExceptionStringField(response, 'fallback');
 
   return {
     type: 'about:blank',
@@ -158,18 +174,26 @@ function mapHttpException(
     status,
     detail: isServerError
       ? getUnexpectedErrorDetail(exception, isDevelopment)
-      : (getHttpExceptionDetail(exception.getResponse()) ??
-        presentation.detail),
+      : (getHttpExceptionDetail(response) ?? presentation.detail),
     instance,
-    code: getHttpExceptionCode(exception.getResponse()) ?? presentation.code,
+    code: getHttpExceptionCode(response) ?? presentation.code,
     request_id: requestId,
+    ...(branchTag ? { branchTag } : {}),
+    ...(fallback ? { fallback } : {}),
   };
 }
 
-function getHttpExceptionCode(exceptionResponse: unknown): string | undefined {
+function getHttpExceptionStringField(
+  exceptionResponse: unknown,
+  field: string,
+): string | undefined {
   if (!isRecord(exceptionResponse)) return undefined;
-  const code = exceptionResponse['code'];
-  return typeof code === 'string' && code.length > 0 ? code : undefined;
+  const value = exceptionResponse[field];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function getHttpExceptionCode(exceptionResponse: unknown): string | undefined {
+  return getHttpExceptionStringField(exceptionResponse, 'code');
 }
 
 function getHttpErrorPresentation(status: number): HttpErrorPresentation {
