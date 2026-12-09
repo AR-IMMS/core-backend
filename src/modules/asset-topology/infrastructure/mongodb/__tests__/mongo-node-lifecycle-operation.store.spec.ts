@@ -43,14 +43,24 @@ class FakeCollection implements AssetMongoCollection {
   }
   find(filter: Readonly<Record<string, unknown>>) {
     return {
-      sort: () => ({
+      sort: (sort: Readonly<Record<string, 1 | -1>>) => ({
         limit: (count: number) => ({
-          toArray: () =>
-            Promise.resolve(
-              this.documents
-                .filter((item) => matches(item, filter))
-                .slice(0, count),
-            ),
+          toArray: () => {
+            const rows = this.documents.filter((item) => matches(item, filter));
+            rows.sort((left, right) => {
+              for (const [key, direction] of Object.entries(sort)) {
+                const leftValue = left[key];
+                const rightValue = right[key];
+                const comparison =
+                  leftValue instanceof Date && rightValue instanceof Date
+                    ? leftValue.getTime() - rightValue.getTime()
+                    : String(leftValue).localeCompare(String(rightValue));
+                if (comparison !== 0) return comparison * direction;
+              }
+              return 0;
+            });
+            return Promise.resolve(rows.slice(0, count));
+          },
         }),
       }),
     };
@@ -62,11 +72,21 @@ function matches(
   filter: Readonly<Record<string, unknown>>,
 ): boolean {
   return Object.entries(filter).every(([key, expected]) => {
+    if (key === '$or')
+      return (expected as Readonly<Record<string, unknown>>[]).some((clause) =>
+        matches(document, clause),
+      );
     const actual = document[key];
     if (expected && typeof expected === 'object' && '$ne' in expected)
       return actual !== expected['$ne'];
     if (expected && typeof expected === 'object' && '$in' in expected)
       return (expected['$in'] as unknown[]).includes(actual);
+    if (expected && typeof expected === 'object' && '$gt' in expected) {
+      const value = expected['$gt'];
+      return actual instanceof Date && value instanceof Date
+        ? actual > value
+        : String(actual) > String(value);
+    }
     return actual === expected;
   });
 }
@@ -109,6 +129,65 @@ describe('MongoNodeLifecycleOperationStore', () => {
       operationId: 'op-1',
       action: 'UNRETIRE',
       stage: 'GATE_CLOSE_PENDING',
+    });
+  });
+
+  it('filters by stage and node, sorts stably, and reports whether another page exists', async () => {
+    collection.documents.push(
+      ...[
+        ['op-b', 'node-1', 'CORE_CHANGE_PENDING', '2026-11-22T12:00:02Z'],
+        ['op-a', 'node-1', 'CORE_CHANGE_PENDING', '2026-11-22T12:00:01Z'],
+        ['op-c', 'node-1', 'CORE_CHANGE_PENDING', '2026-11-22T12:00:03Z'],
+        ['op-other', 'node-2', 'CORE_CHANGE_PENDING', '2026-11-22T12:00:00Z'],
+        ['op-complete', 'node-1', 'COMPLETE', '2026-11-22T12:00:00Z'],
+      ].map(([operationId, nodeId, stage, createdAt]) => ({
+        operationId,
+        nodeId,
+        action: 'UNMAP',
+        actorId: 'admin-1',
+        idempotencyHash: null,
+        fingerprint: 'fingerprint',
+        stage,
+        createdAt: new Date(createdAt),
+        updatedAt: new Date(createdAt),
+      })),
+    );
+
+    await expect(
+      store.findPending({
+        limit: 2,
+        stage: 'CORE_CHANGE_PENDING',
+        nodeId: 'node-1',
+      }),
+    ).resolves.toMatchObject({
+      items: [{ operationId: 'op-a' }, { operationId: 'op-b' }],
+      hasMore: true,
+    });
+  });
+
+  it('continues after the last createdAt and operationId cursor without duplicates', async () => {
+    collection.documents.push(
+      ...['op-a', 'op-b', 'op-c'].map((operationId) => ({
+        operationId,
+        nodeId: 'node-1',
+        action: 'UNMAP',
+        actorId: 'admin-1',
+        idempotencyHash: null,
+        fingerprint: 'fingerprint',
+        stage: 'GATE_CLOSE_PENDING',
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
+
+    await expect(
+      store.findPending({
+        limit: 2,
+        after: { createdAt: now, operationId: 'op-a' },
+      }),
+    ).resolves.toMatchObject({
+      items: [{ operationId: 'op-b' }, { operationId: 'op-c' }],
+      hasMore: false,
     });
   });
 

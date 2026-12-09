@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Controller,
   Get,
@@ -27,6 +28,7 @@ import { DomainError } from '../../domain/shared/domain-error';
 import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
 import { requireAssetAdmin, type AssetHttpRequest } from './asset-http-support';
 import { NodeLifecycleOperationListQueryDto } from './node-lifecycle-operation.schemas';
+import { createPaginatedResult } from '@platform/http/api/pagination/paginated-result';
 
 @ApiBearerAuth('HumanAccessToken')
 @Controller('asset-topology/node-lifecycle-operations')
@@ -53,10 +55,20 @@ export class NodeLifecycleOperationController {
       boundedLimit > 100
     )
       throw new ConflictException({ code: 'INVALID_LIMIT' });
-    const operations = await this.operations.findPending({
+    const after = query.cursor
+      ? decodeOperationCursor(query.cursor)
+      : undefined;
+    const page = await this.operations.findPending({
       limit: boundedLimit,
+      ...(query.node_id ? { nodeId: query.node_id } : {}),
+      ...(query.stage ? { stage: query.stage } : {}),
+      ...(after ? { after } : {}),
     });
-    return { items: operations.map(serializeOperation) };
+    const last = page.items.at(-1);
+    return createPaginatedResult(page.items.map(serializeOperation), {
+      type: 'cursor',
+      next_cursor: page.hasMore && last ? encodeOperationCursor(last) : null,
+    });
   }
 
   @Post(':operation_id/retry')
@@ -101,6 +113,50 @@ export class NodeLifecycleOperationController {
         });
       throw error;
     }
+  }
+}
+
+function encodeOperationCursor(
+  operation: NonNullable<
+    Awaited<ReturnType<NodeLifecycleOperationPort['findById']>>
+  >,
+): string {
+  return Buffer.from(
+    JSON.stringify({
+      created_at: operation.createdAt.toISOString(),
+      operation_id: operation.operationId,
+    }),
+    'utf8',
+  ).toString('base64url');
+}
+
+function decodeOperationCursor(cursor: string): {
+  readonly createdAt: Date;
+  readonly operationId: string;
+} {
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf8'),
+    );
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      Object.keys(parsed).length !== 2 ||
+      !('created_at' in parsed) ||
+      !('operation_id' in parsed) ||
+      typeof parsed.created_at !== 'string' ||
+      !Number.isFinite(Date.parse(parsed.created_at)) ||
+      typeof parsed.operation_id !== 'string' ||
+      parsed.operation_id.trim().length === 0
+    )
+      throw new Error('invalid cursor');
+    return {
+      createdAt: new Date(parsed.created_at),
+      operationId: parsed.operation_id,
+    };
+  } catch {
+    throw new BadRequestException({ code: 'INVALID_CURSOR' });
   }
 }
 

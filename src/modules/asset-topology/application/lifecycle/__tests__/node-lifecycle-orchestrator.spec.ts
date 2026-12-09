@@ -46,10 +46,14 @@ class MemoryJournal implements NodeLifecycleOperationPort {
   findById(): Promise<NodeLifecycleOperation | null> {
     return Promise.resolve(this.row);
   }
-  findPending(): Promise<readonly NodeLifecycleOperation[]> {
-    return Promise.resolve(
-      this.row?.stage === 'COMPLETE' || !this.row ? [] : [this.row],
-    );
+  findPending(): Promise<{
+    readonly items: readonly NodeLifecycleOperation[];
+    readonly hasMore: boolean;
+  }> {
+    return Promise.resolve({
+      items: this.row?.stage === 'COMPLETE' || !this.row ? [] : [this.row],
+      hasMore: false,
+    });
   }
   recordGate(_id: string, value: AgentNodeEnrollmentGate): Promise<void> {
     this.row = { ...this.row!, gate: value, stage: 'CORE_CHANGE_PENDING' };

@@ -37,7 +37,10 @@ describe('NodeLifecycleOperationController', () => {
   };
   const operations = {
     findById: jest.fn().mockResolvedValue(operation),
-    findPending: jest.fn().mockResolvedValue([operation]),
+    findPending: jest.fn().mockResolvedValue({
+      items: [operation],
+      hasMore: false,
+    }),
   };
   const retire = { execute: jest.fn().mockResolvedValue(undefined) };
   const placement = { unmap: jest.fn().mockResolvedValue(undefined) };
@@ -91,7 +94,10 @@ describe('NodeLifecycleOperationController', () => {
   });
 
   it('serves the operation list through the strict global Zod pipe when limit is omitted', async () => {
-    const findPending = jest.fn().mockResolvedValue([]);
+    const findPending = jest.fn().mockResolvedValue({
+      items: [],
+      hasMore: false,
+    });
     const moduleRef = await Test.createTestingModule({
       controllers: [NodeLifecycleOperationController],
       providers: [
@@ -122,15 +128,48 @@ describe('NodeLifecycleOperationController', () => {
         .get('/api/v1/asset-topology/node-lifecycle-operations')
         .expect(200);
 
-      expect(response.body).toEqual({ items: [] });
+      expect(response.body).toEqual({
+        items: [],
+        pagination: { type: 'cursor', next_cursor: null },
+      });
       expect(findPending).toHaveBeenCalledWith({ limit: 50 });
+
+      const cursor = Buffer.from(
+        JSON.stringify({
+          created_at: '2026-11-22T09:00:00.000Z',
+          operation_id: 'operation-before',
+        }),
+      ).toString('base64url');
+      await requestHttp(app.getHttpServer() as Server)
+        .get('/api/v1/asset-topology/node-lifecycle-operations')
+        .query({
+          limit: 2,
+          cursor,
+          stage: 'CORE_CHANGE_PENDING',
+          node_id: 'node-1',
+        })
+        .expect(200);
+      expect(findPending).toHaveBeenNthCalledWith(2, {
+        limit: 2,
+        nodeId: 'node-1',
+        stage: 'CORE_CHANGE_PENDING',
+        after: {
+          createdAt: new Date('2026-11-22T09:00:00.000Z'),
+          operationId: 'operation-before',
+        },
+      });
     } finally {
       await app.close();
     }
   });
 
   it('lists only safe pending operation fields', async () => {
-    await expect(controller.list(request, { limit: 20 })).resolves.toEqual({
+    await expect(
+      controller.list(request, {
+        limit: 20,
+        stage: 'COMMIT_PENDING_GATE_FINALIZE',
+      }),
+    ).resolves.toMatchObject({
       items: [
         {
           operation_id: 'operation-1',
@@ -141,8 +180,62 @@ describe('NodeLifecycleOperationController', () => {
           updated_at: operation.updatedAt.toISOString(),
         },
       ],
+      pagination: { type: 'cursor', next_cursor: null },
     });
-    expect(operations.findPending).toHaveBeenCalledWith({ limit: 20 });
+    expect(operations.findPending).toHaveBeenCalledWith({
+      limit: 20,
+      stage: 'COMMIT_PENDING_GATE_FINALIZE',
+    });
+  });
+
+  it('applies the node, stage, and cursor filters and returns a continuation cursor', async () => {
+    const cursor = Buffer.from(
+      JSON.stringify({
+        created_at: '2026-11-22T09:00:00.000Z',
+        operation_id: 'operation-before',
+      }),
+    ).toString('base64url');
+    operations.findPending.mockResolvedValueOnce({
+      items: [operation],
+      hasMore: true,
+    });
+
+    const result = await controller.list(request, {
+      limit: 10,
+      cursor,
+      stage: 'COMMIT_PENDING_GATE_FINALIZE',
+      node_id: 'node-1',
+    });
+
+    expect(operations.findPending).toHaveBeenCalledWith({
+      limit: 10,
+      nodeId: 'node-1',
+      stage: 'COMMIT_PENDING_GATE_FINALIZE',
+      after: {
+        createdAt: new Date('2026-11-22T09:00:00.000Z'),
+        operationId: 'operation-before',
+      },
+    });
+    expect(result).toMatchObject({
+      pagination: { type: 'cursor' },
+    });
+    const resultCursor = (result as { pagination: { next_cursor: string } })
+      .pagination.next_cursor;
+    expect(
+      JSON.parse(Buffer.from(resultCursor, 'base64url').toString()),
+    ).toEqual({
+      created_at: operation.createdAt.toISOString(),
+      operation_id: operation.operationId,
+    });
+  });
+
+  it('rejects a malformed cursor with a client error', async () => {
+    await expect(
+      controller.list(request, { limit: 10, cursor: 'not-a-cursor' }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'INVALID_CURSOR' },
+    });
   });
 
   it('retries the same persisted operation ID under the verified operator principal', async () => {

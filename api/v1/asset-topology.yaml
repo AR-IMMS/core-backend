@@ -221,15 +221,38 @@ paths:
           in: query
           required: false
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+          description: Maximum number of pending operations to return (1–100).
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, minLength: 1, maxLength: 512 }
+          description: Opaque cursor returned by the previous page.
+        - name: stage
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - GATE_CLOSE_PENDING
+              - CORE_CHANGE_PENDING
+              - COMMIT_PENDING_GATE_FINALIZE
+              - ABORT_PENDING_GATE_RESTORE
+          description: Filter pending operations by their current lifecycle stage.
+        - name: node_id
+          in: query
+          required: false
+          schema: { type: string, minLength: 1, maxLength: 128 }
+          description: Filter pending operations for one Node.
       responses:
         '200':
-          description: Pending operations without secrets or caller supplied identity, in the standard response envelope.
+          description: Cursor-paginated pending operations without secrets or caller supplied identity, in the standard response envelope.
           content:
             application/json:
               schema:
                 { $ref: '#/components/schemas/NodeLifecycleOperationsResponse' }
         '401': { $ref: ../baseline.yaml#/components/responses/Problem }
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
   /api/v1/asset-topology/node-lifecycle-operations/{operation_id}/retry:
     parameters:
@@ -1513,11 +1536,17 @@ components:
           properties:
             data:
               type: object
-              required: [items]
+              required: [items, pagination]
               properties:
                 items:
                   type: array
                   items: { $ref: '#/components/schemas/NodeLifecycleOperation' }
+                pagination:
+                  type: object
+                  required: [type, next_cursor]
+                  properties:
+                    type: { type: string, enum: [cursor] }
+                    next_cursor: { type: [string, 'null'] }
     NodeLifecycleOperationResponse:
       allOf:
         - $ref: '#/components/schemas/SingleResponse'
