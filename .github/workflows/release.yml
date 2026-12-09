@@ -1,4 +1,3 @@
-
 name: Release
 
 on:
@@ -35,6 +34,7 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
 
@@ -92,28 +92,10 @@ jobs:
     name: Notify Infra of production image
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     needs: publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Mint scoped Infra token
-        id: app
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ vars.PROMOTION_APP_ID }}
-          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
-          owner: AR-IMMS
-          repositories: ar-imms-infra
-          permission-contents: write
-      - name: Send immutable release event
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          DIGEST: ${{ needs.publish.outputs.digest }}
-        run: |
-          set -euo pipefail
-          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          jq -n \
-            --arg digest "$DIGEST" \
-            --arg commit "$GITHUB_SHA" \
-            --arg ref "$GITHUB_REF" \
-            '{event_type:"image-published",client_payload:{service:"core-backend",digest:$digest,commit:$commit,ref:$ref}}' \
-            | gh api --method POST repos/AR-IMMS/ar-imms-infra/dispatches --input -
+    uses: AR-IMMS/ar-imms-infra/.github/workflows/reusable-promote.yml@main
+    with:
+      service: core-backend
+      digest: ${{ needs.publish.outputs.digest }}
+      app-id: ${{ vars.PROMOTION_APP_ID }}
+    secrets:
+      PROMOTION_APP_PRIVATE_KEY: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
