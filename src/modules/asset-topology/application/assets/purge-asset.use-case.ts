@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { ASSET_CLOCK, ASSET_ID_GENERATOR } from './asset-runtime.token';
 import {
   AUDIT_FACT_EVENT_TYPE,
   AUDIT_FACT_EVENT_VERSION_V2,
@@ -45,8 +45,9 @@ export class PurgeAssetUseCase {
     private readonly operations: NodeLifecycleOperationPort,
     @Inject(UNIT_OF_WORK_PORT) private readonly unitOfWork: UnitOfWorkPort,
     @Inject(OUTBOX_WRITER_PORT) private readonly outbox: OutboxWriterPort,
-    private readonly now: () => Date = () => new Date(),
-    private readonly generateId: () => string = randomUUID,
+    @Inject(ASSET_CLOCK) private readonly now: () => Date,
+    @Inject(ASSET_ID_GENERATOR)
+    private readonly generateId: () => string,
   ) {}
 
   async execute(assetId: string, actor: AssetActor): Promise<void> {
