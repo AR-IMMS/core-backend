@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   AUDIT_FACT_EVENT_TYPE,
@@ -24,6 +24,8 @@ import { RACK_CLOCK, RACK_ID_GENERATOR } from './rack-runtime.token';
 import { DomainError } from '../../domain/shared/domain-error';
 import type { AssetPlacementStorePort } from '../placements/asset-placement-store.port';
 import { ASSET_PLACEMENT_STORE } from '../placements/asset-placement-store.token';
+import type { QrMappingStorePort } from '../qr/qr-mapping-store.port';
+import { QR_MAPPING_STORE } from '../qr/qr-mapping-store.token';
 
 export interface CreateRackInput {
   readonly roomId: string;
@@ -81,6 +83,9 @@ export class RackManagementUseCases {
     @Inject(RACK_CLOCK) private readonly now: () => Date = () => new Date(),
     @Inject(RACK_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
+    @Optional()
+    @Inject(QR_MAPPING_STORE)
+    private readonly qrMappings?: QrMappingStorePort,
   ) {}
 
   async create(
@@ -259,6 +264,46 @@ export class RackManagementUseCases {
           rack: restored,
           sequence,
           changes: [{ field: 'status', before: 'RETIRED', after: 'ACTIVE' }],
+        },
+        context,
+      );
+    });
+  }
+
+  async purge(rackId: string, actor: TopologyActor): Promise<void> {
+    await this.unitOfWork.run(async (context) => {
+      const current = await this.racks.getRack(rackId, context);
+      if (!current) throw new RackResourceNotFoundError('Rack');
+      if (await this.racks.getActiveLocation(rackId, context)) {
+        throw new DomainError(
+          'RACK_MUST_BE_UNPLACED',
+          'Rack must be unplaced before purge',
+        );
+      }
+      if (
+        (await this.assetPlacements.listActiveAssetIdsByRack(rackId, context))
+          .length
+      ) {
+        throw new DomainError(
+          'RACK_HAS_PLACED_ASSETS',
+          'Rack cannot be purged while it contains placed Assets',
+        );
+      }
+      if (await this.qrMappings?.getActiveForTarget('rack', rackId, context)) {
+        throw new DomainError(
+          'RACK_HAS_ACTIVE_QR',
+          'Rack active QR mapping must be deactivated before purge',
+        );
+      }
+      const sequence = await this.racks.purgeRack(rackId, context);
+      if (sequence === null) throw new RackResourceNotFoundError('Rack');
+      await this.appendFact(
+        {
+          actor,
+          action: 'asset_topology.rack.purged',
+          rack: current,
+          sequence,
+          changes: [{ field: 'deleted', after: true }],
         },
         context,
       );

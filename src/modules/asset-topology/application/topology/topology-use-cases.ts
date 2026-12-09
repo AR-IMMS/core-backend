@@ -59,6 +59,17 @@ export class RoomHasActiveRacksError extends DomainError {
   }
 }
 
+export class TopologyPurgeConflictError extends DomainError {
+  constructor(code: 'SITE_HAS_ROOMS' | 'ROOM_PURGE_CONFLICT') {
+    const message =
+      code === 'SITE_HAS_ROOMS'
+        ? 'Site cannot be purged while Room records remain'
+        : 'Room changed while it was being purged';
+    super(code, message);
+    this.name = 'TopologyPurgeConflictError';
+  }
+}
+
 export interface CreateSiteInput {
   readonly name: string;
   readonly dataCenterId: DataCenterId;
@@ -152,6 +163,29 @@ export class TopologyUseCases {
     return site;
   }
 
+  async purgeSite(siteId: SiteId, actor: TopologyActor): Promise<void> {
+    await this.unitOfWork.run(async (context) => {
+      if (!(await this.store.getSite(siteId)))
+        throw new TopologyResourceNotFoundError('Site');
+      if (await this.store.hasRoomsForSite(siteId, context))
+        throw new TopologyPurgeConflictError('SITE_HAS_ROOMS');
+
+      const sequence = await this.store.purgeSite(siteId, context);
+      if (sequence === null) throw new TopologyResourceNotFoundError('Site');
+      await this.outbox.append(
+        this.createAuditFact({
+          actor,
+          action: 'asset_topology.site.purged',
+          resourceType: 'asset-topology.site',
+          resourceId: siteId,
+          sequence,
+          changes: [{ field: 'deleted', after: true }],
+        }),
+        context,
+      );
+    });
+  }
+
   async updateSite(
     siteId: SiteId,
     input: UpdateSiteInput,
@@ -198,6 +232,8 @@ export class TopologyUseCases {
     return this.unitOfWork.run(async (context) => {
       const site = await this.store.getSite(input.siteId);
       if (!site) throw new TopologyResourceNotFoundError('Site');
+      if (!(await this.store.reserveRoomCreation(site.id, context)))
+        throw new TopologyResourceNotFoundError('Site');
       const room = Room.create({
         id: this.generateId() as RoomId,
         name: input.name,
@@ -230,6 +266,38 @@ export class TopologyUseCases {
     const room = await this.store.getRoom(roomId);
     if (!room) throw new TopologyResourceNotFoundError('Room');
     return room;
+  }
+
+  async purgeRoom(roomId: RoomId, actor: TopologyActor): Promise<void> {
+    await this.unitOfWork.run(async (context) => {
+      const current = await this.store.getRoom(roomId, context);
+      if (!current) throw new TopologyResourceNotFoundError('Room');
+      const activeLocations =
+        await this.requireRackStore().listActiveLocationsInRoom(
+          roomId,
+          context,
+        );
+      if (activeLocations.length > 0) throw new RoomHasActiveRacksError();
+
+      const sequence = await this.store.purgeRoom(
+        roomId,
+        current.layoutRevision,
+        context,
+      );
+      if (sequence === null)
+        throw new TopologyPurgeConflictError('ROOM_PURGE_CONFLICT');
+      await this.outbox.append(
+        this.createAuditFact({
+          actor,
+          action: 'asset_topology.room.purged',
+          resourceType: 'asset-topology.room',
+          resourceId: roomId,
+          sequence,
+          changes: [{ field: 'deleted', after: true }],
+        }),
+        context,
+      );
+    });
   }
 
   async retireRoom(roomId: RoomId, actor: TopologyActor): Promise<Room> {

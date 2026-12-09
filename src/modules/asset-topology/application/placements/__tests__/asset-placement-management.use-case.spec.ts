@@ -13,7 +13,7 @@ describe('AssetPlacementManagementUseCases', () => {
     findById: jest.Mock;
     save: jest.Mock;
   };
-  let racks: { getRack: jest.Mock };
+  let racks: { getRack: jest.Mock; reservePlacement: jest.Mock };
   let placements: {
     findActiveByAsset: jest.Mock;
     findActiveByRackU: jest.Mock;
@@ -47,7 +47,10 @@ describe('AssetPlacementManagementUseCases', () => {
       findById: jest.fn().mockResolvedValue(asset),
       save: jest.fn().mockResolvedValue(1),
     };
-    racks = { getRack: jest.fn().mockResolvedValue(rack) };
+    racks = {
+      getRack: jest.fn().mockResolvedValue(rack),
+      reservePlacement: jest.fn().mockResolvedValue(true),
+    };
     placements = {
       findActiveByAsset: jest.fn().mockResolvedValue(null),
       findActiveByRackU: jest.fn().mockResolvedValue(null),
@@ -78,6 +81,7 @@ describe('AssetPlacementManagementUseCases', () => {
       isActive: true,
     });
     expect(placements.save).toHaveBeenCalledWith(result, context);
+    expect(racks.reservePlacement).toHaveBeenCalledWith('rack-1', context);
     expect(assets.save).toHaveBeenCalledWith(asset, context);
     expect(outbox.append).toHaveBeenCalledWith(
       expect.objectContaining({

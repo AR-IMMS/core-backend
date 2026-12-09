@@ -175,4 +175,29 @@ describe('Asset query use cases', () => {
       },
     ]);
   });
+
+  it('returns retained Asset placement history after the Asset record is purged', async () => {
+    const history = AssetPlacement.start({
+      id: 'location-1',
+      assetId: 'asset-purged',
+      rackId: 'rack-1',
+      uPosition: 8,
+      placedAt: new Date('2026-10-20T00:00:00.000Z'),
+    });
+    const useCase = new GetAssetUseCase(
+      { findById: jest.fn().mockResolvedValue(null) } as never,
+      { listHistoryByAsset: jest.fn().mockResolvedValue([history]) } as never,
+    );
+
+    await expect(
+      useCase.getAssetPlacementHistory('asset-purged' as never),
+    ).resolves.toEqual([
+      {
+        rackId: 'rack-1',
+        uPosition: 8,
+        validFrom: '2026-10-20T00:00:00.000Z',
+        validTo: null,
+      },
+    ]);
+  });
 });

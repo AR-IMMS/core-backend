@@ -144,7 +144,6 @@ export class AssetReadController {
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'List historical Asset placements' })
   @ApiOkResponse({ description: 'Time-bounded Asset Location history.' })
-  @ApiNotFoundResponse({ description: 'Asset was not found.' })
   async placementHistory(@Param() rawParams: AssetParamsDto) {
     const params = parseAssetRequest(
       assetParamsSchema,
@@ -154,7 +153,6 @@ export class AssetReadController {
     const history = await this.getAsset.getAssetPlacementHistory(
       params.asset_id as never,
     );
-    if (!history) throw new NotFoundException('Asset was not found');
     return history.map((item) => ({
       rack_id: item.rackId,
       u_position: item.uPosition,

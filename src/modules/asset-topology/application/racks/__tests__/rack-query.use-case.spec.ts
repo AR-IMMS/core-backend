@@ -195,4 +195,49 @@ describe('RackQueryUseCase', () => {
       },
     });
   });
+
+  it('returns retained Rack location history after the Rack record is purged', async () => {
+    const room = Room.create({
+      id: 'room-1' as never,
+      name: 'Room 1',
+      siteId: 'site-1' as never,
+      roomMap: RoomMap.create({
+        widthMm: 2_000,
+        depthMm: 1_000,
+        gridSnapMm: 1_000,
+      }),
+    });
+    const location = RackLocation.start(
+      {
+        rackId: 'rack-purged',
+        roomId: room.id,
+        column: 1,
+        row: 0,
+        rotation: 0,
+        locatedAt: new Date('2026-10-18T00:00:00.000Z'),
+      },
+      room.roomMap,
+      [],
+    );
+    const query = new RackQueryUseCase(
+      {
+        getRack: jest.fn(async () => null),
+        listLocationHistory: jest.fn(async () => [location]),
+      } as unknown as RackStorePort,
+      {} as TopologyStorePort,
+    );
+
+    await expect(
+      query.getRackLocationHistory('rack-purged' as never),
+    ).resolves.toEqual([
+      {
+        roomId: 'room-1',
+        column: 1,
+        row: 0,
+        rotation: 0,
+        validFrom: '2026-10-18T00:00:00.000Z',
+        validTo: null,
+      },
+    ]);
+  });
 });

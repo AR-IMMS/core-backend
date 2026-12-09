@@ -35,6 +35,7 @@ describe('RackManagementUseCases', () => {
       listLocationHistory: jest.fn(async () => []),
       getActiveLocation: jest.fn(),
       saveRack: jest.fn(async () => 1),
+      purgeRack: jest.fn(async () => 2),
       closeActiveLocation: jest.fn(async () => undefined),
       saveLocation: jest.fn(async () => undefined),
     } as unknown as jest.Mocked<RackStorePort>;
@@ -120,6 +121,34 @@ describe('RackManagementUseCases', () => {
       expect.anything(),
     );
     expect(rack.value.id).toBe('rack-1');
+  });
+
+  it('purges an unplaced Rack with no active Asset placement and records it', async () => {
+    const rack = Rack.create({
+      id: 'rack-1',
+      name: 'Core Rack',
+      uCapacity: 42,
+    });
+    rackStore.getRack.mockResolvedValue(rack);
+    rackStore.getActiveLocation.mockResolvedValue(null);
+
+    await useCases.purge('rack-1', actor);
+
+    expect(rackStore.purgeRack).toHaveBeenCalledWith(
+      'rack-1',
+      expect.anything(),
+    );
+    expect(outbox.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resource: { type: 'asset-topology.rack', id: 'rack-1', sequence: 2 },
+        payload: {
+          actor,
+          action: 'asset_topology.rack.purged',
+          changes: [{ field: 'deleted', after: true }],
+        },
+      }),
+      expect.anything(),
+    );
   });
 
   it('persists Rack name changes and attributes them in the Audit Fact', async () => {

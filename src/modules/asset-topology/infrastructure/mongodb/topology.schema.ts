@@ -40,6 +40,9 @@ export class TopologySiteEntry {
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   auditSequence!: number;
 
+  @Prop({ required: true, type: Number, min: 0, default: 0 })
+  roomWriteRevision!: number;
+
   createdAt!: Date;
   updatedAt!: Date;
 }
@@ -124,6 +127,8 @@ export class TopologyRackEntry {
   status!: 'ACTIVE' | 'RETIRED';
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   auditSequence!: number;
+  @Prop({ required: true, type: Number, min: 0, default: 0 })
+  placementWriteRevision!: number;
   createdAt!: Date;
   updatedAt!: Date;
 }

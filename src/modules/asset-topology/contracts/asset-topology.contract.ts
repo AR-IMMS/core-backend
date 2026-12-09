@@ -55,7 +55,7 @@ export interface AssetTopologyAssetQueries {
   }>;
   getAssetPlacementHistory(
     assetId: AssetId,
-  ): Promise<readonly AssetPlacementHistoryEntry[] | null>;
+  ): Promise<readonly AssetPlacementHistoryEntry[]>;
 }
 
 /** Current Room-map location of a Rack, or `null` when it has no location. */
@@ -110,7 +110,7 @@ export interface AssetTopologyRackQueries {
   getRoomMap(roomId: RoomId): Promise<RoomMapReference | null>;
   getRackLocationHistory(
     rackId: RackId,
-  ): Promise<readonly RackLocationHistoryEntry[] | null>;
+  ): Promise<readonly RackLocationHistoryEntry[]>;
 }
 
 /** Read-only Asset & Topology queries exposed across module boundaries. */

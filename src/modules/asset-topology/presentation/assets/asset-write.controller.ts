@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Headers,
   HttpCode,
@@ -57,6 +58,10 @@ import {
   NodeLifecycleIdempotencyConflictError,
 } from '../../application/lifecycle/node-lifecycle.errors';
 import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
+import {
+  PurgeAssetUseCase,
+  AssetPurgeConflictError,
+} from '../../application/assets/purge-asset.use-case';
 
 @ApiTags('Asset Registry')
 @ApiBearerAuth('HumanAccessToken')
@@ -69,6 +74,7 @@ export class AssetWriteController {
     private readonly getAsset: GetAssetUseCase,
     private readonly retireAsset: RetireAssetUseCase,
     private readonly unretireAsset: UnretireAssetUseCase,
+    private readonly purgeAsset: PurgeAssetUseCase,
   ) {}
 
   @Post()
@@ -199,6 +205,30 @@ export class AssetWriteController {
     });
   }
 
+  @Delete(':asset_id/purge')
+  @HttpCode(204)
+  @RequirePermissions('asset:manage')
+  @ApiOperation({ summary: 'Permanently delete an unreferenced Asset' })
+  @ApiNoContentResponse({ description: 'Asset permanently deleted.' })
+  @ApiNotFoundResponse({ description: 'Asset was not found.' })
+  @ApiConflictResponse({
+    description: 'Asset has active dependencies or is in maintenance.',
+  })
+  async purge(
+    @Req() request: AssetHttpRequest,
+    @Param() rawParams: AssetParamsDto,
+  ): Promise<void> {
+    return this.execute(async () => {
+      const actor = requireAssetAdmin(request);
+      const params = parseAssetRequest(
+        assetParamsSchema,
+        rawParams,
+        'Invalid Asset ID',
+      );
+      await this.purgeAsset.execute(params.asset_id, actor);
+    });
+  }
+
   private async execute<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
@@ -207,6 +237,11 @@ export class AssetWriteController {
         throw new NotFoundException(error.message);
       if (error instanceof AssetRetirementConflictError)
         throw new ConflictException(error.message);
+      if (error instanceof AssetPurgeConflictError)
+        throw new ConflictException({
+          code: error.code,
+          message: error.message,
+        });
       if (
         error instanceof NodeLifecycleConflictError ||
         error instanceof NodeLifecycleIdempotencyConflictError

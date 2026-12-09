@@ -45,6 +45,9 @@ describe('TopologyUseCases', () => {
       getSite: jest.fn(
         async (id: string) => sites.find((site) => site.id === id) ?? null,
       ),
+      hasRoomsForSite: jest.fn(async () => false),
+      reserveRoomCreation: jest.fn(async () => true),
+      purgeSite: jest.fn(async () => 2),
       saveSite: jest.fn(async (site: Site) => {
         const index = sites.findIndex((current) => current.id === site.id);
         if (index < 0) sites.push(site);
@@ -57,6 +60,7 @@ describe('TopologyUseCases', () => {
       getRoom: jest.fn(
         async (id: string) => rooms.find((room) => room.id === id) ?? null,
       ),
+      purgeRoom: jest.fn(async () => 2),
       advanceRoomLayoutRevision: jest.fn(
         async (id: string, expectedRevision: number) => {
           const current = rooms.find((room) => room.id === id);
@@ -116,6 +120,72 @@ describe('TopologyUseCases', () => {
       })(),
       rackStore as unknown as RackStorePort,
     );
+  });
+
+  it('purges a Site with no Room children and records the permanent deletion', async () => {
+    sites.push(
+      Site.create({
+        id: 'site-1' as never,
+        name: 'Site 1',
+        dataCenterId: 'dc-default' as never,
+      }),
+    );
+    const purgeSite = Reflect.get(useCases, 'purgeSite');
+    expect(purgeSite).toBeInstanceOf(Function);
+    if (typeof purgeSite !== 'function') return;
+
+    await purgeSite.call(useCases, 'site-1' as never, actor);
+
+    expect(store.hasRoomsForSite).toHaveBeenCalledWith(
+      'site-1',
+      expect.anything(),
+    );
+    expect(store.purgeSite).toHaveBeenCalledWith('site-1', expect.anything());
+    expect(facts.at(-1)).toMatchObject({
+      resource: { type: 'asset-topology.site', id: 'site-1', sequence: 2 },
+      payload: { action: 'asset_topology.site.purged' },
+    });
+  });
+
+  it('rejects Site purge while any Room records remain without deleting anything', async () => {
+    const site = Site.create({
+      id: 'site-1' as never,
+      name: 'Site 1',
+      dataCenterId: 'dc-default' as never,
+    });
+    sites.push(site);
+    store.hasRoomsForSite.mockResolvedValue(true);
+    const purgeSite = Reflect.get(useCases, 'purgeSite');
+    expect(purgeSite).toBeInstanceOf(Function);
+    if (typeof purgeSite !== 'function') return;
+
+    await expect(
+      purgeSite.call(useCases, 'site-1' as never, actor),
+    ).rejects.toMatchObject({ code: 'SITE_HAS_ROOMS' });
+    expect(store.purgeSite).not.toHaveBeenCalled();
+  });
+
+  it('rejects Room purge while a Rack is currently located in the Room', async () => {
+    const room = Room.create({
+      id: 'room-1' as never,
+      name: 'Room 1',
+      siteId: 'site-1' as never,
+      roomMap: RoomMap.create({
+        widthMm: 5_000,
+        depthMm: 4_000,
+        gridSnapMm: 500,
+      }),
+    });
+    rooms.push(room);
+    rackStore.listActiveLocationsInRoom.mockResolvedValue([{} as never]);
+    const purgeRoom = Reflect.get(useCases, 'purgeRoom');
+    expect(purgeRoom).toBeInstanceOf(Function);
+    if (typeof purgeRoom !== 'function') return;
+
+    await expect(
+      purgeRoom.call(useCases, 'room-1' as never, actor),
+    ).rejects.toMatchObject({ code: 'ROOM_HAS_ACTIVE_RACKS' });
+    expect(store.purgeRoom).not.toHaveBeenCalled();
   });
 
   it('returns only the default Data Center reference', async () => {

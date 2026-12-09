@@ -84,9 +84,7 @@ export class GetAssetUseCase implements AssetTopologyAssetQueries {
 
   async getAssetPlacementHistory(
     assetId: AssetId,
-  ): Promise<readonly AssetPlacementHistoryEntry[] | null> {
-    const asset = await this.assets.findById(assetId);
-    if (!asset) return null;
+  ): Promise<readonly AssetPlacementHistoryEntry[]> {
     const history = await this.placements.listHistoryByAsset(assetId);
     return history.map((item) => ({
       rackId: item.rackId as RackId,

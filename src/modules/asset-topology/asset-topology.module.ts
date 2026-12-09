@@ -83,6 +83,7 @@ import {
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';
 import { RetireAssetUseCase } from './application/assets/retire-asset.use-case';
 import { UnretireAssetUseCase } from './application/assets/unretire-asset.use-case';
+import { PurgeAssetUseCase } from './application/assets/purge-asset.use-case';
 import { NODE_LIFECYCLE_OPERATION_PORT } from './application/lifecycle/node-lifecycle-operation.port';
 import { MongoNodeLifecycleOperationStore } from './infrastructure/mongodb/mongo-node-lifecycle-operation.store';
 import { NodeLifecycleOrchestrator } from './application/lifecycle/node-lifecycle-orchestrator';
@@ -150,6 +151,7 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     RegisterAssetUseCase,
     RetireAssetUseCase,
     UnretireAssetUseCase,
+    PurgeAssetUseCase,
     QrMappingUseCases,
     ExportAssetLabelsUseCase,
     LabelDocumentRenderer,

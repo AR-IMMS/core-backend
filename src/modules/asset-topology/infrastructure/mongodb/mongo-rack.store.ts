@@ -26,6 +26,7 @@ interface Model<T> {
     update: Record<string, unknown>,
     options: Record<string, unknown>,
   ): Query<T | null>;
+  findOneAndDelete(filter: Record<string, unknown>): Query<T | null>;
 }
 interface RackDocument {
   id: string;
@@ -101,6 +102,21 @@ export class MongoRackStore implements RackStorePort {
     return doc ? toLocation(doc) : null;
   }
 
+  async reservePlacement(
+    rackId: string,
+    context: UnitOfWorkContext,
+  ): Promise<boolean> {
+    const result = await this.racks
+      .findOneAndUpdate(
+        { id: rackId },
+        { $inc: { placementWriteRevision: 1 } },
+        { new: true, session: context },
+      )
+      .lean()
+      .exec();
+    return result !== null;
+  }
+
   async listLocationHistory(rackId: string): Promise<readonly RackLocation[]> {
     const docs = await this.locations
       .find({ rackId })
@@ -132,6 +148,18 @@ export class MongoRackStore implements RackStorePort {
       .exec();
     if (!result) throw new Error('Rack save did not return its Audit sequence');
     return result.auditSequence;
+  }
+
+  async purgeRack(
+    rackId: string,
+    context: UnitOfWorkContext,
+  ): Promise<number | null> {
+    const deleted = await this.racks
+      .findOneAndDelete({ id: rackId })
+      .session(context as unknown as ClientSession)
+      .lean()
+      .exec();
+    return deleted ? deleted.auditSequence + 1 : null;
   }
 
   async closeActiveLocation(

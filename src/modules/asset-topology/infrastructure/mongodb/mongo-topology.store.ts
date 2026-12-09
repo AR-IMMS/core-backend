@@ -47,6 +47,7 @@ interface TopologySiteDocument {
   readonly name: string;
   readonly dataCenterId: string;
   readonly auditSequence: number;
+  readonly roomWriteRevision?: number;
 }
 
 interface TopologyRoomDocument {
@@ -78,6 +79,9 @@ export interface MongoTopologySiteModel {
     update: Record<string, unknown>,
     options: MongoWriteOptions,
   ): MongoQuery<Pick<TopologySiteDocument, 'auditSequence'> | null>;
+  findOneAndDelete(
+    filter: Record<string, unknown>,
+  ): MongoQuery<TopologySiteDocument | null>;
 }
 
 export interface MongoTopologyRoomModel {
@@ -89,6 +93,9 @@ export interface MongoTopologyRoomModel {
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options: MongoWriteOptions,
+  ): MongoQuery<TopologyRoomDocument | null>;
+  findOneAndDelete(
+    filter: Record<string, unknown>,
   ): MongoQuery<TopologyRoomDocument | null>;
 }
 
@@ -132,6 +139,49 @@ export class MongoTopologyStore implements TopologyStorePort {
   async getSite(id: string): Promise<Site | null> {
     const site = await this.sites.findOne({ id }).lean().exec();
     return site ? toSite(site) : null;
+  }
+
+  async reserveRoomCreation(
+    siteId: string,
+    context: UnitOfWorkContext,
+  ): Promise<boolean> {
+    const result = await this.sites
+      .findOneAndUpdate(
+        { id: siteId },
+        { $inc: { roomWriteRevision: 1 } },
+        {
+          new: true,
+          session: context as unknown as ClientSession,
+        },
+      )
+      .lean()
+      .exec();
+    return result !== null;
+  }
+
+  async hasRoomsForSite(
+    siteId: string,
+    context: UnitOfWorkContext,
+  ): Promise<boolean> {
+    const room = await this.rooms
+      .findOne({ siteId })
+      .select('id')
+      .session(context as unknown as ClientSession)
+      .lean()
+      .exec();
+    return room !== null;
+  }
+
+  async purgeSite(
+    siteId: string,
+    context: UnitOfWorkContext,
+  ): Promise<number | null> {
+    const deleted = await this.sites
+      .findOneAndDelete({ id: siteId })
+      .session(context as unknown as ClientSession)
+      .lean()
+      .exec();
+    return deleted ? deleted.auditSequence + 1 : null;
   }
 
   async saveSite(site: Site, context: UnitOfWorkContext): Promise<number> {
@@ -179,6 +229,19 @@ export class MongoTopologyStore implements TopologyStorePort {
     if (context) query = query.session(context as unknown as ClientSession);
     const room = await query.lean().exec();
     return room ? toRoom(room) : null;
+  }
+
+  async purgeRoom(
+    id: string,
+    expectedLayoutRevision: number,
+    context: UnitOfWorkContext,
+  ): Promise<number | null> {
+    const deleted = await this.rooms
+      .findOneAndDelete({ id, layoutRevision: expectedLayoutRevision })
+      .session(context as unknown as ClientSession)
+      .lean()
+      .exec();
+    return deleted ? deleted.auditSequence + 1 : null;
   }
 
   async advanceRoomLayoutRevision(

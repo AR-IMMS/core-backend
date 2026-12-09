@@ -158,7 +158,14 @@ No cross-module deep imports or direct reads/writes of another module's collecti
 - IT Admin is the default actor for manual maintenance-state changes. The current assignee may change state only for an Asset linked to their currently assigned Ticket. Authorization is checked at action time. Manual action cannot return an Asset to `ACTIVE` while any Activity is executing for it.
 - Rack lifecycle values are `ACTIVE` and `RETIRED`. A Rack can be retired only while it is unplaced from every Room and no Assets remain in its U positions. Restoring a Rack keeps it unplaced and requires it to have no placed Assets.
 
-### 5.6 Candidate aggregate boundaries
+### 5.6 Permanent purge
+
+- IT Admin can permanently delete a Site, Room, Rack, or Asset through a distinct `/purge` endpoint. Purge is explicit and is not a lifecycle transition; the endpoint does not require prior retirement.
+- Purge never cascades. Site purge requires no Room records; Room purge requires no active Rack placements; Rack purge requires it to be unplaced, contain no placed Assets, and have no active QR mapping; Asset purge requires no active placement, Agent binding, active QR mapping, pending lifecycle operation, or Maintenance state.
+- Audit Facts, QR mapping history, Rack location history, and Asset placement history remain immutable and queryable after the corresponding root record is purged. History queries by canonical ID return an empty list when no retained history exists, rather than 404 solely because the root record is absent.
+- Each successful purge and its Audit Fact commit atomically. References that would violate these preconditions cause a conflict and preserve the target record.
+
+### 5.7 Candidate aggregate boundaries
 
 | Aggregate root  | Owns                                                                                                              | Rules protected locally or coordinated by its use case                                                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,6 +175,7 @@ No cross-module deep imports or direct reads/writes of another module's collecti
 | **Rack**        | Rack identity, U capacity, current one-cell Room placement, and lifecycle                                         | U positions fit capacity; retirement requires the Rack to be unplaced and contain no placed Assets                                                                           |
 | **Asset**       | Stable Asset identity, name, type/model references, status, and placement history                                 | Type/Model compatibility; at most one active placement; status transition rules                                                                                              |
 | **QR Mapping**  | QR value, target type/ID, active/history interval                                                                 | QR value is unique across all history; one active mapping per target                                                                                                         |
+| **Purge**       | Physical deletion of one explicitly selected root record                                                         | No cascading; reject while active child/reference constraints exist; retain immutable history and Audit Facts                                                                 |
 
 Treat these as logical boundaries, not a requirement for one collection per aggregate. A placement use case coordinates the Asset and target Rack Unit so two concurrent requests cannot claim the same U. A Room layout use case coordinates the Room and Rack locations to reject invalid or occupied grid cells. Do not combine all Racks into the Room aggregate solely to enforce map geometry.
 
@@ -188,6 +196,7 @@ Treat these as logical boundaries, not a requirement for one collection per aggr
 | **AT-FR-11** | Authorized modules use the Asset & Topology application contract to reference canonical Asset/Rack IDs, query confirmed topology/placement, and request use-case-validated Asset maintenance-state changes. The Asset query returns canonical ID, name, Type ID, lifecycle state, and `currentPlacement: null` when unplaced; its provider is available independently of later Rack and Room-map queries. Contract types expose no domain or persistence types. Placement is not inferred from lifecycle state. Dashboard HTTP/OpenAPI contracts are defined by the corresponding feature tickets.                                                                                                                                                                                                                                                                 |
 | **AT-FR-12** | Material changes to topology, Room retirement, Rack layout/location, Asset state, placement, and Rack/Node QR mapping record actor, source, and timestamp through the existing Audit mechanism.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **AT-FR-13** | An authorized IT Admin can retire an empty Room while preserving its identity, Room map, and historical references.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **AT-FR-14** | An authorized IT Admin can permanently purge a Site, Room, Rack, or Asset using a distinct `/purge` endpoint. Purge never cascades and is rejected while the target has the dependent Rooms, active placements, Agent binding, active QR mapping, pending lifecycle operation, or Maintenance state listed in section 5.6. Immutable Audit Facts and QR/location histories remain queryable by canonical ID after purge.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## 7. Business rules
 
@@ -204,6 +213,7 @@ Treat these as logical boundaries, not a requirement for one collection per aggr
 11. Health, availability, Agent connectivity, and workload/service state are not Asset state. Maintenance-state coordination follows section 5.5; Monitoring owns alert suppression behavior based on Asset state.
 12. Other modules cannot mutate Asset & Topology data through persistence access.
 13. Historical placement and marker changes do not overwrite prior topology records. Asset & Topology retains the old/new location or marker values needed to query history. Material-change attribution follows section 10 and uses no separate Audit store.
+14. Permanent purge is explicit, non-cascading, and separately audited. Enforce each entity's active-reference preconditions from section 5.6; keep historical QR and placement/location records queryable after root deletion.
 
 ## 8. Main use cases
 
@@ -248,6 +258,13 @@ Treat these as logical boundaries, not a requirement for one collection per aggr
 3. The mapping change is recorded through the existing Audit mechanism with actor, source, and timestamp; the mapping points to the canonical target ID and retains its active interval.
 4. A lookup resolves an active QR to its canonical Rack or Asset ID and returns current target data through the existing Rack or Asset query. Mapping history does not snapshot target data, and inactive historical values do not resolve.
 5. Label generation returns the requested single/bulk PDF or SVG output. Node labels include name and current placement; IP is omitted until its authoritative source and freshness are defined.
+
+### 8.6 Permanently purge a topology record
+
+1. IT Admin explicitly calls `DELETE /{resource}/{id}/purge`; soft-retire endpoints remain separate.
+2. Core checks the target exists and evaluates its entity-specific active-reference constraints in a transaction.
+3. If any dependent Room, active Rack/Asset placement, Agent binding, active QR mapping, pending lifecycle operation, or Maintenance state blocks deletion, Core returns a conflict and leaves the record unchanged.
+4. Otherwise Core deletes only the selected root and appends its `*.purged` Audit Fact in the same transaction. Historical placement/location and QR records remain queryable by the old canonical ID; no child record is cascaded.
 
 ## 9. Module architecture
 
