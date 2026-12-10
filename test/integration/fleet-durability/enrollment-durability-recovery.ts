@@ -41,7 +41,7 @@ import {
   bindingAudit,
   record,
   type CoreDB,
-} from './support/fm11b-public';
+} from './support/enrollment-durability-public';
 
 /** Fleet must commit independently while Core cannot consume events. */
 async function coreOutage(

@@ -42,7 +42,7 @@ import {
   injectSyncFailure,
   INJECTED_FAILURE,
   type Boundary,
-} from './support/fm11b-boundary';
+} from './support/enrollment-durability-boundary';
 import {
   CORE_DB,
   client,
@@ -51,7 +51,7 @@ import {
   bindingAudit,
   record,
   type CoreDB,
-} from './support/fm11b-public';
+} from './support/enrollment-durability-public';
 import { CORE_API } from './support/invocation.client';
 
 async function eventFor(
