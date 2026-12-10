@@ -28,7 +28,13 @@ export class RestateFleetOperationAdapter implements FleetOperationPort {
       throw new FleetUnavailableError(false);
     const result = await this.call({
       action: 'submit',
-      ...input,
+      operationId: input.operationId,
+      bindingId: input.bindingId,
+      nodeId: input.nodeId,
+      actor: {
+        actorId: input.actor.actorId,
+        requestId: input.actor.requestId,
+      },
       issuedAt: Date.now(),
     });
     if (!result) throw new FleetUnavailableError(true);
