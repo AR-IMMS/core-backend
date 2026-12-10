@@ -3,6 +3,7 @@ export interface NodeEligibilityPort {
     readonly exists: boolean;
     readonly active: boolean;
     readonly hasActivePlacement: boolean;
+    readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED' | null;
   }>;
 }
 

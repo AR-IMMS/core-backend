@@ -3,16 +3,22 @@ import {
   ConflictException,
   Controller,
   Get,
+  Inject,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Query,
   Req,
+  Res,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { RequirePermissions } from '@modules/iam';
 import {
+  FleetCascadeUnlinkDisabledError,
+  NodeLifecycleCascadeAcceptedError,
   NodeLifecycleOperationNotFoundError,
   NodeLifecycleConflictError,
   NodeLifecycleIdempotencyConflictError,
@@ -20,8 +26,9 @@ import {
 } from '../../application/lifecycle/node-lifecycle.errors';
 import { NODE_LIFECYCLE_OPERATION_PORT } from '../../application/lifecycle/node-lifecycle-operation.port';
 import type { NodeLifecycleOperationPort } from '../../application/lifecycle/node-lifecycle-operation.port';
-import { Inject } from '@nestjs/common';
 import { RetireAssetUseCase } from '../../application/assets/retire-asset.use-case';
+import { UnretireAssetUseCase } from '../../application/assets/unretire-asset.use-case';
+import { PurgeAssetUseCase } from '../../application/assets/purge-asset.use-case';
 import { AssetPlacementManagementUseCases } from '../../application/placements/asset-placement-management.use-case';
 import { ChangeAssetMaintenanceStateUseCase } from '../../application/assets/asset-maintenance-state.use-case';
 import { DomainError } from '../../domain/shared/domain-error';
@@ -39,6 +46,8 @@ export class NodeLifecycleOperationController {
     private readonly retireAsset: RetireAssetUseCase,
     private readonly placements: AssetPlacementManagementUseCases,
     private readonly maintenance: ChangeAssetMaintenanceStateUseCase,
+    @Optional() private readonly unretireAsset?: UnretireAssetUseCase,
+    @Optional() private readonly purgeAsset?: PurgeAssetUseCase,
   ) {}
 
   @Get()
@@ -76,6 +85,7 @@ export class NodeLifecycleOperationController {
   async retry(
     @Req() request: AssetHttpRequest,
     @Param('operation_id') operationId: string,
+    @Res({ passthrough: true }) response?: Response,
   ) {
     const actor = requireAssetAdmin(request);
     const operation = await this.operations.findById(operationId);
@@ -88,12 +98,29 @@ export class NodeLifecycleOperationController {
         await this.retireAsset.execute(operation.nodeId, actor, {
           operationId,
         });
+      else if (operation.action === 'UNRETIRE' && this.unretireAsset)
+        await this.unretireAsset.execute(operation.nodeId, actor, {
+          operationId,
+        });
       else if (operation.action === 'UNMAP')
         await this.placements.unmap(operation.nodeId, actor, { operationId });
+      else if (operation.action === 'PURGE' && this.purgeAsset)
+        await this.purgeAsset.execute(operation.nodeId, actor, { operationId });
       else await this.maintenance.resume(operationId, actor);
       const completed = await this.operations.findById(operationId);
       return serializeOperation(completed ?? operation);
     } catch (error) {
+      if (error instanceof NodeLifecycleCascadeAcceptedError) {
+        response?.status(202);
+        const current = await this.operations.findById(operationId);
+        return serializeOperation(current ?? operation);
+      }
+      if (error instanceof FleetCascadeUnlinkDisabledError) {
+        throw new ServiceUnavailableException({
+          code: error.code,
+          message: error.message,
+        });
+      }
       if (error instanceof NodeLifecyclePendingError)
         throw new ServiceUnavailableException({
           code: 'NODE_LIFECYCLE_PENDING',

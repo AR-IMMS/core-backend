@@ -5,9 +5,16 @@ import {
   RestateHandler,
   type RestateDefinitionProvider,
 } from '@platform/orchestration';
-import { SynchronizeFleetEnrollmentUseCase } from '../../application/enrollment/synchronize-fleet-enrollment.use-case';
+import {
+  SynchronizeFleetEnrollmentUseCase,
+  type EnrollmentEventSyncOutcome,
+} from '../../application/enrollment/synchronize-fleet-enrollment.use-case';
 import type { EnrollmentCompletedEvent } from '../../application/enrollment/enrollment-completed.event';
 import { FleetConflictError } from '../../application/ports/fleet/fleet-errors';
+import {
+  AGENT_UNLINK_WORKFLOW_NAME,
+  type AgentUnlinkWorkflowContract,
+} from './agent-unlink-workflow.types';
 import { decodeEnrollmentEvent } from './enrollment-event-envelope';
 
 const NAME = 'FleetEnrollmentEvents';
@@ -15,7 +22,10 @@ type EventContract = {
   onEnrollmentCompleted(
     ctx: restate.Context,
     event: EnrollmentCompletedEvent,
-  ): Promise<{ outcome: 'BOUND' | 'HISTORICAL' }>;
+  ): Promise<
+    | { outcome: 'BOUND' | 'HISTORICAL' }
+    | { outcome: 'SELF_HEAL_UNLINK_TRIGGERED'; operationId: string }
+  >;
 };
 
 /** Private event consumer: business reads and writes are durable steps. */
@@ -31,13 +41,33 @@ export class EnrollmentEventHandler implements RestateDefinitionProvider {
       name: NAME,
       options: { ingressPrivate: true },
       handlers: {
-        onEnrollmentCompleted: (
+        onEnrollmentCompleted: async (
           ctx: restate.Context,
           event: EnrollmentCompletedEvent,
-        ) =>
-          ctx.run('synchronize-enrollment-generation', () =>
-            synchronizeEnrollmentEvent(this.synchronize, event),
-          ),
+        ) => {
+          const result: EnrollmentEventSyncOutcome = await ctx.run(
+            'synchronize-enrollment-generation',
+            () => synchronizeEnrollmentEvent(this.synchronize, event),
+          );
+          if (result.outcome === 'SELF_HEAL_UNLINK_REQUIRED') {
+            ctx
+              .workflowSendClient<AgentUnlinkWorkflowContract>(
+                { name: AGENT_UNLINK_WORKFLOW_NAME },
+                result.operationId,
+              )
+              .run({
+                bindingId: result.bindingId,
+                nodeId: result.nodeId,
+                actorId: 'system:enrollment-self-heal',
+                requestId: event.event_id,
+              });
+            return {
+              outcome: 'SELF_HEAL_UNLINK_TRIGGERED' as const,
+              operationId: result.operationId,
+            };
+          }
+          return result;
+        },
       },
     });
   }

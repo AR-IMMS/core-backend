@@ -12,8 +12,10 @@ import {
   Patch,
   Post,
   Req,
+  Res,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -47,8 +49,11 @@ import {
   type AssetHttpRequest,
 } from './asset-http-support';
 import {
+  FleetCascadeUnlinkDisabledError,
+  NodeLifecycleCascadeAcceptedError,
   NodeLifecycleConflictError,
   NodeLifecycleIdempotencyConflictError,
+  NodeLifecycleRejectedError,
 } from '../../application/lifecycle/node-lifecycle.errors';
 import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
 
@@ -130,7 +135,10 @@ export class AssetPlacementController {
   @Delete()
   @RequirePermissions('asset:manage')
   @HttpCode(204)
-  @ApiOperation({ summary: 'Unmap an Asset while retaining placement history' })
+  @ApiOperation({
+    summary:
+      'Unmap an Asset while retaining placement history and cascading active Fleet Agent unlink if linked',
+  })
   @ApiNoContentResponse({ description: 'Asset unmapped.' })
   @ApiNotFoundResponse({
     description: 'Asset or active placement was not found.',
@@ -139,16 +147,37 @@ export class AssetPlacementController {
     @Req() request: AssetHttpRequest,
     @Param() rawParams: AssetPlacementParamsDto,
     @Headers('idempotency-key') idempotencyHeader?: string,
-  ): Promise<void> {
-    await this.execute(async () => {
+    @Res({ passthrough: true }) response?: Response,
+  ): Promise<void | {
+    operation_id: string;
+    stage: string;
+    retry_url: string;
+  }> {
+    return this.execute(async () => {
       const params = parseAssetPlacementRequest(
         assetPlacementParamsSchema,
         rawParams,
         'Invalid Asset ID',
       );
-      await this.placements.unmap(params.asset_id, requireAssetAdmin(request), {
-        idempotencyKey: parseIdempotencyKey(idempotencyHeader),
-      });
+      try {
+        await this.placements.unmap(
+          params.asset_id,
+          requireAssetAdmin(request),
+          {
+            idempotencyKey: parseIdempotencyKey(idempotencyHeader),
+          },
+        );
+      } catch (error) {
+        if (error instanceof NodeLifecycleCascadeAcceptedError) {
+          response?.status(202);
+          return {
+            operation_id: error.operationId,
+            stage: error.stage,
+            retry_url: `/api/v1/asset-topology/node-lifecycle-operations/${error.operationId}/retry`,
+          };
+        }
+        throw error;
+      }
     });
   }
 
@@ -164,13 +193,20 @@ export class AssetPlacementController {
         throw new ConflictException(error.message);
       if (
         error instanceof NodeLifecycleConflictError ||
-        error instanceof NodeLifecycleIdempotencyConflictError
+        error instanceof NodeLifecycleIdempotencyConflictError ||
+        error instanceof NodeLifecycleRejectedError
       ) {
         throw new ConflictException({
           code: error.code,
           ...(error instanceof NodeLifecycleConflictError
             ? { operation_id: error.operationId }
             : {}),
+        });
+      }
+      if (error instanceof FleetCascadeUnlinkDisabledError) {
+        throw new ServiceUnavailableException({
+          code: error.code,
+          message: error.message,
         });
       }
       if (error instanceof NodeLifecyclePendingError) {

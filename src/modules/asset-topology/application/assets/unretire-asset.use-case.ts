@@ -41,7 +41,10 @@ export class UnretireAssetUseCase {
   async execute(
     assetId: string,
     actor: AssetActor,
-    options: { readonly idempotencyKey?: string } = {},
+    options: {
+      readonly idempotencyKey?: string;
+      readonly operationId?: string;
+    } = {},
   ): Promise<void> {
     const initial = await this.assets.findById(assetId);
     if (!initial) throw new AssetReferenceNotFoundError('Asset');

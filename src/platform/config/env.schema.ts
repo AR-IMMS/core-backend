@@ -174,6 +174,7 @@ export const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+    CASCADE_SYNC_WAIT_MS: z.coerce.number().int().positive().default(10_000),
     FLEET_OPERATION_SUBMISSION_KEY: z
       .string()
       .regex(/^[0-9a-fA-F]{64}$/)

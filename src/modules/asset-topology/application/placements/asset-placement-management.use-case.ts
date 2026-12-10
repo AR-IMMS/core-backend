@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { UnitOfWorkContext } from '@platform/events';
 import {
@@ -10,6 +10,12 @@ import {
   type OutboxWriterPort,
   type UnitOfWorkPort,
 } from '@platform/events';
+import {
+  AGENT_BINDING_QUERIES_PORT,
+  AGENT_LIFECYCLE_CASCADE_PORT,
+  type AgentBindingQueries,
+  type AgentLifecycleCascadePort,
+} from '@modules/agent-management/contracts';
 import { AssetPlacement } from '../../domain/placement/asset-placement';
 import { AssetPlacementPolicy } from '../../domain/placement/asset-placement-policy';
 import type { AssetStorePort } from '../assets/asset-store.port';
@@ -22,9 +28,15 @@ import {
   ActiveAssetPlacementNotFoundError,
   type AssetPlacementStorePort,
 } from './asset-placement-store.port';
+import { NodeLifecycleRejectedError } from '../lifecycle/node-lifecycle.errors';
 import { ASSET_PLACEMENT_STORE } from './asset-placement-store.token';
 import { ASSET_CLOCK, ASSET_ID_GENERATOR } from '../assets/asset-runtime.token';
 import { NodeLifecycleOrchestrator } from '../lifecycle/node-lifecycle-orchestrator';
+import {
+  NODE_LIFECYCLE_OPERATION_PORT,
+  type NodeLifecycleOperationPort,
+} from '../lifecycle/node-lifecycle-operation.port';
+import { runAssetLifecycleWithCascade } from '../lifecycle/asset-cascade-runner';
 import { DomainError } from '../../domain/shared/domain-error';
 
 @Injectable()
@@ -40,6 +52,15 @@ export class AssetPlacementManagementUseCases {
     @Inject(ASSET_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
     private readonly lifecycle: NodeLifecycleOrchestrator,
+    @Optional()
+    @Inject(AGENT_BINDING_QUERIES_PORT)
+    private readonly bindings?: AgentBindingQueries,
+    @Optional()
+    @Inject(NODE_LIFECYCLE_OPERATION_PORT)
+    private readonly operations?: NodeLifecycleOperationPort,
+    @Optional()
+    @Inject(AGENT_LIFECYCLE_CASCADE_PORT)
+    private readonly cascade?: AgentLifecycleCascadePort,
   ) {}
 
   place(
@@ -161,64 +182,93 @@ export class AssetPlacementManagementUseCases {
       readonly operationId?: string;
     } = {},
   ): Promise<void> {
-    return this.lifecycle.execute({
-      nodeId: assetId,
+    const legacyExecute = () =>
+      this.lifecycle.execute({
+        nodeId: assetId,
+        action: 'UNMAP',
+        actor,
+        ...options,
+        change: async (context) => {
+          await this.applyUnmapInContext(assetId, actor, context);
+        },
+        isBusinessFailure: (error) =>
+          error instanceof DomainError ||
+          error instanceof AssetReferenceNotFoundError ||
+          error instanceof ActiveAssetPlacementNotFoundError,
+        recordAbort: async (context, operation, retryActor, safeCode) => {
+          await this.outbox.append(
+            {
+              event_id: this.generateId(),
+              event_type: AUDIT_FACT_EVENT_TYPE,
+              event_version: AUDIT_FACT_EVENT_VERSION_V2,
+              producer: 'asset-topology',
+              occurred_at: this.now().toISOString(),
+              resource: {
+                type: 'asset-topology.node-lifecycle-operation',
+                id: operation.operationId,
+                sequence: 1,
+              },
+              payload: {
+                actor: retryActor,
+                action: 'asset_topology.node_lifecycle.aborted',
+                changes: [{ field: 'outcome', after: safeCode }],
+              },
+              context: retryActor.context ?? {},
+            },
+            context,
+          );
+        },
+      });
+
+    return runAssetLifecycleWithCascade({
+      assetId,
       action: 'UNMAP',
       actor,
-      ...options,
-      change: async (context) => {
-        const asset = await this.requireAsset(assetId, context);
+      options,
+      assets: this.assets,
+      bindings: this.bindings,
+      operations: this.operations,
+      unitOfWork: this.unitOfWork,
+      cascade: this.cascade,
+      now: this.now,
+      generateId: this.generateId,
+      preValidate: async () => {
+        const asset = await this.assets.findById(assetId);
+        if (!asset) throw new AssetReferenceNotFoundError('Asset');
         AssetPlacementPolicy.assertAssetEligible(asset);
-        const current = await this.placements.findActiveByAsset(
-          assetId,
-          context,
-        );
+        const current = await this.placements.findActiveByAsset(assetId);
         if (!current) throw new ActiveAssetPlacementNotFoundError(assetId);
-        const closed = AssetPlacementPolicy.unmap(
-          current,
-          [current],
-          this.now(),
-        );
-        await this.placements.closeActive(assetId, closed.validTo!, context);
-        await this.recordChange(
-          asset,
-          actor,
-          context,
-          'asset_topology.asset.unmapped',
-          [
-            { field: 'rack_id', before: current.rackId },
-            { field: 'u_position', before: current.uPosition.value },
-          ],
-        );
+        return 'PROCEED';
       },
-      isBusinessFailure: (error) =>
-        error instanceof DomainError ||
-        error instanceof AssetReferenceNotFoundError ||
-        error instanceof ActiveAssetPlacementNotFoundError,
-      recordAbort: async (context, operation, retryActor, safeCode) => {
-        await this.outbox.append(
-          {
-            event_id: this.generateId(),
-            event_type: AUDIT_FACT_EVENT_TYPE,
-            event_version: AUDIT_FACT_EVENT_VERSION_V2,
-            producer: 'asset-topology',
-            occurred_at: this.now().toISOString(),
-            resource: {
-              type: 'asset-topology.node-lifecycle-operation',
-              id: operation.operationId,
-              sequence: 1,
-            },
-            payload: {
-              actor: retryActor,
-              action: 'asset_topology.node_lifecycle.aborted',
-              changes: [{ field: 'outcome', after: safeCode }],
-            },
-            context: retryActor.context ?? {},
-          },
-          context,
-        );
-      },
+      executeFastPath: (context) =>
+        this.applyUnmapInContext(assetId, actor, context),
+      onLegacyActiveBinding: () =>
+        new NodeLifecycleRejectedError('ASSET_HAS_LEGACY_AGENT_BINDING'),
+      legacyExecute,
     });
+  }
+
+  private async applyUnmapInContext(
+    assetId: string,
+    actor: AssetActor,
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    const asset = await this.requireAsset(assetId, context);
+    AssetPlacementPolicy.assertAssetEligible(asset);
+    const current = await this.placements.findActiveByAsset(assetId, context);
+    if (!current) throw new ActiveAssetPlacementNotFoundError(assetId);
+    const closed = AssetPlacementPolicy.unmap(current, [current], this.now());
+    await this.placements.closeActive(assetId, closed.validTo!, context);
+    await this.recordChange(
+      asset,
+      actor,
+      context,
+      'asset_topology.asset.unmapped',
+      [
+        { field: 'rack_id', before: current.rackId },
+        { field: 'u_position', before: current.uPosition.value },
+      ],
+    );
   }
 
   private async requireAsset(assetId: string, context: UnitOfWorkContext) {

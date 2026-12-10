@@ -5,11 +5,23 @@ import type { AgentNodeEnrollmentGate } from '@modules/agent-management/contract
 import type { RequestAssetMaintenanceStateChange } from '../../contracts';
 
 export type NodeLifecycleAction =
-  'RETIRE' | 'UNRETIRE' | 'UNMAP' | 'ENTER_MAINTENANCE' | 'EXIT_MAINTENANCE';
+  | 'RETIRE'
+  | 'UNRETIRE'
+  | 'UNMAP'
+  | 'PURGE'
+  | 'ENTER_MAINTENANCE'
+  | 'EXIT_MAINTENANCE';
 export type GateCompletionState = 'OPEN' | 'CLOSED';
 export interface MaintenanceIntent {
   readonly source: RequestAssetMaintenanceStateChange['source'];
   readonly actor: AssetActor;
+}
+
+export interface NodeLifecycleCascadeTarget {
+  readonly bindingId: string;
+  readonly invitationId: string;
+  readonly installationId: string;
+  readonly fleetBindingId: string;
 }
 
 export function isMaintenanceAction(action: NodeLifecycleAction): boolean {
@@ -17,6 +29,8 @@ export function isMaintenanceAction(action: NodeLifecycleAction): boolean {
 }
 export type NodeLifecycleStage =
   | 'GATE_CLOSE_PENDING'
+  | 'PENDING_CASCADE'
+  | 'RECONCILE_HOLD'
   | 'CORE_CHANGE_PENDING'
   | 'COMMIT_PENDING_GATE_FINALIZE'
   | 'ABORT_PENDING_GATE_RESTORE'
@@ -33,6 +47,8 @@ export interface NodeLifecycleOperation {
   readonly fingerprint: string;
   readonly stage: NodeLifecycleStage;
   readonly gate?: AgentNodeEnrollmentGate;
+  readonly cascadeTarget?: NodeLifecycleCascadeTarget;
+  readonly unlinkFinalized?: boolean;
   readonly outcome?: NodeLifecycleOutcome;
   readonly maintenanceIntent?: MaintenanceIntent;
   readonly completionGateState?: GateCompletionState;
@@ -50,6 +66,8 @@ export interface NodeLifecycleOperationPort {
     readonly actor: AssetActor;
     readonly idempotencyHash: string | null;
     readonly fingerprint: string;
+    readonly initialStage?: 'GATE_CLOSE_PENDING' | 'PENDING_CASCADE';
+    readonly cascadeTarget?: NodeLifecycleCascadeTarget;
     readonly maintenanceIntent?: MaintenanceIntent;
     readonly now: Date;
   }): Promise<{
@@ -90,6 +108,16 @@ export interface NodeLifecycleOperationPort {
     context: UnitOfWorkContext,
   ): Promise<void>;
   markComplete(operationId: string, now: Date): Promise<void>;
+  markUnlinkFinalized?(
+    operationId: string,
+    now: Date,
+    context?: UnitOfWorkContext,
+  ): Promise<void>;
+  markReconcileHold?(
+    operationId: string,
+    safeError: string,
+    now: Date,
+  ): Promise<void>;
 }
 
 export const NODE_LIFECYCLE_OPERATION_PORT = Symbol(

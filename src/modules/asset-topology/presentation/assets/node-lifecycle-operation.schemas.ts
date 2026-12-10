@@ -7,6 +7,8 @@ export const nodeLifecycleOperationListQuerySchema = z.strictObject({
   stage: z
     .enum([
       'GATE_CLOSE_PENDING',
+      'PENDING_CASCADE',
+      'RECONCILE_HOLD',
       'CORE_CHANGE_PENDING',
       'COMMIT_PENDING_GATE_FINALIZE',
       'ABORT_PENDING_GATE_RESTORE',

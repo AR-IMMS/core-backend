@@ -10,6 +10,7 @@ import {
 } from '../../application/lifecycle/node-lifecycle.errors';
 import type {
   NodeLifecycleAction,
+  NodeLifecycleCascadeTarget,
   MaintenanceIntent,
   GateCompletionState,
   NodeLifecycleOperation,
@@ -38,6 +39,8 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
     readonly actor: AssetActor;
     readonly idempotencyHash: string | null;
     readonly fingerprint: string;
+    readonly initialStage?: 'GATE_CLOSE_PENDING' | 'PENDING_CASCADE';
+    readonly cascadeTarget?: NodeLifecycleCascadeTarget;
     readonly maintenanceIntent?: MaintenanceIntent;
     readonly now: Date;
   }): Promise<{
@@ -85,7 +88,9 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
       ...(input.maintenanceIntent
         ? { maintenanceIntent: input.maintenanceIntent }
         : {}),
-      stage: 'GATE_CLOSE_PENDING' satisfies NodeLifecycleStage,
+      ...(input.cascadeTarget ? { cascadeTarget: input.cascadeTarget } : {}),
+      stage: (input.initialStage ??
+        'GATE_CLOSE_PENDING') satisfies NodeLifecycleStage,
       createdAt: input.now,
       updatedAt: input.now,
     };
@@ -171,7 +176,12 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
   ): Promise<void> {
     if (!gate) throw new NodeLifecycleOperationUnavailableError();
     const result = await this.operations.updateOne(
-      { operationId, stage: 'GATE_CLOSE_PENDING' },
+      {
+        operationId,
+        stage: {
+          $in: ['GATE_CLOSE_PENDING', 'PENDING_CASCADE', 'RECONCILE_HOLD'],
+        },
+      },
       { $set: { gate, stage: 'CORE_CHANGE_PENDING', updatedAt: now } },
     );
     if (result.matchedCount === 0) {
@@ -179,6 +189,35 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
       if (current?.gate?.version === gate.version) return;
       throw new NodeLifecycleOperationUnavailableError();
     }
+  }
+
+  async markUnlinkFinalized(
+    operationId: string,
+    now: Date,
+    context?: UnitOfWorkContext,
+  ): Promise<void> {
+    await this.operations.updateOne(
+      { operationId, stage: { $ne: 'COMPLETE' } },
+      { $set: { unlinkFinalized: true, updatedAt: now } },
+      context ? { session: context } : undefined,
+    );
+  }
+
+  async markReconcileHold(
+    operationId: string,
+    safeError: string,
+    now: Date,
+  ): Promise<void> {
+    await this.operations.updateOne(
+      { operationId, stage: { $ne: 'COMPLETE' } },
+      {
+        $set: {
+          stage: 'RECONCILE_HOLD' satisfies NodeLifecycleStage,
+          safeError: safeError.slice(0, 80),
+          updatedAt: now,
+        },
+      },
+    );
   }
 
   async recordFailure(
@@ -209,7 +248,9 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
     const result = await this.operations.updateOne(
       {
         operationId: input.operationId,
-        stage: 'CORE_CHANGE_PENDING',
+        stage: {
+          $in: ['CORE_CHANGE_PENDING', 'PENDING_CASCADE', 'RECONCILE_HOLD'],
+        },
       },
       {
         $set: {
@@ -235,7 +276,12 @@ export class MongoNodeLifecycleOperationStore implements NodeLifecycleOperationP
       {
         operationId,
         stage: {
-          $in: ['COMMIT_PENDING_GATE_FINALIZE', 'ABORT_PENDING_GATE_RESTORE'],
+          $in: [
+            'COMMIT_PENDING_GATE_FINALIZE',
+            'ABORT_PENDING_GATE_RESTORE',
+            'PENDING_CASCADE',
+            'RECONCILE_HOLD',
+          ],
         },
       },
       { $set: { stage: 'COMPLETE', updatedAt: now } },
@@ -259,6 +305,7 @@ function parseOperation(
     (document['action'] !== 'RETIRE' &&
       document['action'] !== 'UNRETIRE' &&
       document['action'] !== 'UNMAP' &&
+      document['action'] !== 'PURGE' &&
       document['action'] !== 'ENTER_MAINTENANCE' &&
       document['action'] !== 'EXIT_MAINTENANCE') ||
     typeof stage !== 'string' ||
@@ -268,6 +315,8 @@ function parseOperation(
     throw new NodeLifecycleOperationUnavailableError();
   const validStages: readonly NodeLifecycleStage[] = [
     'GATE_CLOSE_PENDING',
+    'PENDING_CASCADE',
+    'RECONCILE_HOLD',
     'CORE_CHANGE_PENDING',
     'COMMIT_PENDING_GATE_FINALIZE',
     'ABORT_PENDING_GATE_RESTORE',
@@ -309,11 +358,14 @@ function parseOperation(
       completionGateState === 'OPEN')
   )
     throw new NodeLifecycleOperationUnavailableError();
+  const cascadeTarget = parseCascadeTarget(document['cascadeTarget']);
   return {
     operationId: document['operationId'],
     nodeId: document['nodeId'],
     action,
     ...(maintenanceIntent ? { maintenanceIntent } : {}),
+    ...(cascadeTarget ? { cascadeTarget } : {}),
+    ...(document['unlinkFinalized'] === true ? { unlinkFinalized: true } : {}),
     ...(completionGateState ? { completionGateState } : {}),
     ...(typeof document['rejectionCode'] === 'string'
       ? { rejectionCode: document['rejectionCode'] }
@@ -339,6 +391,27 @@ function parseOperation(
       : {}),
     createdAt: document['createdAt'],
     updatedAt: document['updatedAt'],
+  };
+}
+
+function parseCascadeTarget(
+  value: unknown,
+): NodeLifecycleCascadeTarget | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !isRecord(value) ||
+    typeof value['bindingId'] !== 'string' ||
+    typeof value['invitationId'] !== 'string' ||
+    typeof value['installationId'] !== 'string' ||
+    typeof value['fleetBindingId'] !== 'string'
+  ) {
+    throw new NodeLifecycleOperationUnavailableError();
+  }
+  return {
+    bindingId: value['bindingId'],
+    invitationId: value['invitationId'],
+    installationId: value['installationId'],
+    fleetBindingId: value['fleetBindingId'],
   };
 }
 
