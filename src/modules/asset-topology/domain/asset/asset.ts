@@ -56,6 +56,7 @@ export interface RestoreAssetProps {
   readonly assetModelId?: string;
   readonly serialNumber?: string;
   readonly lifecycleState: AssetLifecycleState;
+  readonly agentId?: string | null;
 }
 
 /**
@@ -70,6 +71,7 @@ export class Asset {
     public readonly assetModelId: string | undefined,
     public readonly serialNumber: string | undefined,
     public readonly lifecycleState: AssetLifecycleState,
+    public readonly agentId: string | null = null,
   ) {}
 
   /**
@@ -119,6 +121,7 @@ export class Asset {
       props.model?.id,
       serialNumber,
       'ACTIVE',
+      null,
     );
   }
 
@@ -140,6 +143,7 @@ export class Asset {
       asset.assetModelId,
       asset.serialNumber,
       props.lifecycleState,
+      props.agentId ?? null,
     );
   }
 
@@ -168,6 +172,7 @@ export class Asset {
       this.assetModelId,
       this.serialNumber,
       this.lifecycleState,
+      this.agentId,
     );
   }
 
@@ -202,6 +207,7 @@ export class Asset {
       assetModelId,
       serialNumber,
       this.lifecycleState,
+      this.agentId,
     );
   }
 
@@ -222,6 +228,7 @@ export class Asset {
       this.assetModelId,
       this.serialNumber,
       target,
+      this.agentId,
     );
   }
 
@@ -242,6 +249,7 @@ export class Asset {
       this.assetModelId,
       this.serialNumber,
       'RETIRED',
+      this.agentId,
     );
   }
 
@@ -262,6 +270,7 @@ export class Asset {
       this.assetModelId,
       this.serialNumber,
       'ACTIVE',
+      this.agentId,
     );
   }
 

@@ -6,6 +6,7 @@ export interface AssetMongoCollection {
     keys: Readonly<Record<string, number>>,
     options?: Readonly<Record<string, unknown>>,
   ): Promise<string>;
+  dropIndex(indexName: string): Promise<unknown>;
   findOne(
     filter: Readonly<Record<string, unknown>>,
     options?: { readonly session?: UnitOfWorkContext },
@@ -16,10 +17,16 @@ export interface AssetMongoCollection {
     update: Readonly<Record<string, unknown>>,
     options?: { readonly session?: UnitOfWorkContext },
   ): Promise<{ readonly matchedCount: number }>;
+  updateMany(
+    filter: Readonly<Record<string, unknown>>,
+    update: Readonly<Record<string, unknown>>,
+    options?: { readonly session?: UnitOfWorkContext },
+  ): Promise<{ readonly matchedCount: number; readonly modifiedCount: number }>;
   find(filter: Readonly<Record<string, unknown>>): {
     sort(value: Record<string, 1 | -1>): {
       limit(count: number): { toArray(): Promise<Record<string, unknown>[]> };
     };
+    toArray(): Promise<Record<string, unknown>[]>;
   };
 }
 

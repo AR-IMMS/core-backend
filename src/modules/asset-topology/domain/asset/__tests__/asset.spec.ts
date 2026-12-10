@@ -219,4 +219,29 @@ describe('Asset', () => {
       }),
     ).toThrow('Asset Model must belong to the Asset Type');
   });
+
+  it('defaults agentId to null and preserves restored agentId across transitions', () => {
+    const fresh = Asset.register({
+      id: 'asset-1',
+      name: 'Node 01',
+      type: nodeType,
+    });
+    expect(fresh.agentId).toBeNull();
+
+    const bound = Asset.restore({
+      id: 'asset-1',
+      name: 'Node 01',
+      assetTypeId: 'type-node',
+      lifecycleState: 'ACTIVE',
+      agentId: 'agent-1',
+    });
+    expect(bound.agentId).toBe('agent-1');
+    expect(bound.rename('Node 02').agentId).toBe('agent-1');
+    expect(bound.updateDescription({ serialNumber: 'SN-1' }).agentId).toBe(
+      'agent-1',
+    );
+    expect(bound.changeMaintenanceState('MAINTENANCE').agentId).toBe('agent-1');
+    expect(bound.retire().agentId).toBe('agent-1');
+    expect(bound.retire().unretire().agentId).toBe('agent-1');
+  });
 });

@@ -92,17 +92,23 @@ function fixture() {
       [BusinessFactEnvelope<unknown>, UnitOfWorkContext]
     >(() => Promise.resolve()),
   } satisfies OutboxWriterPort;
+  const assetAgentProjection = {
+    setActiveAgent: jest.fn().mockResolvedValue(undefined),
+    clearActiveAgent: jest.fn().mockResolvedValue(undefined),
+  };
   return {
     context,
     bindings,
     operations,
     outbox,
+    assetAgentProjection,
     prepare: new PrepareAgentUnlinkUseCase(bindings, operations, unitOfWork),
     finalize: new FinalizeAgentUnlinkUseCase(
       bindings,
       operations,
       unitOfWork,
       outbox,
+      assetAgentProjection,
     ),
   };
 }
@@ -211,6 +217,14 @@ describe('Core agent unlink components', () => {
       'agent_management.fleet_binding.revoked',
     );
     expect(f.outbox.append).toHaveBeenCalledWith(fact, f.context);
+    expect(f.assetAgentProjection.clearActiveAgent).toHaveBeenCalledWith(
+      {
+        assetId: target.nodeId,
+        agentId: target.installationId,
+        bindingGeneration: target.fleetBindingId,
+      },
+      f.context,
+    );
     expect(() =>
       parseAuditFactPayloadV2(fact.payload, () => false),
     ).not.toThrow();
@@ -236,6 +250,14 @@ describe('Core agent unlink components', () => {
     expect(f.bindings.revoke).not.toHaveBeenCalled();
     expect(f.operations.markRevoked).not.toHaveBeenCalled();
     expect(f.outbox.append).not.toHaveBeenCalled();
+    expect(f.assetAgentProjection.clearActiveAgent).toHaveBeenCalledWith(
+      {
+        assetId: target.nodeId,
+        agentId: target.installationId,
+        bindingGeneration: target.fleetBindingId,
+      },
+      f.context,
+    );
   });
 
   test.each([

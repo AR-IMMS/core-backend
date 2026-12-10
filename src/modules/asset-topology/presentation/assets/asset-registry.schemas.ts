@@ -36,6 +36,13 @@ export const assetListQuerySchema = z.strictObject({
       z.enum(['true', 'false']).transform((value) => value === 'true'),
     ])
     .optional(),
+  agent_id: id.optional(),
+  has_agent: z
+    .union([
+      z.boolean(),
+      z.enum(['true', 'false']).transform((value) => value === 'true'),
+    ])
+    .optional(),
   search: z.string().trim().min(1).max(128).optional(),
 });
 export const assetModelListQuerySchema = z.strictObject({

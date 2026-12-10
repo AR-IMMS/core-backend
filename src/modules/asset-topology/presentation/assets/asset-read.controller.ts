@@ -18,7 +18,6 @@ import {
 } from '@nestjs/swagger';
 import { RequirePermissions } from '@modules/iam';
 import { createPaginatedResult } from '@platform/http/api/pagination/paginated-result';
-import type { Asset } from '../../domain/asset/asset';
 import {
   GetAssetUseCase,
   ListAssetsUseCase,
@@ -30,6 +29,7 @@ import {
   assetParamsSchema,
   parseAssetRequest,
 } from './asset-registry.schemas';
+import { serializeAsset } from './asset-serializer';
 import { assetTypeCodeFromId, assetTypeIdFromCode } from './asset-type-code';
 
 @ApiTags('Asset Registry')
@@ -69,6 +69,14 @@ export class AssetReadController {
     description:
       'Filter by current Rack placement. Omit to include all Assets; true includes placed Assets and false includes unplaced Assets.',
   })
+  @ApiQuery({ name: 'agent_id', required: false, type: String })
+  @ApiQuery({
+    name: 'has_agent',
+    required: false,
+    type: Boolean,
+    description:
+      'Filter by active Fleet-managed Agent projection. Omit to include all Assets; true includes Assets with an active Agent and false includes Assets without one.',
+  })
   @ApiQuery({
     name: 'search',
     required: false,
@@ -95,6 +103,8 @@ export class AssetReadController {
       lifecycleState: query.lifecycle_state,
       rackId: query.rack_id,
       isPlaced: query.is_placed,
+      agentId: query.agent_id,
+      hasAgent: query.has_agent,
       search: query.search,
     });
     return createPaginatedResult(
@@ -131,6 +141,7 @@ export class AssetReadController {
       name: asset.name,
       asset_type: assetTypeCodeFromId(asset.assetTypeId),
       lifecycle_state: asset.lifecycleState,
+      agent_id: asset.agentId ?? null,
       current_placement: asset.currentPlacement
         ? {
             rack_id: asset.currentPlacement.rackId,
@@ -160,29 +171,6 @@ export class AssetReadController {
       valid_to: item.validTo,
     }));
   }
-}
-
-function serializeAsset(
-  asset: Asset,
-  currentPlacement: {
-    readonly rackId: string;
-    readonly uPosition: number;
-  } | null,
-) {
-  return {
-    id: asset.id,
-    name: asset.name,
-    asset_type: assetTypeCodeFromId(asset.assetTypeId),
-    model_id: asset.assetModelId ?? null,
-    manufacturer_serial_number: asset.serialNumber ?? null,
-    lifecycle_state: asset.lifecycleState,
-    current_placement: currentPlacement
-      ? {
-          rack_id: currentPlacement.rackId,
-          u_position: currentPlacement.uPosition,
-        }
-      : null,
-  };
 }
 
 function encodeAssetCursor(assetId: string): string {

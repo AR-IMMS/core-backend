@@ -36,6 +36,7 @@ describe('Asset query use cases', () => {
       exists: true,
       active: true,
       hasActivePlacement: true,
+      lifecycleState: 'ACTIVE',
     });
     await expect(
       useCase.getAgentEnrollmentNodeEligibility('asset-retired' as never),
@@ -43,6 +44,7 @@ describe('Asset query use cases', () => {
       exists: true,
       active: false,
       hasActivePlacement: false,
+      lifecycleState: 'RETIRED',
     });
     await expect(
       useCase.getAgentEnrollmentNodeEligibility('missing' as never),
@@ -50,6 +52,7 @@ describe('Asset query use cases', () => {
       exists: false,
       active: false,
       hasActivePlacement: false,
+      lifecycleState: null,
     });
   });
 
