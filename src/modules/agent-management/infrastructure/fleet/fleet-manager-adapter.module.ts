@@ -20,6 +20,10 @@ import {
   FLEET_RUNTIME_PORT,
   type FleetRuntimePort,
 } from '../../application/ports/fleet/fleet-runtime.port';
+import {
+  FLEET_INVENTORY_SUMMARY_PORT,
+  type FleetInventorySummaryPort,
+} from '../../application/ports/fleet/fleet-inventory-summary.port';
 import { FleetGrpcClient } from './fleet-grpc-client';
 import { FleetInvitationGrpcAdapter } from './fleet-invitation.grpc-adapter';
 import { FleetInstallationGrpcAdapter } from './fleet-installation.grpc-adapter';
@@ -28,6 +32,7 @@ import { FleetConfigurationGrpcAdapter } from './fleet-configuration.grpc-adapte
 import { FleetRolloutGrpcAdapter } from './fleet-rollout.grpc-adapter';
 import { FleetOperationsGrpcAdapter } from './fleet-operations.grpc-adapter';
 import { FleetRuntimeGrpcAdapter } from './fleet-runtime.grpc-adapter';
+import { FleetInventorySummaryGrpcAdapter } from './fleet-inventory-summary.grpc-adapter';
 import {
   DisabledFleetInvitationPort,
   DisabledFleetInstallationPort,
@@ -166,6 +171,14 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
             ]),
       inject: [FleetGrpcClient],
     },
+    {
+      provide: FLEET_INVENTORY_SUMMARY_PORT,
+      useFactory: (grpcClient: FleetGrpcClient | null) =>
+        grpcClient
+          ? new FleetInventorySummaryGrpcAdapter(grpcClient)
+          : disabledFleetProxy<FleetInventorySummaryPort>(['getSummary']),
+      inject: [FleetGrpcClient],
+    },
   ],
   exports: [
     FLEET_INSTALLATION_LIST_PORT,
@@ -176,6 +189,7 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
     FLEET_ROLLOUT_PORT,
     FLEET_OPERATIONS_PORT,
     FLEET_RUNTIME_PORT,
+    FLEET_INVENTORY_SUMMARY_PORT,
   ],
 })
 export class FleetManagerAdapterModule {}

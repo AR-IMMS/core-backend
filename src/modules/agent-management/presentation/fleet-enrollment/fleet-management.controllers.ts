@@ -22,6 +22,7 @@ import {
   FleetInstallationQueries,
   FleetBindingQueries,
 } from '../../application/queries/fleet-queries';
+import { GetFleetInventorySummaryUseCase } from '../../application/queries/fleet-inventory-summary.query';
 import {
   RequestAgentUnlinkUseCase,
   GetFleetOperationUseCase,
@@ -51,7 +52,10 @@ function actor(
 @ApiBearerAuth('HumanAccessToken')
 @Controller('fleet/agents')
 export class FleetInstallationController {
-  constructor(private readonly queries: FleetInstallationQueries) {}
+  constructor(
+    private readonly queries: FleetInstallationQueries,
+    private readonly summaryQuery: GetFleetInventorySummaryUseCase,
+  ) {}
   @Get()
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List canonical Fleet Agents' })
@@ -75,6 +79,17 @@ export class FleetInstallationController {
         next_cursor: page.nextCursor,
       });
     });
+  }
+  @Get('summary')
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'Get Fleet-managed Agent inventory summary' })
+  summary(
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() =>
+      this.summaryQuery.execute(actor(principal, request)),
+    );
   }
   @Get(':agentId')
   @RequirePermissions('fleet:read')

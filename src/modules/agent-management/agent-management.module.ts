@@ -2,13 +2,16 @@ import { forwardRef, Module } from '@nestjs/common';
 import { OUTBOX_WRITER_PORT, UNIT_OF_WORK_PORT } from '@platform/events';
 import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
-import { ASSET_TOPOLOGY_ASSET_QUERIES_PORT } from '@modules/asset-topology/contracts';
-import type {
-  AssetId,
-  AssetTopologyAssetQueries,
+import {
+  ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+  ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
+  type AssetAgentProjectionCommands,
+  type AssetId,
+  type AssetTopologyAssetQueries,
 } from '@modules/asset-topology/contracts';
 import {
   AGENT_BINDING_QUERIES_PORT,
+  AGENT_LIFECYCLE_CASCADE_PORT,
   AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
 } from './contracts';
 import type { AgentBindingQueries } from './contracts';
@@ -34,6 +37,10 @@ import {
   FLEET_RUNTIME_PORT,
   type FleetRuntimePort,
 } from './application/ports/fleet/fleet-runtime.port';
+import {
+  FLEET_INVENTORY_SUMMARY_PORT,
+  type FleetInventorySummaryPort,
+} from './application/ports/fleet/fleet-inventory-summary.port';
 import { FleetAuditEmitter } from './application/fleet/fleet-audit-emitter';
 import { FleetConfigurationService } from './application/fleet/fleet-configuration.service';
 import { FleetRolloutService } from './application/fleet/fleet-rollout.service';
@@ -69,6 +76,7 @@ import {
   FleetInstallationQueries,
   GetFleetInvitationUseCase,
 } from './application/queries/fleet-queries';
+import { GetFleetInventorySummaryUseCase } from './application/queries/fleet-inventory-summary.query';
 import {
   FLEET_OPERATION_PORT,
   type FleetOperationPort,
@@ -95,6 +103,9 @@ import {
   EnrollmentEventHandler,
   EnrollmentEventIngress,
 } from './presentation/restate/enrollment-event.handler';
+import { AssetLifecycleCascadeWorkflow } from './presentation/restate/asset-lifecycle-cascade.workflow';
+import { AssetLifecycleCascadeSubmissionService } from './presentation/restate/asset-lifecycle-cascade-submission.service';
+import { RestateLifecycleCascadeAdapter } from './infrastructure/restate/restate-lifecycle-cascade.adapter';
 
 @Module({
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
@@ -115,9 +126,16 @@ import {
       useExisting: MongoTerminalUnlinkOutcomeStore,
     },
     AgentUnlinkWorkflow,
+    AssetLifecycleCascadeWorkflow,
+    AssetLifecycleCascadeSubmissionService,
     EnrollmentEventHandler,
     EnrollmentEventIngress,
     FleetOperationSubmissionService,
+    RestateLifecycleCascadeAdapter,
+    {
+      provide: AGENT_LIFECYCLE_CASCADE_PORT,
+      useExisting: RestateLifecycleCascadeAdapter,
+    },
     MongoFleetBindingReadStore,
     {
       provide: FLEET_BINDING_READ_PORT,
@@ -156,6 +174,12 @@ import {
         FLEET_BINDING_READ_PORT,
         ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
       ],
+    },
+    {
+      provide: GetFleetInventorySummaryUseCase,
+      useFactory: (summaryPort: FleetInventorySummaryPort) =>
+        new GetFleetInventorySummaryUseCase(summaryPort),
+      inject: [FLEET_INVENTORY_SUMMARY_PORT],
     },
     {
       provide: RequestAgentUnlinkUseCase,
@@ -235,18 +259,21 @@ import {
         operations: EnrollmentOperationPort,
         unitOfWork: UnitOfWorkPort,
         outbox: OutboxWriterPort,
+        assetAgentProjection: AssetAgentProjectionCommands,
       ) =>
         new FinalizeAgentUnlinkUseCase(
           bindings,
           operations,
           unitOfWork,
           outbox,
+          assetAgentProjection,
         ),
       inject: [
         BINDING_PROJECTION_PORT,
         ENROLLMENT_OPERATION_PORT,
         UNIT_OF_WORK_PORT,
         OUTBOX_WRITER_PORT,
+        ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
       ],
     },
     CoordinateNodeLifecycleUseCase,
@@ -273,6 +300,20 @@ import {
           fleetBindings.matchesActiveForNode(nodeId, snapshot, context),
         hasActiveBindingForNode: (nodeId, context) =>
           fleetBindings.hasActiveForNode(nodeId, context),
+        findActiveBindingForNode: async (nodeId, context) => {
+          const active = await fleetBindings.findActiveForNode?.(
+            nodeId,
+            context,
+          );
+          if (!active) return null;
+          return {
+            bindingId: active.bindingId,
+            invitationId: active.invitationId,
+            installationId: active.installationId,
+            fleetBindingId: active.fleetBindingId,
+            source: active.source,
+          };
+        },
       }),
       inject: [BINDING_PROJECTION_PORT],
     },
@@ -324,6 +365,7 @@ import {
         bindings: BindingProjectionPort,
         unitOfWork: UnitOfWorkPort,
         outbox: OutboxWriterPort,
+        assetAgentProjection: AssetAgentProjectionCommands,
       ) =>
         new SynchronizeFleetEnrollmentUseCase(
           operations,
@@ -333,6 +375,9 @@ import {
           bindings,
           unitOfWork,
           outbox,
+          undefined,
+          undefined,
+          assetAgentProjection,
         ),
       inject: [
         ENROLLMENT_OPERATION_PORT,
@@ -342,16 +387,20 @@ import {
         BINDING_PROJECTION_PORT,
         UNIT_OF_WORK_PORT,
         OUTBOX_WRITER_PORT,
+        ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
       ],
     },
   ],
   exports: [
     AgentUnlinkWorkflow,
+    AssetLifecycleCascadeWorkflow,
+    AssetLifecycleCascadeSubmissionService,
     EnrollmentEventHandler,
     EnrollmentEventIngress,
     FleetOperationSubmissionService,
     AGENT_BINDING_QUERIES_PORT,
     AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
+    AGENT_LIFECYCLE_CASCADE_PORT,
   ],
 })
 export class AgentManagementModule {}
