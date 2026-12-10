@@ -12,8 +12,10 @@ import {
   Patch,
   Post,
   Req,
+  Res,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -52,10 +54,14 @@ import {
   type AssetHttpRequest,
 } from './asset-http-support';
 import { QrMappingConflictError } from '../../application/qr/qr-mapping.errors';
-import { assetTypeCodeFromId, assetTypeIdFromCode } from './asset-type-code';
+import { serializeAsset } from './asset-serializer';
+import { assetTypeIdFromCode } from './asset-type-code';
 import {
+  FleetCascadeUnlinkDisabledError,
+  NodeLifecycleCascadeAcceptedError,
   NodeLifecycleConflictError,
   NodeLifecycleIdempotencyConflictError,
+  NodeLifecycleRejectedError,
 } from '../../application/lifecycle/node-lifecycle.errors';
 import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
 import {
@@ -150,18 +156,26 @@ export class AssetWriteController {
   @Post(':asset_id/retire')
   @HttpCode(204)
   @RequirePermissions('asset:manage')
-  @ApiOperation({ summary: 'Retire an unassigned, unbound Asset' })
+  @ApiOperation({
+    summary:
+      'Retire an unassigned Asset, cascading active Fleet Agent unlink if linked',
+  })
   @ApiNoContentResponse({ description: 'Asset retired or already retired.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
   @ApiConflictResponse({
     description:
-      'Asset is in maintenance, assigned to a Rack, or has an active Agent binding.',
+      'Asset is in maintenance, assigned to a Rack, or has a legacy active Agent binding.',
   })
   async retire(
     @Req() request: AssetHttpRequest,
     @Param() rawParams: AssetParamsDto,
     @Headers('idempotency-key') idempotencyHeader?: string,
-  ): Promise<void> {
+    @Res({ passthrough: true }) response?: Response,
+  ): Promise<void | {
+    operation_id: string;
+    stage: string;
+    retry_url: string;
+  }> {
     return this.execute(async () => {
       const actor = requireAssetAdmin(request);
       const params = parseAssetRequest(
@@ -169,9 +183,21 @@ export class AssetWriteController {
         rawParams,
         'Invalid Asset ID',
       );
-      await this.retireAsset.execute(params.asset_id, actor, {
-        idempotencyKey: parseIdempotencyKey(idempotencyHeader),
-      });
+      try {
+        await this.retireAsset.execute(params.asset_id, actor, {
+          idempotencyKey: parseIdempotencyKey(idempotencyHeader),
+        });
+      } catch (error) {
+        if (error instanceof NodeLifecycleCascadeAcceptedError) {
+          response?.status(202);
+          return {
+            operation_id: error.operationId,
+            stage: error.stage,
+            retry_url: `/api/v1/asset-topology/node-lifecycle-operations/${error.operationId}/retry`,
+          };
+        }
+        throw error;
+      }
     });
   }
 
@@ -208,7 +234,10 @@ export class AssetWriteController {
   @Delete(':asset_id/purge')
   @HttpCode(204)
   @RequirePermissions('asset:manage')
-  @ApiOperation({ summary: 'Permanently delete an unreferenced Asset' })
+  @ApiOperation({
+    summary:
+      'Permanently delete an unplaced Asset, cascading active Fleet Agent unlink if linked',
+  })
   @ApiNoContentResponse({ description: 'Asset permanently deleted.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
   @ApiConflictResponse({
@@ -217,7 +246,13 @@ export class AssetWriteController {
   async purge(
     @Req() request: AssetHttpRequest,
     @Param() rawParams: AssetParamsDto,
-  ): Promise<void> {
+    @Headers('idempotency-key') idempotencyHeader?: string,
+    @Res({ passthrough: true }) response?: Response,
+  ): Promise<void | {
+    operation_id: string;
+    stage: string;
+    retry_url: string;
+  }> {
     return this.execute(async () => {
       const actor = requireAssetAdmin(request);
       const params = parseAssetRequest(
@@ -225,7 +260,21 @@ export class AssetWriteController {
         rawParams,
         'Invalid Asset ID',
       );
-      await this.purgeAsset.execute(params.asset_id, actor);
+      try {
+        await this.purgeAsset.execute(params.asset_id, actor, {
+          idempotencyKey: parseIdempotencyKey(idempotencyHeader),
+        });
+      } catch (error) {
+        if (error instanceof NodeLifecycleCascadeAcceptedError) {
+          response?.status(202);
+          return {
+            operation_id: error.operationId,
+            stage: error.stage,
+            retry_url: `/api/v1/asset-topology/node-lifecycle-operations/${error.operationId}/retry`,
+          };
+        }
+        throw error;
+      }
     });
   }
 
@@ -244,13 +293,20 @@ export class AssetWriteController {
         });
       if (
         error instanceof NodeLifecycleConflictError ||
-        error instanceof NodeLifecycleIdempotencyConflictError
+        error instanceof NodeLifecycleIdempotencyConflictError ||
+        error instanceof NodeLifecycleRejectedError
       ) {
         throw new ConflictException({
           code: error.code,
           ...(error instanceof NodeLifecycleConflictError
             ? { operation_id: error.operationId }
             : {}),
+        });
+      }
+      if (error instanceof FleetCascadeUnlinkDisabledError) {
+        throw new ServiceUnavailableException({
+          code: error.code,
+          message: error.message,
         });
       }
       if (error instanceof NodeLifecyclePendingError) {
@@ -274,27 +330,4 @@ export class AssetWriteController {
       throw error;
     }
   }
-}
-
-function serializeAsset(
-  asset: import('../../domain/asset/asset').Asset,
-  currentPlacement: {
-    readonly rackId: string;
-    readonly uPosition: number;
-  } | null,
-) {
-  return {
-    id: asset.id,
-    name: asset.name,
-    asset_type: assetTypeCodeFromId(asset.assetTypeId),
-    model_id: asset.assetModelId ?? null,
-    manufacturer_serial_number: asset.serialNumber ?? null,
-    lifecycle_state: asset.lifecycleState,
-    current_placement: currentPlacement
-      ? {
-          rack_id: currentPlacement.rackId,
-          u_position: currentPlacement.uPosition,
-        }
-      : null,
-  };
 }

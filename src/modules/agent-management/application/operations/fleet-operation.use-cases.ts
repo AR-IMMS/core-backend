@@ -81,7 +81,9 @@ export class GetFleetOperationUseCase {
     | { readonly kind: 'UNLINK'; readonly unlink: FleetOperationView }
     | { readonly kind: 'RESTART'; readonly restart: RestartOperationResult }
   > {
-    const value = await this.operations.getStatus(id);
+    const value = /^[a-f0-9]{64}$/.test(id)
+      ? await this.operations.getStatus(id)
+      : null;
     if (value) {
       const binding = await this.bindings.get(value.bindingId);
       if (

@@ -11,6 +11,8 @@ export interface AssetStorePort {
     readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
     readonly assetIds?: readonly string[];
     readonly isPlaced?: boolean;
+    readonly agentId?: string;
+    readonly hasAgent?: boolean;
     readonly search?: string;
   }): Promise<{ readonly items: readonly Asset[]; readonly hasMore: boolean }>;
 }

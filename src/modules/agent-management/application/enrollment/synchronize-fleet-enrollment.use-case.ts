@@ -25,7 +25,9 @@ import type { FleetInstallationPort } from '../ports/fleet/fleet-installation.po
 import type { EnrollmentOperationPort } from './enrollment-operation.port';
 import type { BindingProjectionPort } from '../binding/binding-projection.port';
 import { matchesBinding } from '../binding/binding.types';
+import { unlinkOperationId } from '../unlink/unlink-operation-id';
 import type { NodeEligibilityPort } from '../ports/node-eligibility.port';
+import type { AssetAgentProjectionCommands } from '@modules/asset-topology/contracts';
 import { FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR } from '../../contracts';
 
 export interface FleetEnrollmentSyncResponse {
@@ -36,7 +38,18 @@ export interface FleetEnrollmentSyncResponse {
     'PENDING' | 'REDEEMED' | 'CANCELLED' | 'EXPIRED' | 'UNKNOWN' | 'BOUND';
   readonly installationId?: string;
   readonly bindingId?: string;
+  readonly selfHealUnlinkRequired?: boolean;
+  readonly unlinkOperationId?: string;
 }
+
+export type EnrollmentEventSyncOutcome =
+  | { readonly outcome: 'BOUND' | 'HISTORICAL' }
+  | {
+      readonly outcome: 'SELF_HEAL_UNLINK_REQUIRED';
+      readonly bindingId: string;
+      readonly nodeId: string;
+      readonly operationId: string;
+    };
 
 export class SynchronizeFleetEnrollmentUseCase {
   constructor(
@@ -49,12 +62,13 @@ export class SynchronizeFleetEnrollmentUseCase {
     private readonly outbox: OutboxWriterPort,
     private readonly now: () => Date = () => new Date(),
     private readonly generateId: () => string = randomUUID,
+    private readonly assetAgentProjection?: AssetAgentProjectionCommands,
   ) {}
 
   /** Synchronize only the authenticated immutable event generation. */
   async executeEvent(
     event: EnrollmentCompletedEvent,
-  ): Promise<{ outcome: 'BOUND' | 'HISTORICAL' }> {
+  ): Promise<EnrollmentEventSyncOutcome> {
     const target = event.data;
     const operation = await this.operations.findByInvitationId(
       target.invitation_id,
@@ -118,8 +132,19 @@ export class SynchronizeFleetEnrollmentUseCase {
           throw new FleetConflictError('FLEET_BINDING_PROJECTION_MISSING');
         if (current.status === 'REVOKED' && binding.status === 'revoked')
           return { outcome: 'HISTORICAL' } as const;
-        if (current.status === 'BOUND' && binding.status === 'active')
+        if (current.status === 'BOUND' && binding.status === 'active') {
+          if (this.assetAgentProjection) {
+            await this.assetAgentProjection.setActiveAgent(
+              {
+                assetId: target.node_id,
+                agentId: target.installation_id,
+                bindingGeneration: target.fleet_binding_id,
+              },
+              context,
+            );
+          }
           return { outcome: 'BOUND' } as const;
+        }
         throw new FleetConflictError('FLEET_BINDING_PROJECTION_MISSING');
       });
       return replay;
@@ -134,6 +159,18 @@ export class SynchronizeFleetEnrollmentUseCase {
         target.operation_id,
         'FLEET_EVENT_NOT_BOUND',
       );
+    if (
+      result.selfHealUnlinkRequired &&
+      result.bindingId &&
+      result.unlinkOperationId
+    ) {
+      return {
+        outcome: 'SELF_HEAL_UNLINK_REQUIRED' as const,
+        bindingId: result.bindingId,
+        nodeId: target.node_id,
+        operationId: result.unlinkOperationId,
+      };
+    }
     return { outcome: 'BOUND' };
   }
 
@@ -241,7 +278,11 @@ export class SynchronizeFleetEnrollmentUseCase {
       fleetBindingId: installation.fleetBindingId,
     };
     const node = await this.nodes.getEligibility(operation.nodeId);
-    if (!node.exists || !node.active || !node.hasActivePlacement) {
+    if (node.exists && node.lifecycleState === 'MAINTENANCE') {
+      throw new FleetConflictError('NODE_STATE_CHANGED_DURING_ENROLLMENT');
+    }
+    const selfHealReason = classifyZombieEnrollment(node);
+    if (selfHealReason && !input.event) {
       throw new FleetConflictError('NODE_STATE_CHANGED_DURING_ENROLLMENT');
     }
 
@@ -290,6 +331,16 @@ export class SynchronizeFleetEnrollmentUseCase {
           },
           context,
         );
+        if (this.assetAgentProjection && !selfHealReason) {
+          await this.assetAgentProjection.setActiveAgent(
+            {
+              assetId: target.nodeId,
+              agentId: target.installationId,
+              bindingGeneration: target.fleetBindingId,
+            },
+            context,
+          );
+        }
         if (result === 'CREATED') {
           await this.outbox.append(
             this.auditFact(
@@ -298,6 +349,7 @@ export class SynchronizeFleetEnrollmentUseCase {
               invitation,
               installation.installationId,
               input.event !== undefined,
+              selfHealReason ?? undefined,
             ),
             context,
           );
@@ -310,12 +362,20 @@ export class SynchronizeFleetEnrollmentUseCase {
         'CORE_BINDING_SYNC',
       );
     }
-    return this.response(
+    const baseResponse = this.response(
       operation.operationId,
       invitation,
       'BOUND',
       installation.installationId,
     );
+    if (selfHealReason) {
+      return {
+        ...baseResponse,
+        selfHealUnlinkRequired: true,
+        unlinkOperationId: unlinkOperationId(target.bindingId),
+      };
+    }
+    return baseResponse;
   }
 
   private async markSyncPending(
@@ -366,6 +426,7 @@ export class SynchronizeFleetEnrollmentUseCase {
     invitation: FleetInvitationView,
     installationId: string,
     systemActor = false,
+    selfHealReason?: string,
   ): AuditFactV2 {
     return {
       event_id: this.generateId(),
@@ -388,6 +449,9 @@ export class SynchronizeFleetEnrollmentUseCase {
             field: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.agentIdField,
             after: installationId,
           },
+          ...(selfHealReason
+            ? [{ field: 'self_heal_reason', after: selfHealReason }]
+            : []),
         ],
       },
       context: {
@@ -395,4 +459,21 @@ export class SynchronizeFleetEnrollmentUseCase {
       },
     };
   }
+}
+
+function classifyZombieEnrollment(node: {
+  readonly exists: boolean;
+  readonly active: boolean;
+  readonly hasActivePlacement: boolean;
+  readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED' | null;
+}): 'ASSET_PURGED' | 'ASSET_RETIRED' | 'ASSET_UNMAPPED' | null {
+  if (!node.exists) return 'ASSET_PURGED';
+  if (
+    node.lifecycleState === 'RETIRED' ||
+    (!node.active && node.lifecycleState !== 'MAINTENANCE')
+  ) {
+    return 'ASSET_RETIRED';
+  }
+  if (!node.hasActivePlacement) return 'ASSET_UNMAPPED';
+  return null;
 }

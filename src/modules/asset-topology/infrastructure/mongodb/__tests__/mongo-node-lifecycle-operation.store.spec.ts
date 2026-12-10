@@ -7,6 +7,9 @@ class FakeCollection implements AssetMongoCollection {
   createIndex(): Promise<string> {
     return Promise.resolve('index');
   }
+  dropIndex(): Promise<unknown> {
+    return Promise.resolve({});
+  }
   insertOne(document: Readonly<Record<string, unknown>>): Promise<unknown> {
     const duplicate = this.documents.some(
       (current) =>
@@ -41,8 +44,13 @@ class FakeCollection implements AssetMongoCollection {
     Object.assign(document, update['$set']);
     return Promise.resolve({ matchedCount: 1 });
   }
+  updateMany(): Promise<{ matchedCount: number; modifiedCount: number }> {
+    return Promise.resolve({ matchedCount: 0, modifiedCount: 0 });
+  }
   find(filter: Readonly<Record<string, unknown>>) {
     return {
+      toArray: () =>
+        Promise.resolve(this.documents.filter((item) => matches(item, filter))),
       sort: (sort: Readonly<Record<string, 1 | -1>>) => ({
         limit: (count: number) => ({
           toArray: () => {

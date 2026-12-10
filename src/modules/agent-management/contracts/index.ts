@@ -1,7 +1,15 @@
 export {
   AGENT_BINDING_QUERIES_PORT,
+  type ActiveNodeBindingSnapshot,
   type AgentBindingQueries,
 } from './agent-binding.contract';
+export {
+  AGENT_LIFECYCLE_CASCADE_PORT,
+  type AgentLifecycleCascadePort,
+  type CascadeBindingTarget,
+  type CascadeExecutionOutcome,
+  type CascadeLifecycleAction,
+} from './agent-lifecycle-cascade.contract';
 export {
   AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
   type AgentNodeEnrollmentGate,

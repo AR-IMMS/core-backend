@@ -170,5 +170,82 @@ describe('MongoAssetStore', () => {
     expect(query.select).toHaveBeenCalledWith('id assetTypeId name');
     expect(query.sort).toHaveBeenCalledWith({ id: 1 });
   });
+
+  it('sets and compare-generation clears Asset.agentId within the passed session', async () => {
+    const exec = jest.fn(async () => ({}));
+    const lean = jest.fn(() => ({ exec }));
+    const findOneAndUpdate = jest.fn(() => ({ lean }));
+    const store = new MongoAssetStore(
+      { findOneAndUpdate } as never,
+      {} as never,
+      {} as never,
+    );
+    const session = { tx: 'session-1' } as never;
+
+    await store.setActiveAgent(
+      {
+        assetId: 'asset-1',
+        agentId: 'agent-1',
+        bindingGeneration: 'gen-1',
+      },
+      session,
+    );
+
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { id: 'asset-1' },
+      {
+        $set: { agentId: 'agent-1', agentBindingGeneration: 'gen-1' },
+        $inc: { agentBindingRevision: 1 },
+      },
+      { session },
+    );
+
+    await store.clearActiveAgent(
+      {
+        assetId: 'asset-1',
+        agentId: 'agent-1',
+        bindingGeneration: 'gen-1',
+      },
+      session,
+    );
+
+    expect(findOneAndUpdate).toHaveBeenLastCalledWith(
+      {
+        id: 'asset-1',
+        agentId: 'agent-1',
+        agentBindingGeneration: 'gen-1',
+      },
+      {
+        $unset: { agentId: 1, agentBindingGeneration: 1 },
+        $inc: { agentBindingRevision: 1 },
+      },
+      { session },
+    );
+  });
+
+  it('filters Assets by agentId and hasAgent in list()', async () => {
+    const query: { sort: jest.Mock; limit: jest.Mock; lean: jest.Mock } = {
+      sort: jest.fn(),
+      limit: jest.fn(),
+      lean: jest.fn(() => ({ exec: async () => [] })),
+    };
+    query.sort.mockReturnValue(query);
+    query.limit.mockReturnValue(query);
+    const find = jest.fn(() => query);
+    const store = new MongoAssetStore(
+      { find } as never,
+      {} as never,
+      {} as never,
+    );
+
+    await store.list({ limit: 10, agentId: 'agent-9' });
+    expect(find).toHaveBeenLastCalledWith({ agentId: 'agent-9' });
+
+    await store.list({ limit: 10, hasAgent: true });
+    expect(find).toHaveBeenLastCalledWith({ agentId: { $type: 'string' } });
+
+    await store.list({ limit: 10, hasAgent: false });
+    expect(find).toHaveBeenLastCalledWith({ agentId: { $exists: false } });
+  });
 });
 /* eslint-enable @typescript-eslint/require-await */

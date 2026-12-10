@@ -238,4 +238,105 @@ describe('AssetPlacementManagementUseCases', () => {
     expect(placements.save).not.toHaveBeenCalled();
     expect(outbox.append).not.toHaveBeenCalled();
   });
+
+  it('bypasses Fleet gate via Fast-Path on unmap when agentId is null and cascades when active Agent is present', async () => {
+    const previous = AssetPlacement.start({
+      id: 'placement-old',
+      assetId: 'asset-1',
+      rackId: 'rack-1',
+      uPosition: 4,
+      placedAt: new Date('2026-10-19T01:00:00.000Z'),
+    });
+    placements.findActiveByAsset.mockResolvedValue(previous);
+    const orchestrator = { execute: jest.fn() };
+    const cascade = {
+      isCascadeUnlinkAvailable: jest.fn().mockReturnValue(true),
+      executeCascade: jest.fn().mockResolvedValue({ status: 'COMPLETED' }),
+    };
+    const operations = {
+      findPending: jest.fn().mockResolvedValue({ items: [], hasMore: false }),
+      begin: jest.fn().mockResolvedValue({
+        created: true,
+        operation: {
+          operationId: 'op-unmap-1',
+          nodeId: 'asset-1',
+          action: 'UNMAP',
+          stage: 'PENDING_CASCADE',
+        },
+      }),
+    };
+    const fastUseCases = new AssetPlacementManagementUseCases(
+      { ...assets, list: jest.fn() },
+      racks as never,
+      placements as never,
+      unitOfWork,
+      outbox,
+      () => currentTime,
+      () => 'op-unmap-1',
+      orchestrator as never,
+      {
+        matchesActiveBindingForNode: jest.fn(),
+        hasActiveBindingForNode: jest.fn().mockResolvedValue(false),
+        findActiveBindingForNode: jest.fn().mockResolvedValue(null),
+      },
+      operations as never,
+      cascade,
+    );
+
+    await fastUseCases.unmap('asset-1', actor);
+    expect(orchestrator.execute).not.toHaveBeenCalled();
+    expect(operations.begin).not.toHaveBeenCalled();
+    expect(placements.closeActive).toHaveBeenCalledWith(
+      'asset-1',
+      currentTime,
+      context,
+    );
+
+    assets.findById.mockResolvedValue(
+      Asset.restore({
+        id: 'asset-1',
+        name: 'Node 01',
+        assetTypeId: 'node',
+        lifecycleState: 'ACTIVE',
+        agentId: 'agent-1',
+      }),
+    );
+    const cascadeUseCases = new AssetPlacementManagementUseCases(
+      { ...assets, list: jest.fn() },
+      racks as never,
+      placements as never,
+      unitOfWork,
+      outbox,
+      () => currentTime,
+      () => 'op-unmap-2',
+      orchestrator as never,
+      {
+        matchesActiveBindingForNode: jest.fn(),
+        hasActiveBindingForNode: jest.fn().mockResolvedValue(true),
+        findActiveBindingForNode: jest.fn().mockResolvedValue({
+          bindingId: 'fleet:inv-1',
+          invitationId: 'inv-1',
+          installationId: 'agent-1',
+          fleetBindingId: 'gen-1',
+          source: 'fleet',
+        }),
+      },
+      operations as never,
+      cascade,
+    );
+
+    await cascadeUseCases.unmap('asset-1', actor);
+    expect(operations.begin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'UNMAP',
+        initialStage: 'PENDING_CASCADE',
+      }),
+    );
+    expect(cascade.executeCascade).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: 'op-unmap-1',
+        action: 'UNMAP',
+      }),
+    );
+  });
 });

@@ -328,6 +328,7 @@ function translateLegacyGrpcError(
     case status.UNAVAILABLE:
     case status.DEADLINE_EXCEEDED:
     case status.CANCELLED:
+    case status.RESOURCE_EXHAUSTED:
       return new FleetUnavailableError(!readOnly);
     case status.UNAUTHENTICATED:
     case status.PERMISSION_DENIED:
@@ -380,6 +381,7 @@ function translateGatewayGrpcError(
     case status.UNAVAILABLE:
     case status.DEADLINE_EXCEEDED:
     case status.CANCELLED:
+    case status.RESOURCE_EXHAUSTED:
     case status.UNAUTHENTICATED:
     case status.INTERNAL:
     default:

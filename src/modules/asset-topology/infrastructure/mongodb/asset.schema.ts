@@ -57,6 +57,12 @@ export class AssetEntry {
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   auditSequence!: number;
 
+  @Prop({ type: String })
+  agentId?: string;
+
+  @Prop({ type: String })
+  agentBindingGeneration?: string;
+
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   agentBindingRevision!: number;
 

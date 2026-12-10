@@ -7,6 +7,8 @@ import { ROOM_WALKWAY_LAYOUT_MIGRATION } from './infrastructure/mongodb/migratio
 import { ROOM_WALKWAY_CELL_IDS_MIGRATION } from './infrastructure/mongodb/migrations/room-walkway-cell-ids.migration';
 import { RACK_NAME_LOCATION_LABEL_MIGRATION } from './infrastructure/mongodb/migrations/rack-name-location-label.migration';
 import { NODE_LIFECYCLE_OPERATIONS_MIGRATION } from './infrastructure/mongodb/migrations/node-lifecycle-operations.migration';
+import { ASSET_AGENT_PROJECTION_MIGRATION } from './infrastructure/mongodb/migrations/asset-agent-projection.migration';
+import { NODE_LIFECYCLE_CASCADE_STAGES_MIGRATION } from './infrastructure/mongodb/migrations/node-lifecycle-cascade-stages.migration';
 
 /** Asset & Topology-owned MongoDB migrations exposed to the application host. */
 export const ASSET_TOPOLOGY_MONGO_MIGRATIONS = [
@@ -19,4 +21,6 @@ export const ASSET_TOPOLOGY_MONGO_MIGRATIONS = [
   ROOM_WALKWAY_CELL_IDS_MIGRATION,
   RACK_NAME_LOCATION_LABEL_MIGRATION,
   NODE_LIFECYCLE_OPERATIONS_MIGRATION,
+  ASSET_AGENT_PROJECTION_MIGRATION,
+  NODE_LIFECYCLE_CASCADE_STAGES_MIGRATION,
 ] as const;

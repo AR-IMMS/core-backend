@@ -5,6 +5,7 @@ import type { UnitOfWorkContext } from '@platform/events';
 import type { AssetCatalogStorePort } from '../../application/assets/asset-catalog.port';
 import type { AssetModelCatalogEntry } from '../../application/assets/asset-catalog.port';
 import type { AssetPurgeStorePort } from '../../application/assets/asset-store.port';
+import type { AssetAgentProjectionCommands } from '../../contracts/asset-agent-projection.contract';
 import { Asset } from '../../domain/asset/asset';
 import type {
   AssetModelReference,
@@ -39,6 +40,8 @@ interface AssetDocument {
   serialNumber?: string;
   lifecycleState: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
   auditSequence: number;
+  agentId?: string;
+  agentBindingGeneration?: string;
   agentBindingRevision?: number;
 }
 interface CatalogDocument {
@@ -63,7 +66,10 @@ interface Model<T> {
 /** Mongo persistence for Assets and their read-only Type/Model catalog. */
 @Injectable()
 export class MongoAssetStore
-  implements AssetPurgeStorePort, AssetCatalogStorePort
+  implements
+    AssetPurgeStorePort,
+    AssetCatalogStorePort,
+    AssetAgentProjectionCommands
 {
   constructor(
     @InjectModel(ASSET_MODEL) private readonly assets: Model<AssetDocument>,
@@ -146,7 +152,11 @@ export class MongoAssetStore
             ...(asset.assetModelId === undefined ? { assetModelId: 1 } : {}),
             ...(asset.serialNumber === undefined ? { serialNumber: 1 } : {}),
           },
-          $setOnInsert: { id: asset.id, assetTypeId: asset.assetTypeId },
+          $setOnInsert: {
+            id: asset.id,
+            assetTypeId: asset.assetTypeId,
+            agentBindingRevision: 0,
+          },
           $inc: { auditSequence: 1 },
         },
         {
@@ -161,6 +171,56 @@ export class MongoAssetStore
     if (!result)
       throw new Error('Asset save did not return its Audit sequence');
     return result.auditSequence;
+  }
+
+  async setActiveAgent(
+    input: {
+      readonly assetId: string;
+      readonly agentId: string;
+      readonly bindingGeneration: string;
+    },
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    await this.assets
+      .findOneAndUpdate(
+        { id: input.assetId },
+        {
+          $set: {
+            agentId: input.agentId,
+            agentBindingGeneration: input.bindingGeneration,
+          },
+          $inc: { agentBindingRevision: 1 },
+        },
+        { session: context },
+      )
+      .lean()
+      .exec();
+  }
+
+  async clearActiveAgent(
+    input: {
+      readonly assetId: string;
+      readonly agentId: string;
+      readonly bindingGeneration: string;
+    },
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    // Compare-generation guard prevents a delayed unlink from clearing a newer binding.
+    await this.assets
+      .findOneAndUpdate(
+        {
+          id: input.assetId,
+          agentId: input.agentId,
+          agentBindingGeneration: input.bindingGeneration,
+        },
+        {
+          $unset: { agentId: 1, agentBindingGeneration: 1 },
+          $inc: { agentBindingRevision: 1 },
+        },
+        { session: context },
+      )
+      .lean()
+      .exec();
   }
 
   async purge(
@@ -182,6 +242,8 @@ export class MongoAssetStore
     readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
     readonly assetIds?: readonly string[];
     readonly isPlaced?: boolean;
+    readonly agentId?: string;
+    readonly hasAgent?: boolean;
     readonly search?: string;
   }): Promise<{ readonly items: readonly Asset[]; readonly hasMore: boolean }> {
     const filter: Record<string, unknown> = {};
@@ -191,6 +253,13 @@ export class MongoAssetStore
     if (Object.keys(idFilter).length) filter.id = idFilter;
     if (input.assetTypeId) filter.assetTypeId = input.assetTypeId;
     if (input.lifecycleState) filter.lifecycleState = input.lifecycleState;
+    if (input.agentId) {
+      filter.agentId = input.agentId;
+    } else if (input.hasAgent !== undefined) {
+      filter.agentId = input.hasAgent
+        ? { $type: 'string' }
+        : { $exists: false };
+    }
     if (input.search) {
       const escaped = input.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
@@ -245,5 +314,8 @@ export class MongoAssetStore
 }
 
 function toAsset(document: AssetDocument): Asset {
-  return Asset.restore(document);
+  return Asset.restore({
+    ...document,
+    agentId: document.agentId ?? null,
+  });
 }

@@ -78,6 +78,10 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
       return Promise.resolve();
     }),
   };
+  const assetAgentProjection = {
+    setActiveAgent: jest.fn().mockResolvedValue(undefined),
+    clearActiveAgent: jest.fn().mockResolvedValue(undefined),
+  };
   let useCase: SynchronizeFleetEnrollmentUseCase;
 
   beforeEach(() => {
@@ -109,6 +113,7 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
       exists: true,
       active: true,
       hasActivePlacement: true,
+      lifecycleState: 'ACTIVE',
     });
     bindings.upsert.mockResolvedValue('CREATED');
     useCase = new SynchronizeFleetEnrollmentUseCase(
@@ -120,6 +125,8 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
       unitOfWork as unknown as UnitOfWorkPort,
       outbox as unknown as OutboxWriterPort,
       () => new Date('2026-11-22T00:00:00Z'),
+      undefined,
+      assetAgentProjection,
     );
   });
 
@@ -205,6 +212,14 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
     );
     expect(operations.markBound).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: 'operation-1' }),
+      testContext,
+    );
+    expect(assetAgentProjection.setActiveAgent).toHaveBeenCalledWith(
+      {
+        assetId: 'node-1',
+        agentId: 'agent-1',
+        bindingGeneration: 'generation-1',
+      },
       testContext,
     );
     expect(auditFacts).toHaveLength(1);
@@ -322,5 +337,76 @@ describe('SynchronizeFleetEnrollmentUseCase', () => {
       useCase.execute({ invitationId: 'invitation-1', actor }),
     ).resolves.toMatchObject({ status: 'BOUND' });
     expect(auditFacts).toHaveLength(0);
+    expect(assetAgentProjection.setActiveAgent).toHaveBeenCalledWith(
+      {
+        assetId: 'node-1',
+        agentId: 'agent-1',
+        bindingGeneration: 'generation-1',
+      },
+      testContext,
+    );
+  });
+
+  test.each([
+    {
+      label: 'RETIRED',
+      eligibility: {
+        exists: true,
+        active: false,
+        hasActivePlacement: false,
+        lifecycleState: 'RETIRED' as const,
+      },
+    },
+    {
+      label: 'PURGED',
+      eligibility: {
+        exists: false,
+        active: false,
+        hasActivePlacement: false,
+        lifecycleState: null,
+      },
+    },
+    {
+      label: 'UNMAPPED',
+      eligibility: {
+        exists: true,
+        active: true,
+        hasActivePlacement: false,
+        lifecycleState: 'ACTIVE' as const,
+      },
+    },
+  ])(
+    'triggers zombie self-healing unlink without projecting Asset.agentId when event arrives for $label asset',
+    async ({ eligibility }) => {
+      node.getEligibility.mockResolvedValue(eligibility);
+
+      const outcome = await useCase.executeEvent(event);
+
+      expect(outcome).toMatchObject({
+        outcome: 'SELF_HEAL_UNLINK_REQUIRED',
+        bindingId: 'fleet:invitation-1',
+        nodeId: 'node-1',
+      });
+      expect(
+        'operationId' in outcome && typeof outcome.operationId === 'string',
+      ).toBe(true);
+      expect(bindings.upsert).toHaveBeenCalled();
+      expect(operations.markBound).toHaveBeenCalled();
+      expect(assetAgentProjection.setActiveAgent).not.toHaveBeenCalled();
+    },
+  );
+
+  test('does not auto-revoke when Asset is in MAINTENANCE during enrollment event', async () => {
+    node.getEligibility.mockResolvedValue({
+      exists: true,
+      active: false,
+      hasActivePlacement: true,
+      lifecycleState: 'MAINTENANCE',
+    });
+
+    await expect(useCase.executeEvent(event)).rejects.toBeInstanceOf(
+      FleetConflictError,
+    );
+    expect(bindings.upsert).not.toHaveBeenCalled();
   });
 });

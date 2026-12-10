@@ -42,6 +42,8 @@ import {
   ListAssetsUseCase,
 } from './application/assets/asset-query.use-case';
 import {
+  ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
+  ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
   ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
   ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
@@ -87,6 +89,7 @@ import { PurgeAssetUseCase } from './application/assets/purge-asset.use-case';
 import { NODE_LIFECYCLE_OPERATION_PORT } from './application/lifecycle/node-lifecycle-operation.port';
 import { MongoNodeLifecycleOperationStore } from './infrastructure/mongodb/mongo-node-lifecycle-operation.store';
 import { NodeLifecycleOrchestrator } from './application/lifecycle/node-lifecycle-orchestrator';
+import { AssetLifecycleCascadeExecutor } from './application/lifecycle/asset-lifecycle-cascade-executor';
 import { NodeLifecycleOperationController } from './presentation/assets/node-lifecycle-operation.controller';
 
 /** Asset & Topology's Dashboard API and owned persistence adapters. */
@@ -143,6 +146,11 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
       useExisting: MongoNodeLifecycleOperationStore,
     },
     NodeLifecycleOrchestrator,
+    AssetLifecycleCascadeExecutor,
+    {
+      provide: ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
+      useExisting: AssetLifecycleCascadeExecutor,
+    },
     { provide: ASSET_PLACEMENT_STORE, useExisting: MongoAssetPlacementStore },
     { provide: ASSET_STORE, useExisting: MongoAssetStore },
     { provide: ASSET_CATALOG_STORE, useExisting: MongoAssetStore },
@@ -176,6 +184,10 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
       provide: ASSET_TOPOLOGY_RACK_QUERIES_PORT,
       useExisting: RackQueryUseCase,
     },
+    {
+      provide: ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+      useExisting: MongoAssetStore,
+    },
     ListAssetsUseCase,
     ListAssetModelsUseCase,
   ],
@@ -183,6 +195,8 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
     ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
     ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
+    ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+    ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
   ],
 })
 export class AssetTopologyModule {}

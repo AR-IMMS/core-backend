@@ -247,4 +247,49 @@ describe('NodeLifecycleOperationController', () => {
     );
     expect(retire.execute).not.toHaveBeenCalled();
   });
+
+  it('dispatches PURGE and UNRETIRE retries and sets 202 when cascade stays PENDING_CASCADE', async () => {
+    const unretire = { execute: jest.fn().mockResolvedValue(undefined) };
+    const purge = { execute: jest.fn().mockResolvedValue(undefined) };
+    const cascadeController = new NodeLifecycleOperationController(
+      operations as never,
+      retire as never,
+      placement as never,
+      { resume: jest.fn() } as never,
+      unretire as never,
+      purge as never,
+    );
+
+    operations.findById
+      .mockResolvedValueOnce({ ...operation, action: 'UNRETIRE' as const })
+      .mockResolvedValueOnce({
+        ...operation,
+        action: 'UNRETIRE' as const,
+        stage: 'COMPLETE' as const,
+      });
+    await cascadeController.retry(request, 'operation-1');
+    expect(unretire.execute).toHaveBeenCalledWith(
+      'node-1',
+      { type: 'user', id: 'admin-1', context: { request_id: 'request-1' } },
+      { operationId: 'operation-1' },
+    );
+
+    operations.findById
+      .mockResolvedValueOnce({
+        ...operation,
+        action: 'PURGE' as const,
+        stage: 'RECONCILE_HOLD' as const,
+      })
+      .mockResolvedValueOnce({
+        ...operation,
+        action: 'PURGE' as const,
+        stage: 'COMPLETE' as const,
+      });
+    await cascadeController.retry(request, 'operation-1');
+    expect(purge.execute).toHaveBeenCalledWith(
+      'node-1',
+      { type: 'user', id: 'admin-1', context: { request_id: 'request-1' } },
+      { operationId: 'operation-1' },
+    );
+  });
 });

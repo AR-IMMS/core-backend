@@ -6,6 +6,8 @@ import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-emai
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
+import { AssetLifecycleCascadeWorkflow } from '@modules/agent-management/presentation/restate/asset-lifecycle-cascade.workflow';
+import { AssetLifecycleCascadeSubmissionService } from '@modules/agent-management/presentation/restate/asset-lifecycle-cascade-submission.service';
 import { FleetOperationSubmissionService } from '@modules/agent-management/presentation/restate/fleet-operation-submission.service';
 import {
   EnrollmentEventHandler,
@@ -41,6 +43,8 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
       imports: [AgentManagementModule],
       handlers: [
         AgentUnlinkWorkflow,
+        AssetLifecycleCascadeWorkflow,
+        AssetLifecycleCascadeSubmissionService,
         EnrollmentEventHandler,
         EnrollmentEventIngress,
         FleetOperationSubmissionService,

@@ -33,3 +33,21 @@ export class NodeLifecycleRejectedError extends Error {
     this.name = 'NodeLifecycleRejectedError';
   }
 }
+
+export class NodeLifecycleCascadeAcceptedError extends Error {
+  constructor(
+    readonly operationId: string,
+    readonly stage: string,
+  ) {
+    super('Node lifecycle cascade operation accepted and in progress');
+    this.name = 'NodeLifecycleCascadeAcceptedError';
+  }
+}
+
+export class FleetCascadeUnlinkDisabledError extends Error {
+  readonly code = 'FLEET_UNLINK_DISABLED';
+  constructor() {
+    super('Fleet unlink API is disabled for Assets with an active Agent');
+    this.name = 'FleetCascadeUnlinkDisabledError';
+  }
+}

@@ -17,6 +17,7 @@ import type {
   FinalizeUnlinkResult,
 } from './agent-unlink.types';
 import { classifyUnlinkTarget } from './unlink-target';
+import type { AssetAgentProjectionCommands } from '@modules/asset-topology/contracts';
 import { FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR } from '../../contracts';
 
 /** Commit Core business state only after the internal caller confirms technical unlink. */
@@ -26,6 +27,7 @@ export class FinalizeAgentUnlinkUseCase {
     private readonly operations: EnrollmentOperationPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly outbox: OutboxWriterPort,
+    private readonly assetAgentProjection?: AssetAgentProjectionCommands,
   ) {}
 
   execute(input: FinalizeUnlinkInput): Promise<FinalizeUnlinkResult> {
@@ -55,6 +57,16 @@ export class FinalizeAgentUnlinkUseCase {
         // No new event or timestamp is produced on replay.
         if (!binding.revokedAt)
           throw new FleetConflictError('FLEET_UNLINK_STATE_CONFLICT');
+        if (this.assetAgentProjection) {
+          await this.assetAgentProjection.clearActiveAgent(
+            {
+              assetId: target.nodeId,
+              agentId: target.installationId,
+              bindingGeneration: target.fleetBindingId,
+            },
+            context,
+          );
+        }
         return {
           bindingId: target.bindingId,
           operationId,
@@ -77,6 +89,16 @@ export class FinalizeAgentUnlinkUseCase {
         },
         context,
       );
+      if (this.assetAgentProjection) {
+        await this.assetAgentProjection.clearActiveAgent(
+          {
+            assetId: target.nodeId,
+            agentId: target.installationId,
+            bindingGeneration: target.fleetBindingId,
+          },
+          context,
+        );
+      }
       await this.outbox.append(this.auditFact(input), context);
       return {
         bindingId: target.bindingId,

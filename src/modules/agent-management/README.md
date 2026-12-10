@@ -6,7 +6,7 @@ Run the Core API with `pnpm start:dev`, then use the invitation and synchronizat
 
 ## 🗺️ Architecture Overview
 
-Application use cases are grouped by enrollment, binding, and lifecycle responsibilities. Fleet HTTP contracts are ports under `application/ports/fleet`; Core owns business eligibility, its binding projection, and enrollment business state. Distributed execution state belongs to Restate.
+Application use cases are grouped by enrollment, binding, and lifecycle responsibilities. Fleet contracts are mTLS gRPC ports under `application/ports/fleet` (plus private Restate lifecycle workflows under `presentation/restate`); Core owns business eligibility, its binding projection, and enrollment business state. Distributed execution state belongs to Restate.
 
 ## ⚡ Cheat Sheet
 
@@ -39,7 +39,7 @@ Values are read by `FleetManagerAdapterModule` and validated by `src/platform/co
 
 - Asset & Topology owns Asset/Node state and eligibility. Agent Management consumes its public contract and exports only binding queries and Node lifecycle coordination.
 - Core's Mongo stores contain invitation business state and a minimal association projection. Fleet remains authoritative for technical installation identity, credentials, enrollment, authorization, and runtime state.
-- Enrollment invitation and synchronization routes require a human principal with `agent:manage`. Their request/response contracts are in the OpenAPI source above.
+- Enrollment, inventory, configuration, rollout, and operations routes enforce fine-grained `fleet:*` permissions (`fleet:read`, `fleet:rollout:execute`, `fleet:ops:execute`, `fleet:config:write`, `fleet:policy:write`). Their request/response contracts are in the OpenAPI source above.
 - Historical migration entries for removed legacy collections remain ordered and registered; they do not indicate active Core-owned Agent stores.
 
 ## Module layout

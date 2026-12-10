@@ -73,12 +73,18 @@ export class GetAssetUseCase implements AssetTopologyAssetQueries {
   async getAgentEnrollmentNodeEligibility(assetId: AssetId) {
     const asset = await this.assets.findById(assetId);
     if (!asset)
-      return { exists: false, active: false, hasActivePlacement: false };
+      return {
+        exists: false,
+        active: false,
+        hasActivePlacement: false,
+        lifecycleState: null,
+      };
     const placement = await this.placements.findActiveByAsset(asset.id);
     return {
       exists: true,
       active: asset.lifecycleState === 'ACTIVE',
       hasActivePlacement: placement !== null,
+      lifecycleState: asset.lifecycleState,
     };
   }
 
@@ -110,6 +116,8 @@ export class ListAssetsUseCase {
     readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
     readonly rackId?: string;
     readonly isPlaced?: boolean;
+    readonly agentId?: string;
+    readonly hasAgent?: boolean;
     readonly search?: string;
   }): Promise<{
     readonly assets: readonly Asset[];
@@ -126,6 +134,8 @@ export class ListAssetsUseCase {
       lifecycleState: input.lifecycleState,
       assetIds,
       isPlaced: input.isPlaced,
+      agentId: input.agentId,
+      hasAgent: input.hasAgent,
       search: input.search,
     });
     const activePlacements = await this.placements.listActiveByAssetIds(
@@ -171,5 +181,6 @@ function toReference(
     assetTypeId: asset.assetTypeId as AssetTypeId,
     lifecycleState: asset.lifecycleState,
     currentPlacement,
+    agentId: asset.agentId,
   };
 }

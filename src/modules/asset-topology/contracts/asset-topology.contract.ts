@@ -39,6 +39,7 @@ export interface AssetReference {
   readonly assetTypeId: AssetTypeId;
   readonly lifecycleState: AssetLifecycleState;
   readonly currentPlacement: AssetCurrentPlacement | null;
+  readonly agentId?: string | null;
 }
 
 export interface AssetTopologyBatchQueries {
@@ -52,6 +53,7 @@ export interface AssetTopologyAssetQueries {
     readonly exists: boolean;
     readonly active: boolean;
     readonly hasActivePlacement: boolean;
+    readonly lifecycleState?: AssetLifecycleState | null;
   }>;
   getAssetPlacementHistory(
     assetId: AssetId,

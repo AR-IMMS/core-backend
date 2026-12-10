@@ -22,6 +22,10 @@ export interface BindingProjectionPort {
     nodeId: string,
     context?: UnitOfWorkContext,
   ): Promise<boolean>;
+  findActiveForNode?(
+    nodeId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<(AgentBinding & { readonly source: 'fleet' | 'legacy' }) | null>;
   upsert(
     input: BindingIdentity & { readonly createdAt: Date },
     context: UnitOfWorkContext,

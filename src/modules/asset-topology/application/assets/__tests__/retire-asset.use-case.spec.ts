@@ -256,4 +256,92 @@ describe('RetireAssetUseCase', () => {
     );
     expect(outbox.append).not.toHaveBeenCalled();
   });
+
+  it('bypasses Fleet gate via Fast-Path and cascades unlink when active Fleet Agent is present', async () => {
+    const cascade = {
+      isCascadeUnlinkAvailable: jest.fn().mockReturnValue(true),
+      executeCascade: jest.fn().mockResolvedValue({ status: 'COMPLETED' }),
+    };
+    const operations = {
+      findPending: jest.fn().mockResolvedValue({ items: [], hasMore: false }),
+      begin: jest.fn().mockResolvedValue({
+        created: true,
+        operation: {
+          operationId: 'op-retire-1',
+          nodeId: 'asset-1',
+          action: 'RETIRE',
+          stage: 'PENDING_CASCADE',
+        },
+      }),
+      findById: jest.fn(),
+    };
+    const closeEnrollmentGate = jest.fn();
+    const cascadeUseCase = new RetireAssetUseCase(
+      assets,
+      placements,
+      {
+        ...bindings,
+        findActiveBindingForNode: jest.fn().mockResolvedValue(null),
+      },
+      outbox,
+      () => new Date('2026-11-08T00:00:00.000Z'),
+      () => 'op-retire-1',
+      { execute: closeEnrollmentGate } as never,
+      unitOfWork,
+      operations as never,
+      cascade,
+    );
+
+    await cascadeUseCase.execute('asset-1', actor);
+    expect(closeEnrollmentGate).not.toHaveBeenCalled();
+    expect(operations.begin).not.toHaveBeenCalled();
+    expect(assets.save).toHaveBeenCalledWith(
+      expect.objectContaining({ lifecycleState: 'RETIRED' }),
+      context,
+    );
+
+    const linkedAsset = Asset.restore({
+      id: 'asset-1',
+      name: 'Node 01',
+      assetTypeId: 'type-node',
+      lifecycleState: 'ACTIVE',
+      agentId: 'agent-1',
+    });
+    assets.findById.mockResolvedValue(linkedAsset);
+    const linkedUseCase = new RetireAssetUseCase(
+      assets,
+      placements,
+      {
+        ...bindings,
+        findActiveBindingForNode: jest.fn().mockResolvedValue({
+          bindingId: 'fleet:inv-1',
+          invitationId: 'inv-1',
+          installationId: 'agent-1',
+          fleetBindingId: 'gen-1',
+          source: 'fleet',
+        }),
+      },
+      outbox,
+      () => new Date('2026-11-08T00:00:00.000Z'),
+      () => 'op-retire-2',
+      { execute: closeEnrollmentGate } as never,
+      unitOfWork,
+      operations as never,
+      cascade,
+    );
+
+    await linkedUseCase.execute('asset-1', actor);
+    expect(operations.begin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'RETIRE',
+        initialStage: 'PENDING_CASCADE',
+      }),
+    );
+    expect(cascade.executeCascade).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: 'op-retire-1',
+        action: 'RETIRE',
+      }),
+    );
+  });
 });
