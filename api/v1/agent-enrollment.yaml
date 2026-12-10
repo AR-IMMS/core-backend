@@ -3,7 +3,7 @@ info:
   title: AR-IMMS Fleet Management API
   version: 1.0.0
   description: Human-facing Fleet APIs. Enrollment synchronizes automatically after durable event delivery.
-    All endpoints require agent:manage.
+    Endpoints enforce fine-grained permissions (fleet:read, fleet:rollout:execute, fleet:ops:execute, fleet:config:write, fleet:policy:write).
 servers:
 - url: https://core.example.com
   description: Example Core deployment; use the configured trusted origin
@@ -351,6 +351,94 @@ paths:
           enum:
           - ACTIVE
           - REVOKED
+  /api/v1/fleet/agents/summary:
+    get:
+      operationId: getFleetInventorySummary
+      summary: Get Fleet-managed Agent inventory summary
+      description: Returns an on-demand summary of Fleet-managed Agents (excluding legacy bindings), including trust status, connectivity, 24h staleness, recent enrollment, and rollout config state counts.
+      x-required-permissions: [fleet:read]
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required:
+                    - generated_at
+                    - total_agents
+                    - active_nodes
+                    - online_active_agents
+                    - offline_active_agents
+                    - unknown_connectivity_active_agents
+                    - active_online_rate
+                    - stale_agents_24h
+                    - recently_enrolled_24h
+                    - by_status
+                    - by_config_state
+                    properties:
+                      generated_at:
+                        type: string
+                        format: date-time
+                      total_agents:
+                        type: integer
+                        minimum: 0
+                      active_nodes:
+                        type: integer
+                        minimum: 0
+                      online_active_agents:
+                        type: integer
+                        minimum: 0
+                      offline_active_agents:
+                        type: integer
+                        minimum: 0
+                      unknown_connectivity_active_agents:
+                        type: integer
+                        minimum: 0
+                      active_online_rate:
+                        type: number
+                        minimum: 0
+                        maximum: 1
+                      stale_agents_24h:
+                        type: integer
+                        minimum: 0
+                      recently_enrolled_24h:
+                        type: integer
+                        minimum: 0
+                      by_status:
+                        type: object
+                        required: [ACTIVE, REVOKED, UNKNOWN]
+                        properties:
+                          ACTIVE: { type: integer, minimum: 0 }
+                          REVOKED: { type: integer, minimum: 0 }
+                          UNKNOWN: { type: integer, minimum: 0 }
+                      by_config_state:
+                        type: object
+                        required:
+                        - EFFECTIVE
+                        - IN_PROGRESS
+                        - FAILED
+                        - DRIFT_OR_CONFLICT
+                        - UNASSIGNED
+                        properties:
+                          EFFECTIVE: { type: integer, minimum: 0 }
+                          IN_PROGRESS: { type: integer, minimum: 0 }
+                          FAILED: { type: integer, minimum: 0 }
+                          DRIFT_OR_CONFLICT: { type: integer, minimum: 0 }
+                          UNASSIGNED: { type: integer, minimum: 0 }
+                  meta: *id003
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /api/v1/fleet/agents/{agentId}:
     get:
       operationId: getFleetAgent

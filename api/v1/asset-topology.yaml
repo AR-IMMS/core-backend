@@ -67,6 +67,16 @@ paths:
           required: false
           description: Filter by current Rack placement. Omit to include all Assets; true includes placed Assets and false includes unplaced Assets.
           schema: { type: boolean }
+        - name: agent_id
+          in: query
+          required: false
+          description: Filter by active Fleet-managed Agent ID projection.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: has_agent
+          in: query
+          required: false
+          description: Filter by active Fleet-managed Agent projection presence.
+          schema: { type: boolean }
         - name: search
           in: query
           required: false
@@ -159,7 +169,8 @@ paths:
         schema: { type: string, minLength: 1, maxLength: 128 }
     post:
       operationId: retireAsset
-      summary: Retire an unassigned, unbound Asset
+      summary: Retire an unassigned Asset (cascades active Fleet Agent unlink)
+      description: Retires an ACTIVE, unmapped Asset. If an active Fleet-managed Agent is linked, Core coordinates a durable Fleet unlink before committing retirement; if no Agent is linked, Core executes via Fast-Path without gating Fleet.
       security:
         - HumanAccessToken: []
       x-required-permissions: [asset:manage]
@@ -171,6 +182,11 @@ paths:
           description: Optional transition key. Existing clients may omit it; pending operations can be retried by operation_id.
           schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
+        '202':
+          description: Coordinated Agent unlink cascade accepted and in progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CascadeAcceptedResponse' }
         '204':
           description: Asset retired or already retired.
         '400': { $ref: ../baseline.yaml#/components/responses/Problem }
@@ -234,6 +250,8 @@ paths:
             type: string
             enum:
               - GATE_CLOSE_PENDING
+              - PENDING_CASCADE
+              - RECONCILE_HOLD
               - CORE_CHANGE_PENDING
               - COMMIT_PENDING_GATE_FINALIZE
               - ABORT_PENDING_GATE_RESTORE
@@ -355,7 +373,8 @@ paths:
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
     delete:
       operationId: unmapAsset
-      summary: Unmap an Asset and retain its placement history
+      summary: Unmap an Asset, retain placement history, and cascade-unlink any active Fleet Agent
+      description: Unmaps an active placement. If an active Fleet-managed Agent is linked, Core coordinates a durable Fleet unlink before closing the placement; if no Agent is linked, Core executes via Fast-Path without gating Fleet.
       security:
         - HumanAccessToken: []
       x-required-permissions: [asset:manage]
@@ -367,7 +386,13 @@ paths:
           description: Optional transition key. Existing clients may omit it; pending operations can be retried by operation_id.
           schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
+        '202':
+          description: Coordinated Agent unlink cascade accepted and in progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CascadeAcceptedResponse' }
         '204': { description: Asset unmapped. }
+        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
         '503': { $ref: ../baseline.yaml#/components/responses/Problem }
         '401': { $ref: ../baseline.yaml#/components/responses/Problem }
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
@@ -403,17 +428,29 @@ paths:
         schema: { type: string, minLength: 1, maxLength: 128 }
     delete:
       operationId: purgeAsset
-      summary: Permanently delete an unreferenced Asset
-      description: Deletes the Asset record while retaining Audit Facts, QR history, and Asset placement history. The Asset must not be in maintenance, placed, bound to an Agent, have an active QR mapping, or have a pending lifecycle operation.
+      summary: Permanently delete an unplaced Asset (cascades active Fleet Agent unlink)
+      description: Deletes the Asset record while retaining Audit Facts, QR history, and Asset placement history. Deterministic preconditions (not in maintenance, no active placement, no active QR mapping, no pending lifecycle operation) are checked before triggering unlink. If an active Fleet-managed Agent is linked, Core coordinates a durable Fleet unlink first; if no Agent is linked, Core executes via Fast-Path.
       security: [{ HumanAccessToken: [] }]
       x-required-permissions: [asset:manage]
       x-required-role: IT_ADMIN
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional transition key. Existing clients may omit it; pending operations can be retried by operation_id.
+          schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
+        '202':
+          description: Coordinated Agent unlink cascade accepted and in progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CascadeAcceptedResponse' }
         '204': { description: Asset permanently deleted; no response body. }
         '401': { $ref: ../baseline.yaml#/components/responses/Problem }
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
         '404': { $ref: ../baseline.yaml#/components/responses/Problem }
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '503': { $ref: ../baseline.yaml#/components/responses/Problem }
 
   /api/v1/asset-topology/data-centers/{data_center_id}/sites:
     parameters:
@@ -1290,7 +1327,7 @@ components:
           {
             type: string,
             enum:
-              [RETIRE, UNRETIRE, UNMAP, ENTER_MAINTENANCE, EXIT_MAINTENANCE],
+              [RETIRE, UNRETIRE, UNMAP, PURGE, ENTER_MAINTENANCE, EXIT_MAINTENANCE],
           }
         stage:
           {
@@ -1298,6 +1335,8 @@ components:
             enum:
               [
                 GATE_CLOSE_PENDING,
+                PENDING_CASCADE,
+                RECONCILE_HOLD,
                 CORE_CHANGE_PENDING,
                 COMMIT_PENDING_GATE_FINALIZE,
                 ABORT_PENDING_GATE_RESTORE,
@@ -1307,6 +1346,18 @@ components:
         error_code: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    CascadeAcceptedResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [operation_id, stage, retry_url]
+          properties:
+            operation_id: { type: string }
+            stage: { type: string, enum: [PENDING_CASCADE, RECONCILE_HOLD] }
+            retry_url: { type: string }
+        meta: { $ref: ../baseline.yaml#/components/schemas/ApiMeta }
     Asset:
       type: object
       required:
@@ -1317,6 +1368,7 @@ components:
           model_id,
           manufacturer_serial_number,
           lifecycle_state,
+          agent_id,
           current_placement,
         ]
       properties:
@@ -1326,18 +1378,20 @@ components:
         model_id: { type: [string, 'null'] }
         manufacturer_serial_number: { type: [string, 'null'] }
         lifecycle_state: { type: string, enum: [ACTIVE, MAINTENANCE, RETIRED] }
+        agent_id: { type: [string, 'null'], format: uuid }
         current_placement:
           oneOf:
             - $ref: '#/components/schemas/CurrentAssetPlacement'
             - type: 'null'
     AssetReference:
       type: object
-      required: [id, name, asset_type, lifecycle_state, current_placement]
+      required: [id, name, asset_type, lifecycle_state, agent_id, current_placement]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         asset_type: { type: string, enum: [NODE] }
         lifecycle_state: { type: string, enum: [ACTIVE, MAINTENANCE, RETIRED] }
+        agent_id: { type: [string, 'null'], format: uuid }
         current_placement:
           oneOf:
             - $ref: '#/components/schemas/CurrentAssetPlacement'
