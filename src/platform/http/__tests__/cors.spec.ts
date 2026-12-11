@@ -5,7 +5,7 @@ import request from 'supertest';
 import { enableCoreCors } from '../cors';
 
 describe('Core CORS preflight', () => {
-  test('allows Asset & Topology headers and exposes layout ETags', async () => {
+  test('allows Asset & Topology, Ticket, and observability headers and exposes layout ETags', async () => {
     const moduleRef = await Test.createTestingModule({}).compile();
     const app = moduleRef.createNestApplication<NestExpressApplication>();
     enableCoreCors(app, ['http://localhost:3000']);
@@ -13,12 +13,12 @@ describe('Core CORS preflight', () => {
 
     try {
       const response = await request(app.getHttpServer())
-        .options('/api/v1/auth/browser/login')
+        .options('/api/v1/tickets/4/evidence/uploads')
         .set('Origin', 'http://localhost:3000')
-        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Method', 'PUT')
         .set(
           'Access-Control-Request-Headers',
-          'content-type,if-match,if-match-source,idempotency-key,traceparent,x-request-id',
+          'content-type,if-match,if-match-source,idempotency-key,x-evidence-grant,traceparent,x-request-id',
         );
 
       expect(response.status).toBe(204);
@@ -32,6 +32,7 @@ describe('Core CORS preflight', () => {
       expect(allowedHeaders).toContain('if-match');
       expect(allowedHeaders).toContain('if-match-source');
       expect(allowedHeaders).toContain('idempotency-key');
+      expect(allowedHeaders).toContain('x-evidence-grant');
       expect(response.headers['access-control-expose-headers']).toContain(
         'ETag',
       );

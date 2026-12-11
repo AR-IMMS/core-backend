@@ -181,7 +181,6 @@ paths:
 
   /api/v1/auth/browser/refresh:
     post:
-      security: []
       operationId: refreshBrowserSession
       summary: Rotate the browser refresh cookie
       description: |
@@ -507,7 +506,7 @@ paths:
           description: Initial password set.
           headers:
             Cache-Control:
-              $ref: ../baseline.yaml#/components/headers/NoStore
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -554,7 +553,7 @@ paths:
           description: Setup email queued.
           headers:
             Cache-Control:
-              $ref: ../baseline.yaml#/components/headers/NoStore
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -1464,6 +1463,7 @@ components:
         - ticket:read
         - ticket:create
         - ticket:manage
+        - ticket:work
         - ticket:close
         - maintenance:read
         - maintenance:manage
