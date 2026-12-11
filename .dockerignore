@@ -24,3 +24,14 @@ test
 *.p12
 *.pfx
 shared/infra/
+
+# Exclude local Flow 04 sessions, backups and certificates from build contexts.
+**/.tmp
+**/.env
+**/.env.*
+**/*.log
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx

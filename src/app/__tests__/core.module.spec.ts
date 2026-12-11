@@ -1,4 +1,15 @@
+/* eslint-disable @typescript-eslint/unbound-method -- Jest inspects the mocked ConditionalModule registration. */
 import { MODULE_METADATA } from '@nestjs/common/constants';
+
+jest.mock('@nestjs/config', () => ({
+  ConfigService: class ConfigService {},
+  ConditionalModule: {
+    registerWhen: jest.fn(() => ({ module: class ConditionalModule {} })),
+  },
+}));
+jest.mock('@modules/ticket/ticket.module', () => ({
+  TicketModule: class TicketModule {},
+}));
 
 jest.mock('@/platform/observability/tracing', () => ({
   TracingModule: class TracingModule {},
@@ -14,9 +25,6 @@ jest.mock('@modules/iam/iam.module', () => ({
 }));
 jest.mock('@platform/config', () => ({
   PlatformConfigModule: class PlatformConfigModule {},
-}));
-jest.mock('@nestjs/config', () => ({
-  ConfigService: class ConfigService {},
 }));
 jest.mock('@platform/database', () => ({
   DatabaseModule: class DatabaseModule {},
@@ -38,8 +46,24 @@ jest.mock('@platform/observability/logging', () => ({
 }));
 
 import { CoreModule } from '../core.module';
+import { ConditionalModule } from '@nestjs/config';
+import { TicketModule } from '@modules/ticket/ticket.module';
 
 describe('CoreModule runtime services', () => {
+  test('opts into public Tickets only when explicitly enabled', () => {
+    const predicate = jest.mocked(ConditionalModule.registerWhen).mock
+      .calls[0][1];
+    if (typeof predicate !== 'function')
+      throw new Error('Explicit predicate required');
+    expect(ConditionalModule.registerWhen).toHaveBeenCalledWith(
+      TicketModule,
+      predicate,
+      { debug: false },
+    );
+    expect(predicate({})).toBe(false);
+    expect(predicate({ TICKET_API_ENABLED: 'false' })).toBe(false);
+    expect(predicate({ TICKET_API_ENABLED: 'true' })).toBe(true);
+  });
   /** It registers a host-owned runner so committed Outbox facts reach Audit in a running API. */
   test('registers the Outbox relay scheduler with the Core host', () => {
     const providers = (Reflect.getMetadata(

@@ -1,5 +1,7 @@
 import { TracingModule } from '@/platform/observability/tracing';
 import { Module } from '@nestjs/common';
+import { ConditionalModule } from '@nestjs/config';
+import { TicketModule } from '@modules/ticket/ticket.module';
 
 import { AuditEventConsumer } from '@modules/audit/application/audit-event.consumer';
 import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-email.consumer';
@@ -30,6 +32,11 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
 @Module({
   imports: [
     PlatformConfigModule,
+    ConditionalModule.registerWhen(
+      TicketModule,
+      (env) => env.TICKET_API_ENABLED === 'true',
+      { debug: false },
+    ),
     IamModule,
     AssetTopologyModule,
     AgentManagementModule,

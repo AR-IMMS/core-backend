@@ -17,6 +17,7 @@ export function enableCoreCors(
       'Content-Type',
       'Authorization',
       'X-CSRF-Token',
+      'X-Evidence-Grant',
       'Traceparent',
       'X-Request-Id',
       'If-Match',

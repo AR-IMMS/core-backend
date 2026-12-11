@@ -1,2 +1,27 @@
 # False positive: IAM authorization plan, non-secret documentation.
 fdbb1a6b217bbd22e81a1e679c90228a0d09d285:docs/superpowers/plans/2026-10-16-iam-http-authorization.md:generic-api-key:82
+
+# False positives: Flow 04 logical instance key (arimms-p0-generation-1),
+# test Idempotency-Key fixtures, and public Audit event UUID in docs/tests.
+# Commit-level fingerprints (gitleaks git):
+eadc54a7f1fc06c1e93409762ebea398d1fe9869:docs/local/integration/flow04-p1b-gate-resolution.md:generic-api-key:369
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:.env.example:generic-api-key:39
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:deploy/flow04/core.private.yaml:generic-api-key:16
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:187
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:196
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:212
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:237
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:test/ticket-authorization.real.ts:generic-api-key:37
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:test/ticket-recovery.real.ts:generic-api-key:35
+d5b8f8d207e0a149e95b75205042ad4c8feb86fa:test/ticket-workflow.real.ts:generic-api-key:17
+
+# Directory-level fingerprints (gitleaks dir /repo):
+/repo/.env.example:generic-api-key:71
+/repo/docs/local/integration/flow04-p1b-gate-resolution.md:generic-api-key:369
+/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:399
+/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:408
+/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:424
+/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:449
+/repo/test/ticket-authorization.real.ts:generic-api-key:37
+/repo/test/ticket-recovery.real.ts:generic-api-key:35
+/repo/test/ticket-workflow.real.ts:generic-api-key:17
