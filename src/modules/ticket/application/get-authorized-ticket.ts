@@ -1,6 +1,7 @@
 import type { HumanAccessPort } from '@modules/iam';
 import {
   IdentityMappingError,
+  isTicketEligibleRole,
   validateCoreUserId,
   validateIdentityMapping,
   validateMappingScope,
@@ -103,7 +104,7 @@ export class GetAuthorizedTicket {
             principal &&
             principal.userId === ownerMapping.coreUserId &&
             principal.status === 'ACTIVE' &&
-            ['OPERATOR', 'TECHNICIAN'].includes(principal.role) &&
+            isTicketEligibleRole(principal.role) &&
             (await this.eligible(owner.externalUserId))
           )
             ownerStatus = 'valid';
@@ -137,7 +138,7 @@ export class GetAuthorizedTicket {
       !actor ||
       actor.userId !== authenticatedUserId ||
       actor.status !== 'ACTIVE' ||
-      !['OPERATOR', 'TECHNICIAN'].includes(actor.role)
+      !isTicketEligibleRole(actor.role)
     )
       return null;
     if (!(await this.iam.hasAllPermissions(actor.userId, ['ticket:read'])))

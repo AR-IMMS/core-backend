@@ -2,9 +2,13 @@ import {
   type DynamicModule,
   type InjectionToken,
   type ModuleMetadata,
+  type OnModuleInit,
   Global,
+  Inject,
   Module,
+  Optional,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import type {
@@ -27,6 +31,8 @@ import {
   OutboxEntrySchema,
 } from './infrastructure/mongodb/outbox.schema';
 
+const OPTIONAL_EVENT_CONSUMER_TOKENS = Symbol('OPTIONAL_EVENT_CONSUMER_TOKENS');
+
 export interface PlatformEventsModuleOptions {
   /**
    * Modules that export the consumer provider tokens listed in `consumers`.
@@ -40,6 +46,11 @@ export interface PlatformEventsModuleOptions {
    * @example `[AuditEventConsumer]`
    */
   readonly consumers: readonly InjectionToken[];
+  /**
+   * Optional consumer tokens from conditional feature modules resolved across
+   * the application context on module initialization when present.
+   */
+  readonly optionalConsumers?: readonly InjectionToken[];
 }
 
 /**
@@ -49,7 +60,31 @@ export interface PlatformEventsModuleOptions {
  */
 @Global()
 @Module({})
-export class PlatformEventsModule {
+export class PlatformEventsModule implements OnModuleInit {
+  constructor(
+    private readonly moduleRef: ModuleRef,
+    private readonly registry: EventConsumerRegistry,
+    @Optional()
+    @Inject(OPTIONAL_EVENT_CONSUMER_TOKENS)
+    private readonly optionalConsumers: readonly InjectionToken[] = [],
+  ) {}
+
+  onModuleInit(): void {
+    for (const token of this.optionalConsumers) {
+      let consumer: EventConsumerPort | undefined;
+      try {
+        consumer = this.moduleRef.get<EventConsumerPort>(token, {
+          strict: false,
+        });
+      } catch {
+        consumer = undefined;
+      }
+      if (consumer) {
+        this.registry.register(consumer);
+      }
+    }
+  }
+
   /**
    * Creates the global event module and registers its consumer allowlist.
    * @param options Consumer modules and exported consumer provider tokens.
@@ -81,16 +116,23 @@ export class PlatformEventsModule {
           useExisting: MongoUnitOfWork,
         },
         {
+          provide: OPTIONAL_EVENT_CONSUMER_TOKENS,
+          useValue: options.optionalConsumers ?? [],
+        },
+        {
           provide: EVENT_CONSUMER_PORTS,
           useFactory: (...consumers: EventConsumerPort[]) => consumers,
           inject: [...options.consumers],
         },
         {
-          provide: EVENT_CONSUMER_DISPATCH_PORT,
-          useFactory: (
-            consumers: readonly EventConsumerPort[],
-          ): EventConsumerDispatchPort => new EventConsumerRegistry(consumers),
+          provide: EventConsumerRegistry,
+          useFactory: (consumers: readonly EventConsumerPort[]) =>
+            new EventConsumerRegistry(consumers),
           inject: [EVENT_CONSUMER_PORTS],
+        },
+        {
+          provide: EVENT_CONSUMER_DISPATCH_PORT,
+          useExisting: EventConsumerRegistry,
         },
         {
           provide: OutboxRelayService,

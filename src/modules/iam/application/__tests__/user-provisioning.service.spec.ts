@@ -118,6 +118,24 @@ describe('UserProvisioningService', () => {
       }),
       context,
     );
+    expect(outbox.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: 'iam.user.lifecycle_changed',
+        event_version: 1,
+        producer: 'iam',
+        resource: { type: 'iam.user', id: 'user-2', sequence: 1 },
+        payload: {
+          user_id: 'user-2',
+          email: 'new@example.test',
+          username: 'NewOperator',
+          display_name: null,
+          role: 'OPERATOR',
+          status: 'ACTIVE',
+          reason: 'created',
+        },
+      }),
+      context,
+    );
   });
 
   /** It stops before writing account data when the user sequence has changed. */

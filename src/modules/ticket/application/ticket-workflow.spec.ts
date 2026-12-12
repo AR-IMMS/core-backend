@@ -243,10 +243,12 @@ function setup(
           ? {
               ...principal,
               username: id,
+              email: `${id}@example.test`,
               displayName: id === tech ? 'Named Technician' : null,
             }
           : null;
       }),
+      listActiveByRoles: jest.fn(async () => []),
     },
   };
   const workflow = new TicketWorkflow(

@@ -216,15 +216,40 @@ import { AccountSetupController } from './presentation/account-setup.controller'
     { provide: IAM_HUMAN_ACCESS_PORT, useExisting: HumanAccessService },
     {
       provide: IAM_HUMAN_DIRECTORY_PORT,
-      inject: [IAM_USER_ADMINISTRATION_STORE],
+      inject: [IAM_USER_ADMINISTRATION_STORE, getModelToken(IAM_USER_MODEL)],
       useFactory: (
         store: ConstructorParameters<typeof UserAdministrationService>[0],
+        userModel: ConstructorParameters<
+          typeof MongoUserAdministrationStore
+        >[0],
       ): HumanDirectoryPort => ({
         async getIdentity(userId) {
           const user = await store.findUser(userId);
           if (!user) return null;
-          const { username, displayName, role, status } = user;
-          return { userId: user.userId, username, displayName, role, status };
+          const { username, email, displayName, role, status } = user;
+          return {
+            userId: user.userId,
+            username,
+            email,
+            displayName,
+            role,
+            status,
+          };
+        },
+        async listActiveByRoles(roles) {
+          if (roles.length === 0) return [];
+          const rows = await userModel
+            .find({ status: 'ACTIVE', role: { $in: [...roles] } })
+            .lean()
+            .exec();
+          return rows.map((user) => ({
+            userId: user.userId,
+            username: user.username,
+            email: user.email,
+            displayName: user.displayName,
+            role: user.role,
+            status: user.status,
+          }));
         },
       }),
     },
