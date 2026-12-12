@@ -60,6 +60,7 @@ import { PrepareAgentUnlinkUseCase } from './application/unlink/prepare-agent-un
 import { FinalizeAgentUnlinkUseCase } from './application/unlink/finalize-agent-unlink.use-case';
 import { CoordinateNodeLifecycleUseCase } from './application/lifecycle/coordinate-node-lifecycle.use-case';
 import { FleetInvitationController } from './presentation/fleet-enrollment/fleet-invitation.controller';
+import { FleetBootstrapController } from './presentation/fleet-bootstrap/fleet-bootstrap.controller';
 import {
   FleetBindingController,
   FleetInstallationController,
@@ -118,6 +119,7 @@ import { RestateLifecycleCascadeAdapter } from './infrastructure/restate/restate
     FleetRolloutController,
     FleetOperationsController,
     FleetRuntimeController,
+    FleetBootstrapController,
   ],
   providers: [
     MongoTerminalUnlinkOutcomeStore,

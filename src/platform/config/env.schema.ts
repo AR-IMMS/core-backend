@@ -1,5 +1,19 @@
 import z from 'zod';
 
+const optionalNonEmpty = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess(
+    (value: unknown) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    schema.optional(),
+  );
+
+const defaultWhenEmpty = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess(
+    (value: unknown) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    schema,
+  );
+
 export const envSchema = z
   .object({
     NODE_ENV: z
@@ -26,6 +40,32 @@ export const envSchema = z
     FLEET_CLIENT_CERTIFICATE_FILE: z.string().min(1).optional(),
     FLEET_CLIENT_KEY_FILE: z.string().min(1).optional(),
     FLEET_CA_CERTIFICATE_FILE: z.string().min(1).optional(),
+    INGRESS_CA_CERTIFICATE_FILE: optionalNonEmpty(z.string().trim().min(1)),
+    FLEET_BOOTSTRAP_PUBLIC_ORIGIN: optionalNonEmpty(z.string().trim().url()),
+    FLEET_BOOTSTRAP_OPAMP_ENDPOINT: optionalNonEmpty(z.string().trim().min(1)),
+    FLEET_BOOTSTRAP_OTLP_ENDPOINT: optionalNonEmpty(z.string().trim().url()),
+    FLEET_BOOTSTRAP_CORE_ORIGIN: optionalNonEmpty(z.string().trim().url()),
+    FLEET_BOOTSTRAP_AGENT_VERSION: defaultWhenEmpty(
+      z
+        .string()
+        .trim()
+        .regex(/^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$/)
+        .default('v0.2.1'),
+    ),
+    FLEET_BOOTSTRAP_AGENT_REPO: defaultWhenEmpty(
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+        .default('AR-IMMS/telemetry-agent'),
+    ),
+    FLEET_BOOTSTRAP_DEFAULT_ENV: defaultWhenEmpty(
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Za-z0-9._-]+$/)
+        .default('prod'),
+    ),
     FLEET_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
     FLEET_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
     FLEET_MAX_RETRY_DELAY_MS: z.coerce
