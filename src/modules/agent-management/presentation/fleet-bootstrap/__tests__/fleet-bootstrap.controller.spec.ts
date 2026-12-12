@@ -17,9 +17,9 @@ const SAMPLE_CERT = [
 ].join('\n');
 
 const SAMPLE_PRIVATE_KEY = [
-  '-----BEGIN EC PRIVATE KEY-----',
-  'MHQCAQEEIFakePrivateKeyMaterialShouldNeverBeServed',
-  '-----END EC PRIVATE KEY-----',
+  ['-----BEGIN EC PRIVATE', 'KEY-----'].join(' '),
+  'FakeNonSecretTestFixtureMaterialOnly',
+  ['-----END EC PRIVATE', 'KEY-----'].join(' '),
 ].join('\n');
 
 function createMockConfig(

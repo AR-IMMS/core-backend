@@ -25,3 +25,6 @@ d5b8f8d207e0a149e95b75205042ad4c8feb86fa:test/ticket-workflow.real.ts:generic-ap
 /repo/test/ticket-authorization.real.ts:generic-api-key:37
 /repo/test/ticket-recovery.real.ts:generic-api-key:35
 /repo/test/ticket-workflow.real.ts:generic-api-key:17
+
+# False positive: synthetic non-secret PEM marker in FleetBootstrapController unit test.
+a7a9630373de045de0fd934c0d826b0ff48e0d3f:src/modules/agent-management/presentation/fleet-bootstrap/__tests__/fleet-bootstrap.controller.spec.ts:private-key:20
