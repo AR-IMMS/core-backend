@@ -34,6 +34,11 @@ jest.mock('@platform/events', () => ({
   PlatformEventsModule: {
     register: () => ({ module: class PlatformEventsDynamicModule {} }),
   },
+  businessFactVersion: (v: number) => v,
+  AUDIT_FACT_EVENT_TYPE: 'audit.fact',
+  AUDIT_FACT_EVENT_VERSION_V2: 2,
+  OUTBOX_WRITER_PORT: Symbol('OUTBOX_WRITER_PORT'),
+  UNIT_OF_WORK_PORT: Symbol('UNIT_OF_WORK_PORT'),
 }));
 jest.mock('@platform/health', () => ({
   HealthModule: class HealthModule {},
