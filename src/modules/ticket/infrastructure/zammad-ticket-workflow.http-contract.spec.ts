@@ -158,21 +158,104 @@ describe('Zammad workflow HTTP contract', () => {
     }
   });
 
-  it('constrains search and rejects non-monotonic results', async () => {
-    let captured: URLSearchParams | undefined;
+  it('lists a canonical Ticket even when free-text search has no indexed matches', async () => {
     const fixture = await server((req, res) => {
-      captured = new URL(req.url ?? '', 'http://loopback').searchParams;
-      res
-        .writeHead(200, { 'Content-Type': 'application/json' })
-        .end('[{"id":7},{"id":6}]');
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (req.method !== 'POST' || req.url !== '/api/v1/tickets/search') {
+          res.end('[]');
+          return;
+        }
+        const body = JSON.parse(Buffer.concat(chunks).toString()) as unknown;
+        expect(body).toEqual({
+          condition: {
+            operator: 'AND',
+            conditions: [
+              { name: 'ticket.group_id', operator: 'is', value: [2] },
+              { name: 'ticket.id', operator: 'is greater than', value: 0 },
+            ],
+          },
+          sort_by: 'id',
+          order_by: 'asc',
+          limit: 21,
+        });
+        res.end('[{"id":5}]');
+      });
     });
     try {
       await expect(
-        fixture.adapter.search({ after: 4, limit: 4, visibleTo: 5 }),
+        fixture.adapter.search({ after: 0, limit: 21 }),
+      ).resolves.toEqual([5]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it('sets structured search filters and rejects non-monotonic results', async () => {
+    let captured: unknown;
+    const fixture = await server((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        captured = JSON.parse(
+          Buffer.concat(chunks).toString() || 'null',
+        ) as unknown;
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end('[{"id":7},{"id":6}]');
+      });
+    });
+    try {
+      await expect(
+        fixture.adapter.search({
+          after: 4,
+          limit: 4,
+          visibleTo: 5,
+          ownerId: 4,
+          assigneeId: 5,
+          priorityId: 3,
+          stateId: 1,
+          search: 'Kiểm tra quạt rack',
+        }),
       ).rejects.toMatchObject({ code: 'INVALID_UPSTREAM_RESPONSE' });
-      expect(captured?.get('query')).toBe(
-        'group_id:2 AND id:>4 AND (owner_id:5 OR arimms_business_owner:5)',
-      );
+      expect(captured).toEqual({
+        condition: {
+          operator: 'AND',
+          conditions: [
+            { name: 'ticket.group_id', operator: 'is', value: [2] },
+            { name: 'ticket.id', operator: 'is greater than', value: 4 },
+            {
+              name: 'ticket.arimms_business_owner',
+              operator: 'is',
+              value: [4],
+            },
+            { name: 'ticket.owner_id', operator: 'is', value: [5] },
+            { name: 'ticket.state_id', operator: 'is', value: [1] },
+            { name: 'ticket.priority_id', operator: 'is', value: [3] },
+            {
+              operator: 'OR',
+              conditions: [
+                { name: 'ticket.owner_id', operator: 'is', value: [5] },
+                {
+                  name: 'ticket.arimms_business_owner',
+                  operator: 'is',
+                  value: [5],
+                },
+              ],
+            },
+            {
+              name: 'ticket.title',
+              operator: 'contains',
+              value: 'Kiểm tra quạt rack',
+            },
+          ],
+        },
+        sort_by: 'id',
+        order_by: 'asc',
+        limit: 4,
+      });
     } finally {
       fixture.close();
     }
