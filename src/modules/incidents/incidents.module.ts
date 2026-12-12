@@ -11,11 +11,16 @@ import { CorrelateAlertUseCase } from './application/correlate-alert.use-case';
 import { DeterministicNoOpAdjudicator } from './application/deterministic-noop.adjudicator';
 import { IncidentEventBusService } from './application/incident-event-bus.service';
 import { IncidentLifecycleUseCases } from './application/incident-lifecycle.use-cases';
+import { InvestigationContextBuilder } from './application/investigation-context.builder';
+import { InvestigationDispatchConsumer } from './application/investigation-dispatch.consumer';
+import { SRE_AGENT_DISPATCH_PORT } from './application/investigation-dispatch.port';
+import { INVESTIGATION_WORKFLOW_SIGNAL_PORT } from './application/investigation-workflow-signal.port';
 import {
   INCIDENT_CLOCK,
   INCIDENT_ID_GENERATOR,
   INCIDENT_STORE,
 } from './application/incident-store.token';
+import { HttpSreAgentDispatchAdapter } from './infrastructure/http/http-sre-agent-dispatch.adapter';
 import {
   INCIDENT_EVENT_COUNTER_MODEL,
   INCIDENT_EVENT_MODEL,
@@ -30,7 +35,10 @@ import {
 } from './infrastructure/mongodb/incident.schema';
 import { IncidentTicketLinksAdapter } from './infrastructure/mongodb/incident-ticket-links.adapter';
 import { MongoIncidentStore } from './infrastructure/mongodb/mongo-incident.store';
+import { RestateInvestigationSignalAdapter } from './infrastructure/restate/restate-investigation-signal.adapter';
 import { IncidentsController } from './presentation/incidents.controller';
+import { IncidentInvestigationIngressService } from './presentation/restate/incident-investigation-ingress.service';
+import { IncidentInvestigationWorkflow } from './presentation/restate/incident-investigation.workflow';
 import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
 
 @Module({
@@ -69,6 +77,20 @@ import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
       provide: INCIDENT_LIFECYCLE_COMMANDS_PORT,
       useExisting: IncidentLifecycleUseCases,
     },
+    InvestigationContextBuilder,
+    HttpSreAgentDispatchAdapter,
+    {
+      provide: SRE_AGENT_DISPATCH_PORT,
+      useExisting: HttpSreAgentDispatchAdapter,
+    },
+    RestateInvestigationSignalAdapter,
+    {
+      provide: INVESTIGATION_WORKFLOW_SIGNAL_PORT,
+      useExisting: RestateInvestigationSignalAdapter,
+    },
+    InvestigationDispatchConsumer,
+    IncidentInvestigationIngressService,
+    IncidentInvestigationWorkflow,
     IncidentTicketLinksAdapter,
     SreAgentTokenGuard,
   ],
@@ -76,6 +98,12 @@ import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
     INCIDENT_ALERT_CORRELATOR_PORT,
     INCIDENT_LIFECYCLE_COMMANDS_PORT,
     PAIRWISE_ADJUDICATOR_PORT,
+    InvestigationContextBuilder,
+    InvestigationDispatchConsumer,
+    IncidentInvestigationIngressService,
+    IncidentInvestigationWorkflow,
+    SRE_AGENT_DISPATCH_PORT,
+    INVESTIGATION_WORKFLOW_SIGNAL_PORT,
     IncidentTicketLinksAdapter,
   ],
 })

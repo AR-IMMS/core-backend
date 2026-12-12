@@ -9,6 +9,9 @@ import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-emai
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
+import { InvestigationDispatchConsumer } from '@modules/incidents/application/investigation-dispatch.consumer';
+import { IncidentInvestigationIngressService } from '@modules/incidents/presentation/restate/incident-investigation-ingress.service';
+import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
 import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
 import { AssetLifecycleCascadeWorkflow } from '@modules/agent-management/presentation/restate/asset-lifecycle-cascade.workflow';
@@ -48,12 +51,16 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     HttpModule,
     DatabaseModule,
     PlatformEventsModule.register({
-      imports: [AuditModule, IamModule],
-      consumers: [AuditEventConsumer, UserSetupEmailConsumer],
+      imports: [AuditModule, IamModule, IncidentsModule],
+      consumers: [
+        AuditEventConsumer,
+        UserSetupEmailConsumer,
+        InvestigationDispatchConsumer,
+      ],
       optionalConsumers: [TicketIdentitySyncConsumer],
     }),
     PlatformOrchestrationModule.register({
-      imports: [AgentManagementModule],
+      imports: [AgentManagementModule, IncidentsModule],
       handlers: [
         AgentUnlinkWorkflow,
         AssetLifecycleCascadeWorkflow,
@@ -61,6 +68,8 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
         EnrollmentEventHandler,
         EnrollmentEventIngress,
         FleetOperationSubmissionService,
+        IncidentInvestigationIngressService,
+        IncidentInvestigationWorkflow,
       ],
     }),
     HealthModule,
