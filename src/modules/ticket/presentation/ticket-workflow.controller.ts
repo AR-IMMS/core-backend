@@ -35,6 +35,7 @@ import { TicketWorkflow } from '../application/ticket-workflow';
 import {
   TicketParamsDto,
   TicketActorDto,
+  EmptyTicketQueryDto,
   ticketDetail,
   ticketRequest,
   detailResponse,
@@ -309,6 +310,32 @@ export class TicketWorkflowController {
       await ticketRequest(() =>
         this.workflow.createReviewedDraft(operation(actor, key), body),
       ),
+    );
+  }
+
+  @Get(':ticket_id/responsibilities')
+  @Header('Cache-Control', 'no-store')
+  @ticketOperation({
+    summary: 'Read authorized Ticket responsibility names',
+    permission: 'ticket:read',
+    resource: true,
+    data: {
+      type: 'object',
+      required: ['business_owner_name', 'assignee_name'],
+      properties: {
+        business_owner_name: { ...responseText, nullable: true },
+        assignee_name: { ...responseText, nullable: true },
+      },
+    },
+  })
+  responsibilityNames(
+    @CurrentHumanPrincipal() actor: TicketActorDto,
+    @Param() params: TicketParamsDto,
+    @Query() query: EmptyTicketQueryDto,
+  ) {
+    void query;
+    return ticketRequest(() =>
+      this.workflow.responsibilityNames(actor.userId, Number(params.ticket_id)),
     );
   }
 

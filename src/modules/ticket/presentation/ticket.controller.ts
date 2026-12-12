@@ -30,7 +30,7 @@ const ticketId = z
 export class TicketParamsDto extends createZodDto(
   z.strictObject({ ticket_id: ticketId }),
 ) {}
-class EmptyTicketQueryDto extends createZodDto(z.strictObject({})) {}
+export class EmptyTicketQueryDto extends createZodDto(z.strictObject({})) {}
 // The global strict pipe also validates custom parameter decorators.
 export class TicketActorDto extends createZodDto(
   z.object({ userId: z.string().min(1) }),

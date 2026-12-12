@@ -3,6 +3,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Reflector } from '@nestjs/core';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
 import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
@@ -43,6 +44,8 @@ describe('Public Ticket HTTP contract', () => {
   const reopen = jest.fn();
   const archived = jest.fn();
   const priorities = jest.fn();
+  const stateCatalog = jest.fn();
+  const responsibilityNames = jest.fn();
   const eligibleUsers = jest.fn();
   const archive = jest.fn();
   const writeEvidence = jest.fn();
@@ -74,6 +77,8 @@ describe('Public Ticket HTTP contract', () => {
             reopen,
             archived,
             priorities,
+            stateCatalog,
+            responsibilityNames,
             eligibleUsers,
             archive,
           },
@@ -153,6 +158,34 @@ describe('Public Ticket HTTP contract', () => {
       .send({ ids: [id] })
       .expect(404);
   });
+  it('serves lifecycle IDs and scoped responsibility names using ticket:read', async () => {
+    const states = { NEW: 11, OPEN: 12, PENDING: 13, CLOSED: 14 };
+    const names = {
+      business_owner_name: 'Operator Name',
+      assignee_name: 'Technician Name',
+    };
+    stateCatalog.mockResolvedValue(states);
+    responsibilityNames.mockResolvedValue(names);
+    await api()
+      .get('/api/v1/tickets/metadata/states')
+      .set('Authorization', 'Bearer technician-fixture')
+      .expect(200, states);
+    await api().get('/api/v1/tickets/10/responsibilities').expect(403);
+    expect(responsibilityNames).not.toHaveBeenCalled();
+    await api()
+      .get('/api/v1/tickets/10/responsibilities')
+      .set('Authorization', 'Bearer technician-fixture')
+      .expect(200, names);
+    expect(responsibilityNames).toHaveBeenCalledWith(actor, 10);
+    responsibilityNames.mockRejectedValue(
+      new TicketOperationError('NOT_FOUND'),
+    );
+    await api()
+      .get('/api/v1/tickets/11/responsibilities')
+      .set('Authorization', 'Bearer technician-fixture')
+      .expect(404);
+  });
+
   it('routes static archive and priority endpoints before canonical detail and applies guard policy', async () => {
     archived.mockResolvedValue({ items: [], next: null });
     priorities.mockResolvedValue([{ id: 27, label: 'High', color: 'amber' }]);
@@ -396,7 +429,7 @@ describe('Public Ticket HTTP contract', () => {
     await api()
       .post('/api/v1/tickets/10/status')
       .set('Authorization', 'Bearer fixture')
-      .set('Idempotency-Key', 'valid-operation-key-01')
+      .set('Idempotency-Key', randomUUID())
       .send({ state: 'OPEN' })
       .expect(409);
   });
@@ -405,7 +438,7 @@ describe('Public Ticket HTTP contract', () => {
     await api()
       .patch('/api/v1/tickets/10/responsibilities')
       .set('Authorization', 'Bearer fixture')
-      .set('Idempotency-Key', 'valid-operation-key-01')
+      .set('Idempotency-Key', randomUUID())
       .send({ owner_id: 5 })
       .expect(400);
     await api()
@@ -417,11 +450,12 @@ describe('Public Ticket HTTP contract', () => {
   });
 
   it('TC-WF04-03/06/08: blocks unauthorized create, self-assignment and reopen before workflow dispatch', async () => {
+    const operationKey = randomUUID();
     const techCall = (method: 'post' | 'patch', path: string) =>
       api()
         [method](path)
         .set('Authorization', 'Bearer technician-fixture')
-        .set('Idempotency-Key', 'valid-operation-key-01');
+        .set('Idempotency-Key', operationKey);
     await techCall('post', '/api/v1/tickets')
       .send({
         title: 'Fixture',
@@ -446,7 +480,7 @@ describe('Public Ticket HTTP contract', () => {
     await api()
       .post('/api/v1/tickets/10/status')
       .set('Authorization', 'Bearer technician-fixture')
-      .set('Idempotency-Key', 'valid-operation-key-02')
+      .set('Idempotency-Key', randomUUID())
       .send({ state: 'CLOSED' })
       .expect(400);
     expect(transition).not.toHaveBeenCalled();
