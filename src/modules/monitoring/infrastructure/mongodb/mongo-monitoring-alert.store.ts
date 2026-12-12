@@ -160,6 +160,18 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
     };
   }
 
+  async attachIncidentId(
+    alertId: string,
+    incidentId: string,
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    const session = context as unknown as ClientSession;
+    await this.alerts
+      .findOneAndUpdate({ alertId }, { $set: { incidentId } }, { session })
+      .lean()
+      .exec();
+  }
+
   async listAlerts(filter: ListAlertsFilter): Promise<ListAlertsPage> {
     const queryFilter: Record<string, unknown> = {};
     if (filter.afterAlertId) {

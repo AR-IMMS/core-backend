@@ -1,0 +1,633 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  ASSET_GRAPH_QUERIES_PORT,
+  type AssetGraphQueriesPort,
+  type AssetRef,
+} from '@modules/asset-topology';
+import {
+  AUDIT_FACT_EVENT_TYPE,
+  AUDIT_FACT_EVENT_VERSION_V2,
+  OUTBOX_WRITER_PORT,
+  UNIT_OF_WORK_PORT,
+  type AuditFactV2,
+  type OutboxWriterPort,
+  type UnitOfWorkContext,
+  type UnitOfWorkPort,
+} from '@platform/events';
+import type { IncidentLifecycleCommandsPort } from '../contracts/incident-correlator.contract';
+import {
+  assertTransition,
+  canAcceptInvestigation,
+  canCreateTicketDraft,
+  type IncidentRecord,
+  type IncidentSeverity,
+  type IncidentTicketDraftRecord,
+  type InvestigationReportRecord,
+} from '../domain/incident';
+import {
+  IncidentIdempotencyConflictError,
+  IncidentNotFoundError,
+  IncidentStateConflictError,
+} from '../domain/incident.errors';
+import { IncidentEventBusService } from './incident-event-bus.service';
+import {
+  serializeIncidentDetail,
+  serializeTicketDraft,
+} from './incident-serializer';
+import type {
+  IncidentStorePort,
+  ListIncidentsFilter,
+  ListIncidentsPage,
+} from './incident-store.port';
+import {
+  INCIDENT_CLOCK,
+  INCIDENT_ID_GENERATOR,
+  INCIDENT_STORE,
+} from './incident-store.token';
+
+export interface IncidentActor {
+  readonly type: string;
+  readonly id: string;
+  readonly context?: {
+    readonly request_id?: string;
+    readonly trace_id?: string;
+  };
+}
+
+export interface IncidentDetailResult {
+  readonly incident: IncidentRecord;
+  readonly blastRadiusAssetRefs: readonly string[];
+}
+
+@Injectable()
+export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort {
+  constructor(
+    @Inject(INCIDENT_STORE) private readonly store: IncidentStorePort,
+    @Inject(ASSET_GRAPH_QUERIES_PORT)
+    private readonly assetGraph: AssetGraphQueriesPort,
+    @Inject(UNIT_OF_WORK_PORT) private readonly unitOfWork: UnitOfWorkPort,
+    @Inject(OUTBOX_WRITER_PORT) private readonly outbox: OutboxWriterPort,
+    private readonly eventBus: IncidentEventBusService,
+    @Inject(INCIDENT_CLOCK)
+    private readonly now: () => Date = () => new Date(),
+    @Inject(INCIDENT_ID_GENERATOR)
+    private readonly generateId: () => string = randomUUID,
+  ) {}
+
+  listIncidents(filter: ListIncidentsFilter): Promise<ListIncidentsPage> {
+    return this.store.listIncidents(filter);
+  }
+
+  async getIncidentDetail(incidentId: string): Promise<IncidentDetailResult> {
+    const incident = await this.store.findById(incidentId);
+    if (!incident) {
+      throw new IncidentNotFoundError(incidentId);
+    }
+    const blastRadiusAssetRefs = await this.computeBlastRefs(incident);
+    return { incident, blastRadiusAssetRefs };
+  }
+
+  async confirmIncident(
+    incidentId: string,
+    reason: string | undefined,
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.runIdempotentOperation(
+      'confirm',
+      idempotencyKey,
+      { incidentId, reason: reason ?? null },
+      async (context) => {
+        const current = await this.requireIncident(incidentId, context);
+        assertTransition(current.status, 'OPEN');
+        const currentNow = this.now();
+        const saved = await this.store.saveIncident(
+          {
+            ...current,
+            status: 'OPEN',
+            updatedAt: currentNow,
+          },
+          context,
+        );
+        const event = await this.store.appendEvent(
+          {
+            eventId: this.generateId(),
+            type: 'incident.status_changed',
+            incidentId: saved.incidentId,
+            occurredAt: currentNow,
+            payload: { previous_status: current.status, status: saved.status },
+          },
+          context,
+        );
+        await this.outbox.append(
+          this.auditFact(
+            saved,
+            actor,
+            'incidents.incident.confirmed',
+            [
+              { field: 'status', before: current.status, after: saved.status },
+              ...(reason ? [{ field: 'confirm_reason', after: reason }] : []),
+            ],
+            currentNow,
+          ),
+          context,
+        );
+        this.eventBus.publish(event);
+        const blast = await this.computeBlastRefs(saved);
+        return serializeIncidentDetail(saved, blast);
+      },
+    );
+  }
+
+  async dismissIncident(
+    incidentId: string,
+    reason: string,
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.runIdempotentOperation(
+      'dismiss',
+      idempotencyKey,
+      { incidentId, reason },
+      async (context) => {
+        const current = await this.requireIncident(incidentId, context);
+        assertTransition(current.status, 'DISMISSED');
+        const currentNow = this.now();
+        const saved = await this.store.saveIncident(
+          {
+            ...current,
+            status: 'DISMISSED',
+            dismissReason: reason,
+            updatedAt: currentNow,
+          },
+          context,
+        );
+        const event = await this.store.appendEvent(
+          {
+            eventId: this.generateId(),
+            type: 'incident.status_changed',
+            incidentId: saved.incidentId,
+            occurredAt: currentNow,
+            payload: { previous_status: current.status, status: saved.status },
+          },
+          context,
+        );
+        await this.outbox.append(
+          this.auditFact(
+            saved,
+            actor,
+            'incidents.incident.dismissed',
+            [
+              { field: 'status', before: current.status, after: saved.status },
+              { field: 'dismiss_reason', after: reason },
+            ],
+            currentNow,
+          ),
+          context,
+        );
+        this.eventBus.publish(event);
+        const blast = await this.computeBlastRefs(saved);
+        return serializeIncidentDetail(saved, blast);
+      },
+    );
+  }
+
+  async overrideSeverity(
+    incidentId: string,
+    severity: IncidentSeverity,
+    reason: string,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.unitOfWork.run(async (context) => {
+      const current = await this.requireIncident(incidentId, context);
+      if (current.status === 'DISMISSED' || current.status === 'CLOSED') {
+        throw new IncidentStateConflictError(
+          `Cannot override severity on terminal Incident in status ${current.status}`,
+        );
+      }
+      const currentNow = this.now();
+      const saved = await this.store.saveIncident(
+        {
+          ...current,
+          severity,
+          severityOverridden: true,
+          updatedAt: currentNow,
+        },
+        context,
+      );
+      await this.outbox.append(
+        this.auditFact(
+          saved,
+          actor,
+          'incidents.incident.severity_overridden',
+          [
+            {
+              field: 'severity',
+              before: current.severity,
+              after: saved.severity,
+            },
+            { field: 'override_reason', after: reason },
+          ],
+          currentNow,
+        ),
+        context,
+      );
+      const blast = await this.computeBlastRefs(saved);
+      return serializeIncidentDetail(saved, blast);
+    });
+  }
+
+  async submitInvestigation(
+    incidentId: string,
+    report: InvestigationReportRecord,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.unitOfWork.run(async (context) => {
+      const current = await this.requireIncident(incidentId, context);
+      if (!canAcceptInvestigation(current.status)) {
+        throw new IncidentStateConflictError(
+          `Cannot submit investigation while Incident is in status ${current.status}`,
+        );
+      }
+      const currentNow = this.now();
+      const alreadyStored = current.investigations.some(
+        (inv) => inv.investigation_id === report.investigation_id,
+      );
+      const nextInvestigations = alreadyStored
+        ? current.investigations
+        : [...current.investigations, report];
+      const topHypothesisRef = report.hypotheses[0]?.root_asset_ref;
+      const saved = await this.store.saveIncident(
+        {
+          ...current,
+          rootAssetRef: current.rootAssetRef ?? topHypothesisRef ?? null,
+          investigations: nextInvestigations,
+          updatedAt: currentNow,
+        },
+        context,
+      );
+      const event = await this.store.appendEvent(
+        {
+          eventId: this.generateId(),
+          type: 'incident.investigation_ready',
+          incidentId: saved.incidentId,
+          occurredAt: currentNow,
+          payload: {
+            investigation_id: report.investigation_id,
+            model: report.model,
+            top_root_asset_ref: topHypothesisRef ?? null,
+          },
+        },
+        context,
+      );
+      await this.outbox.append(
+        this.auditFact(
+          saved,
+          actor,
+          'incidents.investigation.submitted',
+          [
+            { field: 'investigation_id', after: report.investigation_id },
+            { field: 'model', after: report.model },
+          ],
+          currentNow,
+        ),
+        context,
+      );
+      this.eventBus.publish(event);
+      const blast = await this.computeBlastRefs(saved);
+      return serializeIncidentDetail(saved, blast);
+    });
+  }
+
+  async prepareTicketDraft(
+    incidentId: string,
+    input: {
+      readonly title: string;
+      readonly description: string;
+      readonly asset_ids?: readonly string[];
+    },
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.runIdempotentOperation(
+      'ticket-draft',
+      idempotencyKey,
+      { incidentId, ...input },
+      async (context) => {
+        const current = await this.requireIncident(incidentId, context);
+        if (!canCreateTicketDraft(current.status)) {
+          throw new IncidentStateConflictError(
+            `Ticket draft requires confirmed active Incident, got ${current.status}`,
+          );
+        }
+        const currentNow = this.now();
+        const derivedAssetIds =
+          input.asset_ids && input.asset_ids.length > 0
+            ? input.asset_ids
+            : current.assetRefs
+                .filter((ref) => ref.startsWith('asset:'))
+                .map((ref) => ref.slice('asset:'.length));
+
+        const draft: IncidentTicketDraftRecord = {
+          draftId: `draft-${this.generateId()}`,
+          revision: '1',
+          incidentId: current.incidentId,
+          title: input.title,
+          description: input.description,
+          assetIds: derivedAssetIds,
+          createdAt: currentNow,
+        };
+
+        const saved = await this.store.saveTicketDraft(draft, context);
+        await this.outbox.append(
+          this.auditFact(
+            current,
+            actor,
+            'incidents.ticket_draft.created',
+            [
+              { field: 'draft_id', after: saved.draftId },
+              { field: 'revision', after: saved.revision },
+            ],
+            currentNow,
+          ),
+          context,
+        );
+        return serializeTicketDraft(saved);
+      },
+    );
+  }
+
+  async resolveIncident(
+    incidentId: string,
+    resolutionSummary: string,
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.runIdempotentOperation(
+      'resolve',
+      idempotencyKey,
+      { incidentId, resolutionSummary },
+      async (context) => {
+        const current = await this.requireIncident(incidentId, context);
+        assertTransition(current.status, 'RESOLVED');
+        const currentNow = this.now();
+        const saved = await this.store.saveIncident(
+          {
+            ...current,
+            status: 'RESOLVED',
+            resolutionSummary,
+            updatedAt: currentNow,
+          },
+          context,
+        );
+        const event = await this.store.appendEvent(
+          {
+            eventId: this.generateId(),
+            type: 'incident.status_changed',
+            incidentId: saved.incidentId,
+            occurredAt: currentNow,
+            payload: { previous_status: current.status, status: saved.status },
+          },
+          context,
+        );
+        await this.outbox.append(
+          this.auditFact(
+            saved,
+            actor,
+            'incidents.incident.resolved',
+            [
+              { field: 'status', before: current.status, after: saved.status },
+              { field: 'resolution_summary', after: resolutionSummary },
+            ],
+            currentNow,
+          ),
+          context,
+        );
+        this.eventBus.publish(event);
+        const blast = await this.computeBlastRefs(saved);
+        return serializeIncidentDetail(saved, blast);
+      },
+    );
+  }
+
+  async closeIncident(
+    incidentId: string,
+    closureNote: string | undefined,
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.runIdempotentOperation(
+      'close',
+      idempotencyKey,
+      { incidentId, closureNote: closureNote ?? null },
+      async (context) => {
+        const current = await this.requireIncident(incidentId, context);
+        assertTransition(current.status, 'CLOSED');
+        const currentNow = this.now();
+        const saved = await this.store.saveIncident(
+          {
+            ...current,
+            status: 'CLOSED',
+            closureNote: closureNote ?? null,
+            updatedAt: currentNow,
+          },
+          context,
+        );
+        const event = await this.store.appendEvent(
+          {
+            eventId: this.generateId(),
+            type: 'incident.status_changed',
+            incidentId: saved.incidentId,
+            occurredAt: currentNow,
+            payload: { previous_status: current.status, status: saved.status },
+          },
+          context,
+        );
+        await this.outbox.append(
+          this.auditFact(
+            saved,
+            actor,
+            'incidents.incident.closed',
+            [
+              { field: 'status', before: current.status, after: saved.status },
+              ...(closureNote
+                ? [{ field: 'closure_note', after: closureNote }]
+                : []),
+            ],
+            currentNow,
+          ),
+          context,
+        );
+        this.eventBus.publish(event);
+        const blast = await this.computeBlastRefs(saved);
+        return serializeIncidentDetail(saved, blast);
+      },
+    );
+  }
+
+  async markRemediating(
+    incidentId: string,
+    activityId: string,
+    ticketId: number,
+    actor: { readonly type: string; readonly id: string },
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    const current = await this.requireIncident(incidentId, context);
+    const nextActivities = current.maintenanceActivityIds.includes(activityId)
+      ? current.maintenanceActivityIds
+      : [...current.maintenanceActivityIds, activityId];
+    let nextStatus = current.status;
+    if (current.status === 'OPEN' || current.status === 'INVESTIGATING') {
+      assertTransition(current.status, 'REMEDIATING');
+      nextStatus = 'REMEDIATING';
+    }
+    const currentNow = this.now();
+    const saved = await this.store.saveIncident(
+      {
+        ...current,
+        status: nextStatus,
+        ticketId: current.ticketId ?? ticketId,
+        maintenanceActivityIds: nextActivities,
+        updatedAt: currentNow,
+      },
+      context,
+    );
+    if (nextStatus !== current.status) {
+      const event = await this.store.appendEvent(
+        {
+          eventId: this.generateId(),
+          type: 'incident.status_changed',
+          incidentId: saved.incidentId,
+          occurredAt: currentNow,
+          payload: { previous_status: current.status, status: saved.status },
+        },
+        context,
+      );
+      this.eventBus.publish(event);
+    }
+    await this.outbox.append(
+      this.auditFact(
+        saved,
+        actor,
+        'incidents.incident.remediating_linked',
+        [
+          { field: 'activity_id', after: activityId },
+          { field: 'ticket_id', after: ticketId },
+        ],
+        currentNow,
+      ),
+      context,
+    );
+  }
+
+  private async runIdempotentOperation(
+    operation: string,
+    idempotencyKey: string | undefined,
+    payloadInput: unknown,
+    handler: (
+      context: UnitOfWorkContext,
+    ) => Promise<Readonly<Record<string, unknown>>>,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    if (!idempotencyKey) {
+      return this.unitOfWork.run(handler);
+    }
+    const payloadHash = createHash('sha256')
+      .update(JSON.stringify({ operation, payloadInput }))
+      .digest('hex');
+
+    const cached = await this.store.findIdempotency(idempotencyKey);
+    if (cached) {
+      if (
+        cached.payloadHash !== payloadHash ||
+        cached.operation !== operation
+      ) {
+        throw new IncidentIdempotencyConflictError(idempotencyKey);
+      }
+      return cached.responsePayload;
+    }
+
+    return this.unitOfWork.run(async (context) => {
+      const cachedInTx = await this.store.findIdempotency(
+        idempotencyKey,
+        context,
+      );
+      if (cachedInTx) {
+        if (
+          cachedInTx.payloadHash !== payloadHash ||
+          cachedInTx.operation !== operation
+        ) {
+          throw new IncidentIdempotencyConflictError(idempotencyKey);
+        }
+        return cachedInTx.responsePayload;
+      }
+
+      const responsePayload = await handler(context);
+      await this.store.saveIdempotency(
+        {
+          key: idempotencyKey,
+          operation,
+          payloadHash,
+          responsePayload,
+        },
+        context,
+      );
+      return responsePayload;
+    });
+  }
+
+  private async requireIncident(
+    incidentId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<IncidentRecord> {
+    const found = await this.store.findById(incidentId, context);
+    if (!found) {
+      throw new IncidentNotFoundError(incidentId);
+    }
+    return found;
+  }
+
+  private async computeBlastRefs(
+    incident: IncidentRecord,
+  ): Promise<readonly string[]> {
+    const rootRef = incident.rootAssetRef ?? incident.assetRefs[0];
+    if (!rootRef) {
+      return [];
+    }
+    const result = await this.assetGraph.computeBlastRadius(
+      rootRef as AssetRef,
+      2,
+    );
+    if (!result) {
+      return [];
+    }
+    return result.impacted.map((item) => item.asset_ref);
+  }
+
+  private auditFact(
+    incident: IncidentRecord,
+    actor: IncidentActor,
+    action: string,
+    changes: AuditFactV2['payload']['changes'],
+    occurredAt: Date,
+  ): AuditFactV2 {
+    return {
+      event_id: this.generateId(),
+      event_type: AUDIT_FACT_EVENT_TYPE,
+      event_version: AUDIT_FACT_EVENT_VERSION_V2,
+      producer: 'incidents',
+      occurred_at: occurredAt.toISOString(),
+      resource: {
+        type: 'incidents.incident',
+        id: incident.incidentId,
+        sequence: incident.auditSequence,
+      },
+      payload: {
+        actor: { type: actor.type, id: actor.id },
+        action,
+        changes,
+      },
+      context: actor.context ?? {},
+    };
+  }
+}

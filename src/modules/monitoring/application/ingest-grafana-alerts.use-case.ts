@@ -5,6 +5,10 @@ import {
   type AssetGraphQueriesPort,
 } from '@modules/asset-topology';
 import {
+  INCIDENT_ALERT_CORRELATOR_PORT,
+  type IncidentAlertCorrelatorPort,
+} from '@modules/incidents';
+import {
   AUDIT_FACT_EVENT_TYPE,
   AUDIT_FACT_EVENT_VERSION_V2,
   OUTBOX_WRITER_PORT,
@@ -56,6 +60,8 @@ export class IngestGrafanaAlertsUseCase {
     private readonly store: MonitoringAlertStorePort,
     @Inject(ASSET_GRAPH_QUERIES_PORT)
     private readonly assetGraph: AssetGraphQueriesPort,
+    @Inject(INCIDENT_ALERT_CORRELATOR_PORT)
+    private readonly correlator: IncidentAlertCorrelatorPort,
     @Inject(UNIT_OF_WORK_PORT)
     private readonly unitOfWork: UnitOfWorkPort,
     @Inject(OUTBOX_WRITER_PORT)
@@ -149,9 +155,32 @@ export class IngestGrafanaAlertsUseCase {
         } else {
           unresolved += 1;
         }
-        if (result.alert.incidentId) {
-          incidentIds.add(result.alert.incidentId);
+        const correlated = await this.correlator.correlateAlert(
+          {
+            alertId: result.alert.alertId,
+            fingerprint: result.alert.fingerprint,
+            ruleUid: result.alert.ruleUid,
+            signalClass: result.alert.signalClass,
+            assetRef: result.alert.assetRef,
+            linkStatus: result.alert.linkStatus,
+            severity: result.alert.severity,
+            status: result.alert.status,
+            startsAt: result.alert.startsAt,
+            endsAt: result.alert.endsAt,
+            lastSeenAt: result.alert.lastSeenAt,
+            occurrenceCount: result.alert.occurrenceCount,
+            labels: result.alert.labels,
+          },
+          context,
+        );
+        if (result.alert.incidentId !== correlated.incidentId) {
+          await this.store.attachIncidentId(
+            result.alert.alertId,
+            correlated.incidentId,
+            context,
+          );
         }
+        incidentIds.add(correlated.incidentId);
       }
 
       const summary: AlertIngestSummary = {

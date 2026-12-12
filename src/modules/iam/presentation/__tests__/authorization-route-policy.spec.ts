@@ -10,6 +10,7 @@ jest.mock('@platform/health/application/health-readiness.service', () => ({
 import { AuditController } from '@modules/audit/presentation/audit.controller';
 import { AssetGraphController } from '@modules/asset-topology/presentation/graph/asset-graph.controller';
 import { MonitoringController } from '@modules/monitoring/presentation/monitoring.controller';
+import { IncidentsController } from '@modules/incidents/presentation/incidents.controller';
 import { HealthController } from '@platform/health/presentation/health.controller';
 import { AuthController } from '../auth.controller';
 import { BrowserAuthController } from '../browser-auth.controller';
@@ -72,6 +73,45 @@ describe('HTTP route policy assignments', () => {
     expect(policy(MonitoringController, 'listAlerts')).toEqual({
       kind: 'permissions',
       permissions: ['monitoring:read'],
+    });
+    expect(policy(IncidentsController, 'list')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:read'],
+    });
+    expect(policy(IncidentsController, 'streamEvents')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:read'],
+    });
+    expect(policy(IncidentsController, 'getDetail')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:read'],
+    });
+    expect(policy(IncidentsController, 'confirm')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:manage'],
+    });
+    expect(policy(IncidentsController, 'dismiss')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:manage'],
+    });
+    expect(policy(IncidentsController, 'overrideSeverity')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:manage'],
+    });
+    expect(policy(IncidentsController, 'submitInvestigation')).toEqual({
+      kind: 'public',
+    });
+    expect(policy(IncidentsController, 'prepareTicketDraft')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:manage'],
+    });
+    expect(policy(IncidentsController, 'resolve')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:manage'],
+    });
+    expect(policy(IncidentsController, 'close')).toEqual({
+      kind: 'permissions',
+      permissions: ['incident:manage'],
     });
   });
 });

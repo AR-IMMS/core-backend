@@ -235,13 +235,22 @@ async function main(): Promise<void> {
       .set('Authorization', `Bearer ${webhookToken}`)
       .send(firingPayload)
       .expect(202);
-    assert.deepEqual((ingest1.body as { data: unknown }).data, {
-      received: 2,
-      deduplicated: 0,
-      linked: 1,
-      unresolved: 1,
-      affected_incident_ids: [],
-    });
+    const ingest1Data = (
+      ingest1.body as {
+        data: {
+          received: number;
+          deduplicated: number;
+          linked: number;
+          unresolved: number;
+          affected_incident_ids: string[];
+        };
+      }
+    ).data;
+    assert.equal(ingest1Data.received, 2);
+    assert.equal(ingest1Data.deduplicated, 0);
+    assert.equal(ingest1Data.linked, 1);
+    assert.equal(ingest1Data.unresolved, 1);
+    assert.equal(ingest1Data.affected_incident_ids.length, 2);
 
     const ingestDup = await request(server)
       .post('/api/v1/monitoring/alerts/grafana')

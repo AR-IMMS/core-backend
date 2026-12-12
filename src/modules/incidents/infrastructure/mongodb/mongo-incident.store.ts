@@ -1,0 +1,476 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { ClientSession } from 'mongoose';
+import type { UnitOfWorkContext } from '@platform/events';
+import type {
+  IncidentIdempotencyRecord,
+  IncidentStorePort,
+  ListIncidentsFilter,
+  ListIncidentsPage,
+} from '../../application/incident-store.port';
+import type {
+  IncidentEventRecord,
+  IncidentEventType,
+  IncidentLinkedAlert,
+  IncidentRecord,
+  IncidentSeverity,
+  IncidentStatus,
+  IncidentTicketDraftRecord,
+  InvestigationReportRecord,
+} from '../../domain/incident';
+import {
+  INCIDENT_EVENT_COUNTER_MODEL,
+  INCIDENT_EVENT_MODEL,
+  INCIDENT_IDEMPOTENCY_MODEL,
+  INCIDENT_MODEL,
+  INCIDENT_TICKET_DRAFT_MODEL,
+  type IncidentEntry,
+  type IncidentEventCounterEntry,
+  type IncidentEventEntry,
+  type IncidentIdempotencyEntry,
+  type IncidentTicketDraftEntry,
+} from './incident.schema';
+
+interface LeanExec<TResult> {
+  exec(): Promise<TResult>;
+}
+
+interface MongoIncidentQuery<TResult> {
+  session(session: ClientSession): MongoIncidentQuery<TResult>;
+  sort(fields: Record<string, 1 | -1>): MongoIncidentQuery<TResult>;
+  limit(n: number): MongoIncidentQuery<TResult>;
+  lean(): LeanExec<TResult>;
+  exec(): Promise<TResult>;
+}
+
+interface IncidentModel {
+  find(filter: Record<string, unknown>): MongoIncidentQuery<IncidentEntry[]>;
+  findOne(
+    filter: Record<string, unknown>,
+  ): MongoIncidentQuery<IncidentEntry | null>;
+  findOneAndUpdate(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options: {
+      readonly upsert?: boolean;
+      readonly new?: boolean;
+      readonly session?: ClientSession;
+    },
+  ): MongoIncidentQuery<IncidentEntry | null>;
+}
+
+interface DraftModel {
+  findOne(
+    filter: Record<string, unknown>,
+  ): MongoIncidentQuery<IncidentTicketDraftEntry | null>;
+  create(
+    docs: readonly IncidentTicketDraftEntry[],
+    options?: { readonly session?: ClientSession },
+  ): Promise<IncidentTicketDraftEntry[]>;
+}
+
+interface EventModel {
+  find(
+    filter: Record<string, unknown>,
+  ): MongoIncidentQuery<IncidentEventEntry[]>;
+  create(
+    docs: readonly IncidentEventEntry[],
+    options?: { readonly session?: ClientSession },
+  ): Promise<IncidentEventEntry[]>;
+}
+
+interface CounterModel {
+  findOneAndUpdate(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options: {
+      readonly upsert?: boolean;
+      readonly new?: boolean;
+      readonly session?: ClientSession;
+    },
+  ): MongoIncidentQuery<IncidentEventCounterEntry | null>;
+}
+
+interface IdempotencyModel {
+  findOne(
+    filter: Record<string, unknown>,
+  ): MongoIncidentQuery<IncidentIdempotencyEntry | null>;
+  create(
+    docs: readonly IncidentIdempotencyEntry[],
+    options?: { readonly session?: ClientSession },
+  ): Promise<IncidentIdempotencyEntry[]>;
+}
+
+const ACTIVE_STATUSES: readonly IncidentStatus[] = [
+  'CANDIDATE',
+  'OPEN',
+  'INVESTIGATING',
+  'REMEDIATING',
+  'VERIFYING',
+];
+
+@Injectable()
+export class MongoIncidentStore implements IncidentStorePort {
+  constructor(
+    @InjectModel(INCIDENT_MODEL)
+    private readonly incidents: IncidentModel,
+    @InjectModel(INCIDENT_TICKET_DRAFT_MODEL)
+    private readonly drafts: DraftModel,
+    @InjectModel(INCIDENT_EVENT_MODEL)
+    private readonly events: EventModel,
+    @InjectModel(INCIDENT_EVENT_COUNTER_MODEL)
+    private readonly counters: CounterModel,
+    @InjectModel(INCIDENT_IDEMPOTENCY_MODEL)
+    private readonly idempotency: IdempotencyModel,
+  ) {}
+
+  async findById(
+    incidentId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<IncidentRecord | null> {
+    let query = this.incidents.findOne({ incidentId });
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const found = await query.lean().exec();
+    return found ? toIncidentRecord(found) : null;
+  }
+
+  async findByAlertFingerprint(
+    fingerprint: string,
+    context?: UnitOfWorkContext,
+  ): Promise<IncidentRecord | null> {
+    let query = this.incidents
+      .findOne({
+        'alerts.fingerprint': fingerprint,
+        status: { $in: [...ACTIVE_STATUSES] },
+      })
+      .sort({ updatedAt: -1 });
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const found = await query.lean().exec();
+    return found ? toIncidentRecord(found) : null;
+  }
+
+  async findActiveWithinWindow(
+    cutoff: Date,
+    context?: UnitOfWorkContext,
+  ): Promise<readonly IncidentRecord[]> {
+    let query = this.incidents
+      .find({
+        status: { $in: [...ACTIVE_STATUSES] },
+        lastAlertAt: { $gte: cutoff },
+      })
+      .sort({ updatedAt: -1 });
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const docs = await query.lean().exec();
+    return docs.map(toIncidentRecord);
+  }
+
+  async listIncidents(filter: ListIncidentsFilter): Promise<ListIncidentsPage> {
+    const queryFilter: Record<string, unknown> = {};
+    if (filter.afterIncidentId) {
+      queryFilter.incidentId = { $gt: filter.afterIncidentId };
+    }
+    if (filter.status) {
+      queryFilter.status = filter.status;
+    }
+    if (filter.severity) {
+      queryFilter.severity = filter.severity;
+    }
+    if (filter.siteId) {
+      queryFilter.siteId = filter.siteId;
+    }
+    if (filter.assetRef) {
+      queryFilter.assetRefs = filter.assetRef;
+    }
+
+    const docs = await this.incidents
+      .find(queryFilter)
+      .sort({ incidentId: 1 })
+      .limit(filter.pageSize + 1)
+      .lean()
+      .exec();
+
+    const hasNext = docs.length > filter.pageSize;
+    const pageDocs = hasNext ? docs.slice(0, filter.pageSize) : docs;
+    const last = pageDocs[pageDocs.length - 1];
+
+    return {
+      incidents: pageDocs.map(toIncidentRecord),
+      nextCursorIncidentId: hasNext && last ? last.incidentId : null,
+    };
+  }
+
+  async saveIncident(
+    incident: IncidentRecord,
+    context: UnitOfWorkContext,
+  ): Promise<IncidentRecord> {
+    const session = context as unknown as ClientSession;
+    const updated = await this.incidents
+      .findOneAndUpdate(
+        { incidentId: incident.incidentId },
+        {
+          $set: {
+            title: incident.title,
+            status: incident.status,
+            severity: incident.severity,
+            derivedSeverity: incident.derivedSeverity,
+            severityOverridden: incident.severityOverridden,
+            siteId: incident.siteId,
+            roomId: incident.roomId,
+            rootAssetRef: incident.rootAssetRef,
+            assetRefs: [...incident.assetRefs],
+            targetKeys: [...incident.targetKeys],
+            alerts: incident.alerts.map((alert) => ({
+              ...alert,
+              labels: { ...alert.labels },
+            })),
+            investigations: incident.investigations.map((inv) => ({ ...inv })),
+            maintenanceActivityIds: [...incident.maintenanceActivityIds],
+            ticketId: incident.ticketId,
+            recoveryObserved: incident.recoveryObserved,
+            dismissReason: incident.dismissReason,
+            resolutionSummary: incident.resolutionSummary,
+            closureNote: incident.closureNote,
+            openedAt: incident.openedAt,
+            lastAlertAt: incident.lastAlertAt,
+            updatedAt: incident.updatedAt,
+          },
+          $setOnInsert: {
+            incidentId: incident.incidentId,
+          },
+          $inc: { auditSequence: 1 },
+        },
+        { upsert: true, new: true, session },
+      )
+      .lean()
+      .exec();
+
+    if (!updated) {
+      throw new Error(`Failed to persist Incident "${incident.incidentId}"`);
+    }
+    return toIncidentRecord(updated);
+  }
+
+  async saveTicketDraft(
+    draft: IncidentTicketDraftRecord,
+    context: UnitOfWorkContext,
+  ): Promise<IncidentTicketDraftRecord> {
+    const session = context as unknown as ClientSession;
+    const [created] = await this.drafts.create(
+      [
+        {
+          draftId: draft.draftId,
+          revision: draft.revision,
+          incidentId: draft.incidentId,
+          title: draft.title,
+          description: draft.description,
+          assetIds: [...draft.assetIds],
+          createdAt: draft.createdAt,
+        },
+      ],
+      { session },
+    );
+    return toDraftRecord(created);
+  }
+
+  async findTicketDraft(
+    draftId: string,
+    revision: string,
+    context?: UnitOfWorkContext,
+  ): Promise<IncidentTicketDraftRecord | null> {
+    let query = this.drafts.findOne({ draftId, revision });
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const found = await query.lean().exec();
+    return found ? toDraftRecord(found) : null;
+  }
+
+  async appendEvent(
+    event: {
+      readonly eventId: string;
+      readonly type: IncidentEventType;
+      readonly incidentId: string;
+      readonly occurredAt: Date;
+      readonly payload: Readonly<Record<string, unknown>>;
+    },
+    context: UnitOfWorkContext,
+  ): Promise<IncidentEventRecord> {
+    const session = context as unknown as ClientSession;
+    const counter = await this.counters
+      .findOneAndUpdate(
+        { _id: 'incident_event_seq' },
+        { $inc: { seq: 1 } },
+        { upsert: true, new: true, session },
+      )
+      .lean()
+      .exec();
+
+    const seq = counter?.seq ?? 1;
+    const [created] = await this.events.create(
+      [
+        {
+          seq,
+          eventId: event.eventId,
+          type: event.type,
+          incidentId: event.incidentId,
+          occurredAt: event.occurredAt,
+          payload: { ...event.payload },
+        },
+      ],
+      { session },
+    );
+
+    return toEventRecord(created);
+  }
+
+  async listEventsAfter(
+    afterSeq: number,
+    limit = 100,
+  ): Promise<readonly IncidentEventRecord[]> {
+    const docs = await this.events
+      .find({ seq: { $gt: afterSeq } })
+      .sort({ seq: 1 })
+      .limit(limit)
+      .lean()
+      .exec();
+    return docs.map(toEventRecord);
+  }
+
+  async findIdempotency(
+    key: string,
+    context?: UnitOfWorkContext,
+  ): Promise<IncidentIdempotencyRecord | null> {
+    let query = this.idempotency.findOne({ key });
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const found = await query.lean().exec();
+    if (!found) {
+      return null;
+    }
+    return {
+      key: found.key,
+      operation: found.operation,
+      payloadHash: found.payloadHash,
+      responsePayload: found.responsePayload,
+    };
+  }
+
+  async saveIdempotency(
+    record: IncidentIdempotencyRecord,
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    const session = context as unknown as ClientSession;
+    await this.idempotency.create(
+      [
+        {
+          key: record.key,
+          operation: record.operation,
+          payloadHash: record.payloadHash,
+          responsePayload: { ...record.responsePayload },
+          createdAt: new Date(),
+        },
+      ],
+      { session },
+    );
+  }
+}
+
+function toIncidentRecord(doc: IncidentEntry): IncidentRecord {
+  return {
+    incidentId: doc.incidentId,
+    title: doc.title,
+    status: doc.status as IncidentStatus,
+    severity: doc.severity as IncidentSeverity,
+    derivedSeverity: doc.derivedSeverity as IncidentSeverity,
+    severityOverridden: Boolean(doc.severityOverridden),
+    siteId: doc.siteId ?? null,
+    roomId: doc.roomId ?? null,
+    rootAssetRef: doc.rootAssetRef ?? null,
+    assetRefs: doc.assetRefs ?? [],
+    targetKeys: doc.targetKeys ?? [],
+    alerts: (doc.alerts ?? []).map(toLinkedAlert),
+    investigations: (doc.investigations ??
+      []) as unknown as InvestigationReportRecord[],
+    maintenanceActivityIds: doc.maintenanceActivityIds ?? [],
+    ticketId: doc.ticketId ?? null,
+    recoveryObserved: Boolean(doc.recoveryObserved),
+    dismissReason: doc.dismissReason ?? null,
+    resolutionSummary: doc.resolutionSummary ?? null,
+    closureNote: doc.closureNote ?? null,
+    openedAt:
+      doc.openedAt instanceof Date ? doc.openedAt : new Date(doc.openedAt),
+    lastAlertAt:
+      doc.lastAlertAt instanceof Date
+        ? doc.lastAlertAt
+        : new Date(doc.lastAlertAt),
+    updatedAt:
+      doc.updatedAt instanceof Date ? doc.updatedAt : new Date(doc.updatedAt),
+    auditSequence: doc.auditSequence ?? 1,
+  };
+}
+
+function toLinkedAlert(raw: Record<string, unknown>): IncidentLinkedAlert {
+  const startsAtRaw = raw.startsAt as Date | string;
+  const endsAtRaw = raw.endsAt as Date | string | null | undefined;
+  const lastSeenRaw = raw.lastSeenAt as Date | string;
+  return {
+    alertId: typeof raw.alertId === 'string' ? raw.alertId : '',
+    fingerprint: typeof raw.fingerprint === 'string' ? raw.fingerprint : '',
+    ruleUid: typeof raw.ruleUid === 'string' ? raw.ruleUid : 'unknown-rule',
+    signalClass: (raw.signalClass ??
+      'metric') as IncidentLinkedAlert['signalClass'],
+    assetRef: typeof raw.assetRef === 'string' ? raw.assetRef : null,
+    linkStatus: (raw.linkStatus ??
+      'UNRESOLVED') as IncidentLinkedAlert['linkStatus'],
+    severity: (raw.severity ?? 'MEDIUM') as IncidentSeverity,
+    status: (raw.status ?? 'firing') as 'firing' | 'resolved',
+    startsAt: startsAtRaw instanceof Date ? startsAtRaw : new Date(startsAtRaw),
+    endsAt:
+      endsAtRaw === null || endsAtRaw === undefined
+        ? null
+        : endsAtRaw instanceof Date
+          ? endsAtRaw
+          : new Date(endsAtRaw),
+    lastSeenAt:
+      lastSeenRaw instanceof Date ? lastSeenRaw : new Date(lastSeenRaw),
+    occurrenceCount:
+      typeof raw.occurrenceCount === 'number' ? raw.occurrenceCount : 1,
+    labels: (raw.labels as Record<string, string> | undefined) ?? {},
+  };
+}
+
+function toDraftRecord(
+  doc: IncidentTicketDraftEntry,
+): IncidentTicketDraftRecord {
+  return {
+    draftId: doc.draftId,
+    revision: doc.revision,
+    incidentId: doc.incidentId,
+    title: doc.title,
+    description: doc.description,
+    assetIds: doc.assetIds ?? [],
+    createdAt:
+      doc.createdAt instanceof Date ? doc.createdAt : new Date(doc.createdAt),
+  };
+}
+
+function toEventRecord(doc: IncidentEventEntry): IncidentEventRecord {
+  return {
+    seq: doc.seq,
+    eventId: doc.eventId,
+    type: doc.type as IncidentEventType,
+    incidentId: doc.incidentId,
+    occurredAt:
+      doc.occurredAt instanceof Date
+        ? doc.occurredAt
+        : new Date(doc.occurredAt),
+    payload: doc.payload ?? {},
+  };
+}

@@ -8,6 +8,7 @@ import { AuditEventConsumer } from '@modules/audit/application/audit-event.consu
 import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-email.consumer';
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
+import { IncidentsModule } from '@modules/incidents/incidents.module';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
 import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
 import { AssetLifecycleCascadeWorkflow } from '@modules/agent-management/presentation/restate/asset-lifecycle-cascade.workflow';
@@ -41,6 +42,7 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     ),
     IamModule,
     AssetTopologyModule,
+    IncidentsModule,
     MonitoringModule,
     AgentManagementModule,
     HttpModule,

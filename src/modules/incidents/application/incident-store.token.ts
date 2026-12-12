@@ -1,0 +1,3 @@
+export const INCIDENT_STORE = Symbol('INCIDENT_STORE');
+export const INCIDENT_CLOCK = Symbol('INCIDENT_CLOCK');
+export const INCIDENT_ID_GENERATOR = Symbol('INCIDENT_ID_GENERATOR');

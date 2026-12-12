@@ -3,6 +3,11 @@ import type {
   TelemetryTargetHint,
 } from '@modules/asset-topology';
 import type {
+  CorrelatableAlertInput,
+  CorrelateAlertResult,
+  IncidentAlertCorrelatorPort,
+} from '@modules/incidents';
+import type {
   OutboxWriterPort,
   UnitOfWorkContext,
   UnitOfWorkPort,
@@ -59,6 +64,7 @@ function createHarness() {
 
   const store: jest.Mocked<MonitoringAlertStorePort> = {
     upsertAlert: upsertAlertMock,
+    attachIncidentId: jest.fn().mockResolvedValue(undefined),
     listAlerts: jest.fn(),
     findWebhookIdempotency: findWebhookIdempotencyMock,
     saveWebhookIdempotency: saveWebhookIdempotencyMock,
@@ -67,6 +73,8 @@ function createHarness() {
   const assetGraph: jest.Mocked<AssetGraphQueriesPort> = {
     getSnapshot: jest.fn(),
     computeBlastRadius: jest.fn(),
+    computeUndirectedDistance: jest.fn(),
+    resolveLocationScope: jest.fn(),
     resolveTelemetryTarget: jest.fn((hint: TelemetryTargetHint) => {
       if (hint.service_name === 'edge-worker') {
         return Promise.resolve({
@@ -85,6 +93,20 @@ function createHarness() {
     }),
   };
 
+  const correlator: jest.Mocked<IncidentAlertCorrelatorPort> = {
+    correlateAlert: jest.fn<
+      Promise<CorrelateAlertResult>,
+      [CorrelatableAlertInput, UnitOfWorkContext]
+    >((alert) =>
+      Promise.resolve({
+        incidentId:
+          alert.linkStatus === 'LINKED' ? 'inc-linked-1' : 'inc-unresolved-1',
+        created: true,
+        recoveryTriggered: false,
+      }),
+    ),
+  };
+
   const unitOfWork: UnitOfWorkPort = {
     run: jest.fn((op) => op(DUMMY_CONTEXT)),
   };
@@ -96,6 +118,7 @@ function createHarness() {
   const useCase = new IngestGrafanaAlertsUseCase(
     store,
     assetGraph,
+    correlator,
     unitOfWork,
     outbox,
     () => NOW,
@@ -148,7 +171,7 @@ describe('IngestGrafanaAlertsUseCase', () => {
       deduplicated: 0,
       linked: 1,
       unresolved: 1,
-      affected_incident_ids: [],
+      affected_incident_ids: ['inc-linked-1', 'inc-unresolved-1'],
     });
     expect(upsertAlertMock).toHaveBeenNthCalledWith(
       1,

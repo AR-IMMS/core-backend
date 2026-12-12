@@ -11,6 +11,7 @@ export type {
   GraphEdgeKind,
   GraphNodeKind,
   LinkStatus,
+  LocationScope,
   TelemetryTargetHint,
   TelemetryTargetResolution,
 } from './asset-graph.contract';

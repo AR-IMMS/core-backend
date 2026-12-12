@@ -62,6 +62,11 @@ export interface MonitoringAlertStorePort {
     input: UpsertAlertInput,
     context: UnitOfWorkContext,
   ): Promise<UpsertAlertResult>;
+  attachIncidentId(
+    alertId: string,
+    incidentId: string,
+    context: UnitOfWorkContext,
+  ): Promise<void>;
   listAlerts(filter: ListAlertsFilter): Promise<ListAlertsPage>;
   findWebhookIdempotency(
     key: string,

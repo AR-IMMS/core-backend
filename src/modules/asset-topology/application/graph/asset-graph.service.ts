@@ -19,6 +19,7 @@ import type {
   BlastRadiusResult,
   ExplicitGraphEdgeKind,
   GraphEdgeKind,
+  LocationScope,
   TelemetryTargetHint,
   TelemetryTargetResolution,
 } from '../../contracts/asset-graph.contract';
@@ -154,6 +155,102 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       max_depth: clampedDepth,
       impacted,
     };
+  }
+
+  async computeUndirectedDistance(
+    refA: AssetRef,
+    refB: AssetRef,
+    maxHops = 2,
+  ): Promise<number | null> {
+    const snapshot = await this.getSnapshot();
+    const nodeRefs = new Set(snapshot.nodes.map((node) => node.ref));
+    if (!nodeRefs.has(refA) || !nodeRefs.has(refB)) {
+      return null;
+    }
+    if (refA === refB) {
+      return 0;
+    }
+    const clampedHops = Math.max(1, Math.min(10, Math.trunc(maxHops)));
+    const adjacency = new Map<AssetRef, Set<AssetRef>>();
+    for (const edge of snapshot.edges) {
+      const a = adjacency.get(edge.src_ref) ?? new Set<AssetRef>();
+      a.add(edge.dst_ref);
+      adjacency.set(edge.src_ref, a);
+
+      const b = adjacency.get(edge.dst_ref) ?? new Set<AssetRef>();
+      b.add(edge.src_ref);
+      adjacency.set(edge.dst_ref, b);
+    }
+
+    const visited = new Set<AssetRef>([refA]);
+    const queue: Array<{ readonly ref: AssetRef; readonly distance: number }> =
+      [{ ref: refA, distance: 0 }];
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      if (current.distance >= clampedHops) {
+        continue;
+      }
+      const neighbors = adjacency.get(current.ref);
+      if (!neighbors) {
+        continue;
+      }
+      for (const next of neighbors) {
+        if (next === refB) {
+          return current.distance + 1;
+        }
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push({ ref: next, distance: current.distance + 1 });
+        }
+      }
+    }
+    return null;
+  }
+
+  async resolveLocationScope(ref: AssetRef): Promise<LocationScope> {
+    const snapshot = await this.getSnapshot();
+    const nodeByRef = new Map<AssetRef, AssetGraphNode>(
+      snapshot.nodes.map((node) => [node.ref, node]),
+    );
+    if (!nodeByRef.has(ref)) {
+      return { site_id: null, room_id: null };
+    }
+
+    const parentByChild = new Map<AssetRef, AssetRef[]>();
+    for (const edge of snapshot.edges) {
+      if (edge.kind === 'contains') {
+        const list = parentByChild.get(edge.dst_ref) ?? [];
+        list.push(edge.src_ref);
+        parentByChild.set(edge.dst_ref, list);
+      } else if (edge.kind === 'runs_on') {
+        const list = parentByChild.get(edge.src_ref) ?? [];
+        list.push(edge.dst_ref);
+        parentByChild.set(edge.src_ref, list);
+      }
+    }
+
+    let siteId: string | null = null;
+    let roomId: string | null = null;
+    const visited = new Set<AssetRef>([ref]);
+    const queue: AssetRef[] = [ref];
+
+    while (queue.length > 0) {
+      const currentRef = queue.shift()!;
+      const node = nodeByRef.get(currentRef);
+      if (node) {
+        if (node.kind === 'site' && !siteId) siteId = node.id;
+        if (node.kind === 'room' && !roomId) roomId = node.id;
+      }
+      for (const parentRef of parentByChild.get(currentRef) ?? []) {
+        if (!visited.has(parentRef)) {
+          visited.add(parentRef);
+          queue.push(parentRef);
+        }
+      }
+    }
+
+    return { site_id: siteId, room_id: roomId };
   }
 
   async resolveTelemetryTarget(

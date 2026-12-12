@@ -269,4 +269,44 @@ describe('AssetGraphService', () => {
     expect(createRelationMock).toHaveBeenCalledTimes(1);
     expect(appendMock).toHaveBeenCalledTimes(1);
   });
+
+  it('computes undirected graph distance and upward location scope', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.computeUndirectedDistance(
+        'workload:edge-gateway',
+        'workload:edge-gateway',
+        2,
+      ),
+    ).resolves.toBe(0);
+    await expect(
+      service.computeUndirectedDistance(
+        'workload:edge-gateway',
+        'workload:edge-worker',
+        2,
+      ),
+    ).resolves.toBe(1);
+    await expect(
+      service.computeUndirectedDistance(
+        'workload:edge-worker',
+        'asset:pdu-rack-a1',
+        2,
+      ),
+    ).resolves.toBe(2);
+    await expect(
+      service.computeUndirectedDistance(
+        'workload:edge-worker',
+        'site:site-dc-main',
+        2,
+      ),
+    ).resolves.toBeNull();
+
+    await expect(
+      service.resolveLocationScope('workload:edge-worker'),
+    ).resolves.toEqual({
+      site_id: 'site-dc-main',
+      room_id: 'room-hall-a',
+    });
+  });
 });

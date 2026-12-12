@@ -1,0 +1,504 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  type MessageEvent,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Sse,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import type { Observable } from 'rxjs';
+import {
+  CurrentHumanPrincipal,
+  RequirePermissions,
+  type AuthenticatedHumanContext,
+} from '@modules/iam';
+import { PublicRoute, RawResponse } from '@platform/http/api';
+import { createPaginatedResult } from '@platform/http/api/pagination/paginated-result';
+import { IncidentEventBusService } from '../application/incident-event-bus.service';
+import {
+  IncidentLifecycleUseCases,
+  type IncidentActor,
+} from '../application/incident-lifecycle.use-cases';
+import {
+  serializeIncidentDetail,
+  serializeIncidentSummary,
+} from '../application/incident-serializer';
+import {
+  IncidentIdempotencyConflictError,
+  IncidentNotFoundError,
+  IncidentStateConflictError,
+  IncidentValidationError,
+} from '../domain/incident.errors';
+import { SreAgentTokenGuard } from './sre-agent-token.guard';
+import {
+  CloseIncidentDto,
+  closeIncidentSchema,
+  ConfirmIncidentDto,
+  confirmIncidentSchema,
+  DismissIncidentDto,
+  dismissIncidentSchema,
+  IncidentParamsDto,
+  incidentParamsSchema,
+  ListIncidentsQueryDto,
+  listIncidentsQuerySchema,
+  OverrideSeverityDto,
+  overrideSeveritySchema,
+  parseIncidentRequest,
+  PrepareTicketDraftDto,
+  prepareTicketDraftSchema,
+  ResolveIncidentDto,
+  resolveIncidentSchema,
+  SubmitInvestigationDto,
+  submitInvestigationSchema,
+} from './incidents.schemas';
+
+interface RequestWithCorrelation {
+  readonly id?: string;
+  readonly requestId?: string;
+}
+
+@ApiTags('Incidents')
+@ApiBearerAuth('HumanAccessToken')
+@ApiUnauthorizedResponse({ description: 'Access token is missing or invalid.' })
+@Controller('incidents')
+export class IncidentsController {
+  constructor(
+    private readonly lifecycle: IncidentLifecycleUseCases,
+    private readonly eventBus: IncidentEventBusService,
+  ) {}
+
+  @Get()
+  @RequirePermissions('incident:read')
+  @ApiOperation({ summary: 'List Incidents and Incident Candidates' })
+  @ApiQuery({ name: 'cursor', required: false, type: String })
+  @ApiQuery({
+    name: 'page_size',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+  })
+  @ApiQuery({ name: 'status', required: false, type: String })
+  @ApiQuery({ name: 'severity', required: false, type: String })
+  @ApiQuery({ name: 'site_id', required: false, type: String })
+  @ApiQuery({ name: 'asset_ref', required: false, type: String })
+  @ApiOkResponse({ description: 'Cursor-paginated Incidents.' })
+  async list(@Query() rawQuery: ListIncidentsQueryDto) {
+    const query = parseIncidentRequest(
+      listIncidentsQuerySchema,
+      rawQuery,
+      'Invalid Incident list query',
+    );
+    const afterIncidentId = query.cursor
+      ? decodeIncidentCursor(query.cursor)
+      : undefined;
+    const page = await this.lifecycle.listIncidents({
+      afterIncidentId,
+      pageSize: query.page_size,
+      status: query.status,
+      severity: query.severity,
+      siteId: query.site_id,
+      assetRef: query.asset_ref,
+    });
+    return createPaginatedResult(page.incidents.map(serializeIncidentSummary), {
+      type: 'cursor',
+      next_cursor: page.nextCursorIncidentId
+        ? encodeIncidentCursor(page.nextCursorIncidentId)
+        : null,
+    });
+  }
+
+  @Sse('stream')
+  @RawResponse()
+  @RequirePermissions('incident:read')
+  @ApiOperation({ summary: 'SSE stream for live Incident updates' })
+  @ApiHeader({ name: 'Last-Event-ID', required: false })
+  streamEvents(
+    @Headers('last-event-id') lastEventId: string | undefined,
+  ): Observable<MessageEvent> {
+    return this.eventBus.stream(lastEventId);
+  }
+
+  @Get(':incident_id')
+  @RequirePermissions('incident:read')
+  @ApiOperation({
+    summary:
+      'Get full Incident detail, alerts, blast radius, and investigations',
+  })
+  @ApiOkResponse({ description: 'Incident detail.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  async getDetail(@Param() rawParams: IncidentParamsDto) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    try {
+      const detail = await this.lifecycle.getIncidentDetail(params.incident_id);
+      return serializeIncidentDetail(
+        detail.incident,
+        detail.blastRadiusAssetRefs,
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/confirm')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirm Incident Candidate -> OPEN (F3-BR-05)' })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiOkResponse({ description: 'Incident confirmed.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({
+    description: 'Invalid state or idempotency conflict.',
+  })
+  async confirm(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: ConfirmIncidentDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      confirmIncidentSchema,
+      rawBody ?? {},
+      'Invalid confirm payload',
+    );
+    try {
+      return await this.lifecycle.confirmIncident(
+        params.incident_id,
+        body.reason,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/dismiss')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Dismiss Incident Candidate -> DISMISSED (F3-BR-05)',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiOkResponse({ description: 'Incident dismissed.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({
+    description: 'Invalid state or idempotency conflict.',
+  })
+  async dismiss(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: DismissIncidentDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      dismissIncidentSchema,
+      rawBody,
+      'Invalid dismiss payload',
+    );
+    try {
+      return await this.lifecycle.dismissIncident(
+        params.incident_id,
+        body.reason,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Patch(':incident_id/severity')
+  @RequirePermissions('incident:manage')
+  @ApiOperation({ summary: 'Override derived Incident severity (F3-BR-06)' })
+  @ApiOkResponse({ description: 'Severity updated and audited.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({ description: 'Incident is in a terminal state.' })
+  async overrideSeverity(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: OverrideSeverityDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      overrideSeveritySchema,
+      rawBody,
+      'Invalid severity override payload',
+    );
+    try {
+      return await this.lifecycle.overrideSeverity(
+        params.incident_id,
+        body.severity,
+        body.reason,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/investigations')
+  @PublicRoute()
+  @UseGuards(SreAgentTokenGuard)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Submit read-only AI SRE investigation report' })
+  @ApiCreatedResponse({ description: 'Investigation stored.' })
+  @ApiBadRequestResponse({ description: 'Invalid investigation payload.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({ description: 'Incident state rejects investigation.' })
+  async submitInvestigation(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: SubmitInvestigationDto,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      submitInvestigationSchema,
+      rawBody,
+      'Invalid investigation report payload',
+    );
+    const requestId =
+      request.requestId ??
+      (typeof request.id === 'string' ? request.id : undefined);
+    try {
+      return await this.lifecycle.submitInvestigation(
+        params.incident_id,
+        body,
+        {
+          type: 'service',
+          id: 'sre-agent',
+          context: requestId ? { request_id: requestId } : undefined,
+        },
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/ticket-draft')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Prepare reviewed Ticket Draft for Flow 04 creation (F3-BR-09)',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiCreatedResponse({ description: 'Ticket draft created.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({
+    description: 'Incident must be active and confirmed.',
+  })
+  async prepareTicketDraft(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: PrepareTicketDraftDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      prepareTicketDraftSchema,
+      rawBody,
+      'Invalid ticket draft payload',
+    );
+    try {
+      return await this.lifecycle.prepareTicketDraft(
+        params.incident_id,
+        body,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/resolve')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Resolve Incident (`VERIFYING` -> `RESOLVED`, BR-11)',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiOkResponse({ description: 'Incident resolved.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({
+    description: 'Invalid state or idempotency conflict.',
+  })
+  async resolve(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: ResolveIncidentDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      resolveIncidentSchema,
+      rawBody,
+      'Invalid resolve payload',
+    );
+    try {
+      return await this.lifecycle.resolveIncident(
+        params.incident_id,
+        body.resolution_summary,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/close')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Close Incident (`RESOLVED` -> `CLOSED`)' })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiOkResponse({ description: 'Incident closed.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({
+    description: 'Invalid state or idempotency conflict.',
+  })
+  async close(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: CloseIncidentDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      closeIncidentSchema,
+      rawBody ?? {},
+      'Invalid close payload',
+    );
+    try {
+      return await this.lifecycle.closeIncident(
+        params.incident_id,
+        body.closure_note,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  private humanActor(
+    principal: AuthenticatedHumanContext,
+    request: RequestWithCorrelation,
+  ): IncidentActor {
+    const requestId =
+      request.requestId ??
+      (typeof request.id === 'string' ? request.id : undefined);
+    return {
+      type: 'user',
+      id: principal.userId,
+      context: requestId ? { request_id: requestId } : undefined,
+    };
+  }
+}
+
+function mapDomainError(error: unknown): unknown {
+  if (error instanceof IncidentNotFoundError) {
+    return new NotFoundException({ message: error.message });
+  }
+  if (
+    error instanceof IncidentStateConflictError ||
+    error instanceof IncidentIdempotencyConflictError
+  ) {
+    return new ConflictException({ message: error.message });
+  }
+  if (error instanceof IncidentValidationError) {
+    return new BadRequestException({ message: error.message });
+  }
+  return error;
+}
+
+function encodeIncidentCursor(incidentId: string): string {
+  return Buffer.from(
+    JSON.stringify({ incident_id: incidentId }),
+    'utf8',
+  ).toString('base64url');
+}
+
+function decodeIncidentCursor(cursor: string): string {
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf8'),
+    );
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      Object.keys(parsed).length !== 1 ||
+      !('incident_id' in parsed) ||
+      typeof parsed.incident_id !== 'string' ||
+      parsed.incident_id.trim().length === 0
+    ) {
+      throw new Error('invalid cursor');
+    }
+    return parsed.incident_id;
+  } catch {
+    throw new BadRequestException('Incident cursor is invalid');
+  }
+}

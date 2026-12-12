@@ -62,6 +62,11 @@ export interface TelemetryTargetHint {
   readonly asset_id?: string;
 }
 
+export interface LocationScope {
+  readonly site_id: string | null;
+  readonly room_id: string | null;
+}
+
 export type TelemetryTargetResolution =
   | {
       readonly link_status: 'LINKED';
@@ -92,4 +97,10 @@ export interface AssetGraphQueriesPort {
   resolveTelemetryTarget(
     hint: TelemetryTargetHint,
   ): Promise<TelemetryTargetResolution>;
+  computeUndirectedDistance(
+    refA: AssetRef,
+    refB: AssetRef,
+    maxHops?: number,
+  ): Promise<number | null>;
+  resolveLocationScope(ref: AssetRef): Promise<LocationScope>;
 }
