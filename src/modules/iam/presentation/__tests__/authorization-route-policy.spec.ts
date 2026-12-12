@@ -8,6 +8,8 @@ jest.mock('@platform/health/application/health-readiness.service', () => ({
 }));
 
 import { AuditController } from '@modules/audit/presentation/audit.controller';
+import { AssetGraphController } from '@modules/asset-topology/presentation/graph/asset-graph.controller';
+import { MonitoringController } from '@modules/monitoring/presentation/monitoring.controller';
 import { HealthController } from '@platform/health/presentation/health.controller';
 import { AuthController } from '../auth.controller';
 import { BrowserAuthController } from '../browser-auth.controller';
@@ -47,6 +49,29 @@ describe('HTTP route policy assignments', () => {
     expect(policy(AuditController)).toEqual({
       kind: 'permissions',
       permissions: ['audit:read'],
+    });
+    expect(policy(AssetGraphController, 'getGraph')).toEqual({
+      kind: 'permissions',
+      permissions: ['asset:read'],
+    });
+    expect(policy(AssetGraphController, 'getBlastRadius')).toEqual({
+      kind: 'permissions',
+      permissions: ['asset:read'],
+    });
+    expect(policy(AssetGraphController, 'createRelation')).toEqual({
+      kind: 'permissions',
+      permissions: ['asset:manage'],
+    });
+    expect(policy(AssetGraphController, 'deleteRelation')).toEqual({
+      kind: 'permissions',
+      permissions: ['asset:manage'],
+    });
+    expect(policy(MonitoringController, 'ingestGrafana')).toEqual({
+      kind: 'public',
+    });
+    expect(policy(MonitoringController, 'listAlerts')).toEqual({
+      kind: 'permissions',
+      permissions: ['monitoring:read'],
     });
   });
 });

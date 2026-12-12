@@ -11,6 +11,7 @@ export const envSchema = z
       .default('info'),
 
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+    MONITORING_GRAFANA_WEBHOOK_TOKEN: z.string().trim().min(16).optional(),
     FLEET_MANAGER_GRPC_TARGET: z
       .string()
       .trim()

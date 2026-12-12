@@ -1,3 +1,19 @@
+export { ASSET_GRAPH_QUERIES_PORT } from './asset-graph.contract';
+export type {
+  AssetGraphEdge,
+  AssetGraphNode,
+  AssetGraphQueriesPort,
+  AssetGraphSnapshot,
+  AssetRef,
+  BlastRadiusImpact,
+  BlastRadiusResult,
+  ExplicitGraphEdgeKind,
+  GraphEdgeKind,
+  GraphNodeKind,
+  LinkStatus,
+  TelemetryTargetHint,
+  TelemetryTargetResolution,
+} from './asset-graph.contract';
 export { ASSET_TOPOLOGY_CONSUMER_PORT } from './asset-topology.contract.token';
 export { ASSET_TOPOLOGY_ASSET_QUERIES_PORT } from './asset-topology.contract.token';
 export { ASSET_TOPOLOGY_RACK_QUERIES_PORT } from './asset-topology.contract.token';

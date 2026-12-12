@@ -1,3 +1,4 @@
+export { ASSET_GRAPH_QUERIES_PORT } from './contracts';
 export { ASSET_TOPOLOGY_CONSUMER_PORT } from './contracts';
 export { ASSET_TOPOLOGY_ASSET_QUERIES_PORT } from './contracts';
 export { ASSET_TOPOLOGY_RACK_QUERIES_PORT } from './contracts';

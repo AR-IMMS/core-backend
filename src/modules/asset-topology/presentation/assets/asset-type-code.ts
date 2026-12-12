@@ -1,13 +1,17 @@
-/** Stable public Asset Type codes accepted by the Flow 1 REST API. */
-export const ASSET_TYPE_CODES = ['NODE'] as const;
+/** Stable public Asset Type codes accepted by the Flow 1 & Asset Graph APIs. */
+export const ASSET_TYPE_CODES = ['NODE', 'PDU', 'COOLING'] as const;
 export type AssetTypeCode = (typeof ASSET_TYPE_CODES)[number];
 
 export const ASSET_TYPE_IDS: Readonly<Record<AssetTypeCode, string>> = {
   NODE: 'type-node',
+  PDU: 'type-pdu',
+  COOLING: 'type-cooling',
 };
 
 const ASSET_TYPE_CODES_BY_ID: Readonly<Record<string, AssetTypeCode>> = {
   'type-node': 'NODE',
+  'type-pdu': 'PDU',
+  'type-cooling': 'COOLING',
 };
 
 export function assetTypeIdFromCode(code: AssetTypeCode): string {

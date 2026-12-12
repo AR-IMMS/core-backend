@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { randomUUID } from 'node:crypto';
+import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
+import { IngestGrafanaAlertsUseCase } from './application/ingest-grafana-alerts.use-case';
+import { ListAlertsUseCase } from './application/list-alerts.use-case';
+import {
+  MONITORING_ALERT_STORE,
+  MONITORING_CLOCK,
+  MONITORING_ID_GENERATOR,
+} from './application/monitoring-alert-store.token';
+import {
+  MONITORING_ALERT_MODEL,
+  MONITORING_WEBHOOK_IDEMPOTENCY_MODEL,
+  MonitoringAlertSchema,
+  MonitoringWebhookIdempotencySchema,
+} from './infrastructure/mongodb/monitoring-alert.schema';
+import { MongoMonitoringAlertStore } from './infrastructure/mongodb/mongo-monitoring-alert.store';
+import { GrafanaWebhookGuard } from './presentation/grafana-webhook.guard';
+import { MonitoringController } from './presentation/monitoring.controller';
+
+@Module({
+  imports: [
+    AssetTopologyModule,
+    MongooseModule.forFeature([
+      { name: MONITORING_ALERT_MODEL, schema: MonitoringAlertSchema },
+      {
+        name: MONITORING_WEBHOOK_IDEMPOTENCY_MODEL,
+        schema: MonitoringWebhookIdempotencySchema,
+      },
+    ]),
+  ],
+  controllers: [MonitoringController],
+  providers: [
+    MongoMonitoringAlertStore,
+    { provide: MONITORING_ALERT_STORE, useExisting: MongoMonitoringAlertStore },
+    { provide: MONITORING_CLOCK, useValue: () => new Date() },
+    { provide: MONITORING_ID_GENERATOR, useValue: randomUUID },
+    GrafanaWebhookGuard,
+    IngestGrafanaAlertsUseCase,
+    ListAlertsUseCase,
+  ],
+})
+export class MonitoringModule {}

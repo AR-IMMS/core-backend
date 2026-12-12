@@ -9,6 +9,7 @@ import { RACK_NAME_LOCATION_LABEL_MIGRATION } from './infrastructure/mongodb/mig
 import { NODE_LIFECYCLE_OPERATIONS_MIGRATION } from './infrastructure/mongodb/migrations/node-lifecycle-operations.migration';
 import { ASSET_AGENT_PROJECTION_MIGRATION } from './infrastructure/mongodb/migrations/asset-agent-projection.migration';
 import { NODE_LIFECYCLE_CASCADE_STAGES_MIGRATION } from './infrastructure/mongodb/migrations/node-lifecycle-cascade-stages.migration';
+import { ASSET_GRAPH_TYPES_AND_RELATIONS_MIGRATION } from './infrastructure/mongodb/migrations/asset-graph-types-and-relations.migration';
 
 /** Asset & Topology-owned MongoDB migrations exposed to the application host. */
 export const ASSET_TOPOLOGY_MONGO_MIGRATIONS = [
@@ -23,4 +24,5 @@ export const ASSET_TOPOLOGY_MONGO_MIGRATIONS = [
   NODE_LIFECYCLE_OPERATIONS_MIGRATION,
   ASSET_AGENT_PROJECTION_MIGRATION,
   NODE_LIFECYCLE_CASCADE_STAGES_MIGRATION,
+  ASSET_GRAPH_TYPES_AND_RELATIONS_MIGRATION,
 ] as const;
