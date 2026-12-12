@@ -15,98 +15,101 @@ export class EventConsumerRegistry implements EventConsumerDispatchPort {
       readonly handle: EventConsumerPort['handle'];
     }
   >();
-  private readonly consumerRegistrations: readonly EventConsumerRegistration[];
+  private readonly consumerRegistrations: EventConsumerRegistration[] = [];
 
   /**
    * Validates and indexes the consumers explicitly provided at composition.
    * @param consumers Consumer implementations exported by imported Nest modules.
    * @example `new EventConsumerRegistry([auditConsumer])`
    */
-  constructor(consumers: readonly EventConsumerPort[]) {
-    const registrations: EventConsumerRegistration[] = [];
-
+  constructor(consumers: readonly EventConsumerPort[] = []) {
     for (const consumer of consumers) {
-      const consumerId = consumer.consumerId.trim();
-      if (consumerId.length === 0) {
-        throw new TypeError('Consumer identifiers must not be empty');
-      }
-      if (this.consumersById.has(consumerId)) {
-        throw new Error(
-          `Consumer identifier "${consumerId}" is registered more than once`,
-        );
-      }
-      const subscriptions = consumer.subscriptions.map((subscription) => {
-        if (
-          subscription.eventType.trim().length === 0 ||
-          subscription.eventType.includes('*')
-        ) {
-          throw new TypeError(
-            `Consumer "${consumerId}" must declare explicit event types`,
-          );
-        }
-        if (
-          !Number.isSafeInteger(subscription.eventVersion) ||
-          subscription.eventVersion < 1
-        ) {
-          throw new TypeError(
-            `Consumer "${consumerId}" has an invalid event version`,
-          );
-        }
-        return {
-          eventType: subscription.eventType,
-          eventVersion: subscription.eventVersion,
-        };
-      });
-      const retryPolicy = consumer.retryPolicy;
+      this.register(consumer);
+    }
+  }
+
+  /**
+   * Registers an additional validated consumer (e.g., from an opt-in module).
+   */
+  register(consumer: EventConsumerPort): void {
+    const consumerId = consumer.consumerId.trim();
+    if (consumerId.length === 0) {
+      throw new TypeError('Consumer identifiers must not be empty');
+    }
+    if (this.consumersById.has(consumerId)) {
+      throw new Error(
+        `Consumer identifier "${consumerId}" is registered more than once`,
+      );
+    }
+    const subscriptions = consumer.subscriptions.map((subscription) => {
       if (
-        retryPolicy &&
-        (!Number.isSafeInteger(retryPolicy.maxAttempts) ||
-          retryPolicy.maxAttempts < 1 ||
-          retryPolicy.retryDelaysMs.length !== retryPolicy.maxAttempts - 1 ||
-          retryPolicy.retryDelaysMs.some(
-            (delay) => !Number.isSafeInteger(delay) || delay < 1,
-          ))
+        subscription.eventType.trim().length === 0 ||
+        subscription.eventType.includes('*')
       ) {
         throw new TypeError(
-          `Consumer "${consumerId}" has an invalid retry policy`,
+          `Consumer "${consumerId}" must declare explicit event types`,
         );
       }
-      const subscriptionKeys = subscriptions.map(
-        ({ eventType, eventVersion }) => `${eventType}:${eventVersion}`,
+      if (
+        !Number.isSafeInteger(subscription.eventVersion) ||
+        subscription.eventVersion < 1
+      ) {
+        throw new TypeError(
+          `Consumer "${consumerId}" has an invalid event version`,
+        );
+      }
+      return {
+        eventType: subscription.eventType,
+        eventVersion: subscription.eventVersion,
+      };
+    });
+    const retryPolicy = consumer.retryPolicy;
+    if (
+      retryPolicy &&
+      (!Number.isSafeInteger(retryPolicy.maxAttempts) ||
+        retryPolicy.maxAttempts < 1 ||
+        retryPolicy.retryDelaysMs.length !== retryPolicy.maxAttempts - 1 ||
+        retryPolicy.retryDelaysMs.some(
+          (delay) => !Number.isSafeInteger(delay) || delay < 1,
+        ))
+    ) {
+      throw new TypeError(
+        `Consumer "${consumerId}" has an invalid retry policy`,
       );
-      if (new Set(subscriptionKeys).size !== subscriptionKeys.length) {
-        throw new Error(
-          `Consumer "${consumerId}" declares a subscription more than once`,
-        );
-      }
-
-      this.consumersById.set(consumerId, {
-        subscriptions,
-        ...(retryPolicy === undefined
-          ? {}
-          : {
-              retryPolicy: {
-                maxAttempts: retryPolicy.maxAttempts,
-                retryDelaysMs: [...retryPolicy.retryDelaysMs],
-              },
-            }),
-        handle: (fact) => consumer.handle(fact),
-      });
-      registrations.push({
-        consumerId,
-        subscriptions,
-        ...(retryPolicy === undefined
-          ? {}
-          : {
-              retryPolicy: {
-                maxAttempts: retryPolicy.maxAttempts,
-                retryDelaysMs: [...retryPolicy.retryDelaysMs],
-              },
-            }),
-      });
+    }
+    const subscriptionKeys = subscriptions.map(
+      ({ eventType, eventVersion }) => `${eventType}:${eventVersion}`,
+    );
+    if (new Set(subscriptionKeys).size !== subscriptionKeys.length) {
+      throw new Error(
+        `Consumer "${consumerId}" declares a subscription more than once`,
+      );
     }
 
-    this.consumerRegistrations = registrations;
+    this.consumersById.set(consumerId, {
+      subscriptions,
+      ...(retryPolicy === undefined
+        ? {}
+        : {
+            retryPolicy: {
+              maxAttempts: retryPolicy.maxAttempts,
+              retryDelaysMs: [...retryPolicy.retryDelaysMs],
+            },
+          }),
+      handle: (fact) => consumer.handle(fact),
+    });
+    this.consumerRegistrations.push({
+      consumerId,
+      subscriptions,
+      ...(retryPolicy === undefined
+        ? {}
+        : {
+            retryPolicy: {
+              maxAttempts: retryPolicy.maxAttempts,
+              retryDelaysMs: [...retryPolicy.retryDelaysMs],
+            },
+          }),
+    });
   }
 
   /**

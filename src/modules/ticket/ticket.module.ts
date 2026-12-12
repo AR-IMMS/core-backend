@@ -34,9 +34,20 @@ import {
   type IdentityMappingReadPort,
 } from './application/identity-mapping-read.port';
 import {
+  IDENTITY_MAPPING_SYNC_PORT,
+  type IdentityMappingSyncPort,
+} from './application/identity-mapping-sync.port';
+import {
   EXTERNAL_USER_ACCESS_PORT,
   type ExternalUserAccessPort,
 } from './application/external-user-access.port';
+import {
+  ZAMMAD_AGENT_PROVISIONING_PORT,
+  type ZammadAgentProvisioningPort,
+} from './application/zammad-agent-provisioning.port';
+import { TicketIdentitySyncService } from './application/ticket-identity-sync.service';
+import { TicketIdentitySyncConsumer } from './application/ticket-identity-sync.consumer';
+import { TicketIdentityAdminController } from './presentation/ticket-identity-admin.controller';
 import { TicketIdentityModule } from './ticket-identity.module';
 import { ZammadUserAccessModule } from './zammad-user-access.module';
 import { TicketController } from './presentation/ticket.controller';
@@ -67,6 +78,7 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
   ],
   controllers: [
     TicketNotificationsController,
+    TicketIdentityAdminController,
     TicketExtrasController,
     TicketController,
     TicketWorkflowController,
@@ -222,7 +234,46 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
       useFactory: (config: ConfigService) =>
         new ZammadTicketReadAdapter(readConfig(config)),
     },
+    {
+      provide: TicketIdentitySyncService,
+      inject: [
+        IAM_HUMAN_DIRECTORY_PORT,
+        ZAMMAD_AGENT_PROVISIONING_PORT,
+        IDENTITY_MAPPING_SYNC_PORT,
+        UNIT_OF_WORK_PORT,
+        OUTBOX_WRITER_PORT,
+        ConfigService,
+      ],
+      useFactory: (
+        identities: HumanDirectoryPort,
+        agentProvisioning: ZammadAgentProvisioningPort,
+        mappingSync: IdentityMappingSyncPort,
+        uow: UnitOfWorkPort,
+        outbox: OutboxWriterPort,
+        config: ConfigService,
+      ) =>
+        new TicketIdentitySyncService(
+          identities,
+          agentProvisioning,
+          mappingSync,
+          uow,
+          outbox,
+          {
+            instanceKey: config.getOrThrow<string>('ZAMMAD_INSTANCE_KEY'),
+            approvedGroupId: Number(
+              config.getOrThrow<string>('ZAMMAD_EXPECTED_GROUP_ID'),
+            ),
+          },
+        ),
+    },
+    {
+      provide: TicketIdentitySyncConsumer,
+      inject: [TicketIdentitySyncService],
+      useFactory: (syncService: TicketIdentitySyncService) =>
+        new TicketIdentitySyncConsumer(syncService),
+    },
   ],
+  exports: [TicketIdentitySyncService, TicketIdentitySyncConsumer],
 })
 export class TicketModule {}
 

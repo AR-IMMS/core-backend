@@ -23,4 +23,12 @@ export type {
   UserPresenceView,
 } from './application/ports/user-presence.port';
 export { IAM_USER_PRESENCE_PORT } from './application/ports/user-presence.port.token';
+export {
+  USER_LIFECYCLE_CHANGED_EVENT_TYPE,
+  USER_LIFECYCLE_CHANGED_EVENT_VERSION,
+  type UserLifecycleChangedFact,
+  type UserLifecycleChangedPayload,
+  type UserLifecycleChangedReason,
+  type UserLifecycleChangedStatus,
+} from './contracts/user-lifecycle-changed.fact';
 export * from './permission-catalog.module';

@@ -1,3 +1,11 @@
+/** System IAM human roles permitted to hold Ticket identities and participate in Ticket workflows. */
+export const TICKET_ELIGIBLE_ROLES = ['OPERATOR', 'TECHNICIAN'] as const;
+export type TicketEligibleRole = (typeof TICKET_ELIGIBLE_ROLES)[number];
+
+export function isTicketEligibleRole(role: string): role is TicketEligibleRole {
+  return (TICKET_ELIGIBLE_ROLES as readonly string[]).includes(role);
+}
+
 /** Ticket-owned identity configuration, never a canonical Ticket. */
 export interface IdentityMapping {
   readonly instanceKey: string;

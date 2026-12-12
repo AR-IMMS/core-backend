@@ -17,6 +17,7 @@ import type {
 import type { PasswordHasherPort } from './ports/password-hasher.port';
 import type { SetupTokenCipherPort } from './ports/setup-token-cipher.port';
 import type { UserSetupTokenStorePort } from './ports/user-setup-token-store.port';
+import { createUserLifecycleChangedFact } from '../contracts/user-lifecycle-changed.fact';
 import { createUserSetupRequestedFact } from '../contracts/user-setup-requested.fact';
 
 export class AuditSequenceConflictError extends Error {
@@ -230,6 +231,20 @@ export class UserProvisioningService {
           email: account.email,
           username: account.username,
           expiresAt,
+          occurredAt: createdAt,
+        }),
+        context,
+      );
+      await this.outbox.append(
+        createUserLifecycleChangedFact({
+          userId,
+          sequence,
+          email: account.email,
+          username: account.username,
+          displayName: account.displayName,
+          role: input.role,
+          status: 'ACTIVE',
+          reason: 'created',
           occurredAt: createdAt,
         }),
         context,

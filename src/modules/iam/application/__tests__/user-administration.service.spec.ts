@@ -334,6 +334,18 @@ describe('UserAdministrationService', () => {
         ],
       },
     });
+    expect(appendedFacts[1]).toMatchObject({
+      event_type: 'iam.user.lifecycle_changed',
+      event_version: 1,
+      payload: {
+        user_id: 'user-2',
+        email: 'tech@example.test',
+        username: 'Technician',
+        role: 'OPERATOR',
+        status: 'ACTIVE',
+        reason: 'role_changed',
+      },
+    });
   });
 
   /** Explicit role replacement clears stale extra grants even when the role is unchanged. */
@@ -400,6 +412,16 @@ describe('UserAdministrationService', () => {
       payload: {
         action: 'iam.user.status_changed',
         changes: [{ field: 'status', before: 'ACTIVE', after: 'INACTIVE' }],
+      },
+    });
+    expect(appendedFacts[1]).toMatchObject({
+      event_type: 'iam.user.lifecycle_changed',
+      event_version: 1,
+      payload: {
+        user_id: 'user-2',
+        role: 'TECHNICIAN',
+        status: 'INACTIVE',
+        reason: 'status_changed',
       },
     });
   });

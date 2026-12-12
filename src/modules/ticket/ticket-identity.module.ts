@@ -7,6 +7,7 @@ import {
   IDENTITY_MAPPING_DIRECTORY,
   IDENTITY_MAPPING_READ_PORT,
 } from './application/identity-mapping-read.port';
+import { IDENTITY_MAPPING_SYNC_PORT } from './application/identity-mapping-sync.port';
 import type { IdentityMapping } from './domain/identity-mapping';
 import {
   IDENTITY_MAPPING_MODEL,
@@ -44,7 +45,15 @@ import { MongoIdentityMappingStore } from './infrastructure/mongodb/mongo-identi
       provide: IDENTITY_MAPPING_DIRECTORY,
       useExisting: IDENTITY_MAPPING_READ_PORT,
     },
+    {
+      provide: IDENTITY_MAPPING_SYNC_PORT,
+      useExisting: IDENTITY_MAPPING_READ_PORT,
+    },
   ],
-  exports: [IDENTITY_MAPPING_READ_PORT, IDENTITY_MAPPING_DIRECTORY],
+  exports: [
+    IDENTITY_MAPPING_READ_PORT,
+    IDENTITY_MAPPING_DIRECTORY,
+    IDENTITY_MAPPING_SYNC_PORT,
+  ],
 })
 export class TicketIdentityModule {}

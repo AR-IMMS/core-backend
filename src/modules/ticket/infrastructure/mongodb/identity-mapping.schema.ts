@@ -36,6 +36,14 @@ IdentityMappingSchema.index(
   { instanceKey: 1, zammadUserId: 1 },
   { unique: true, name: 'uq_ticket_identity_zammad' },
 );
+IdentityMappingSchema.index(
+  { instanceKey: 1, approvedGroupId: 1, coreUserId: 1 },
+  { unique: true, name: 'uq_ticket_identity_scope_core' },
+);
+IdentityMappingSchema.index(
+  { instanceKey: 1, approvedGroupId: 1, zammadUserId: 1 },
+  { unique: true, name: 'uq_ticket_identity_scope_zammad' },
+);
 
 IdentityMappingSchema.index(
   { instanceKey: 1, approvedGroupId: 1, status: 1, _id: 1 },

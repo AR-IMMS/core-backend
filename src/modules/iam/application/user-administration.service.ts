@@ -33,6 +33,7 @@ import type {
   UserAdministrationStorePort,
 } from './ports/user-administration-store.port';
 import type { UserSetupTokenStorePort } from './ports/user-setup-token-store.port';
+import { createUserLifecycleChangedFact } from '../contracts/user-lifecycle-changed.fact';
 
 const MAX_OCC_ATTEMPTS = 3;
 
@@ -223,6 +224,24 @@ export class UserAdministrationService {
         }),
         context,
       );
+      const nextUsername = username ?? current.username;
+      const nextEmail = email ?? current.email;
+      const nextDisplayName =
+        displayName !== undefined ? displayName : current.displayName;
+      await this.outbox.append(
+        createUserLifecycleChangedFact({
+          userId: input.userId,
+          sequence,
+          email: nextEmail,
+          username: nextUsername,
+          displayName: nextDisplayName,
+          role: current.role,
+          status: current.status,
+          reason: 'updated',
+          occurredAt: updatedAt,
+        }),
+        context,
+      );
       return toPublicUser({
         ...current,
         ...(username ? { username } : {}),
@@ -305,6 +324,22 @@ export class UserAdministrationService {
         }),
         context,
       );
+      if (current.role !== input.role) {
+        await this.outbox.append(
+          createUserLifecycleChangedFact({
+            userId: input.userId,
+            sequence,
+            email: current.email,
+            username: current.username,
+            displayName: current.displayName,
+            role: input.role,
+            status: current.status,
+            reason: 'role_changed',
+            occurredAt: updatedAt,
+          }),
+          context,
+        );
+      }
       return toPublicUser({
         ...current,
         role: input.role,
@@ -436,6 +471,20 @@ export class UserAdministrationService {
         }),
         context,
       );
+      await this.outbox.append(
+        createUserLifecycleChangedFact({
+          userId: input.userId,
+          sequence,
+          email: current.email,
+          username: current.username,
+          displayName: current.displayName,
+          role: current.role,
+          status: input.status,
+          reason: 'status_changed',
+          occurredAt: updatedAt,
+        }),
+        context,
+      );
       return toPublicUser({
         ...current,
         status: input.status,
@@ -479,6 +528,20 @@ export class UserAdministrationService {
           sequence,
           action: 'iam.user.deleted',
           changes: [{ field: 'account', before: 'present', after: 'deleted' }],
+          occurredAt,
+        }),
+        context,
+      );
+      await this.outbox.append(
+        createUserLifecycleChangedFact({
+          userId: input.userId,
+          sequence,
+          email: current.email,
+          username: current.username,
+          displayName: current.displayName,
+          role: current.role,
+          status: 'DELETED',
+          reason: 'deleted',
           occurredAt,
         }),
         context,
