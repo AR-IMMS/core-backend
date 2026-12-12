@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   ASSET_GRAPH_QUERIES_PORT,
@@ -17,9 +18,18 @@ import {
 } from '@platform/events';
 import type { IncidentLifecycleCommandsPort } from '../contracts/incident-correlator.contract';
 import {
+  INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+  INCIDENT_INVESTIGATION_REQUESTED_EVENT_VERSION,
+  type IncidentInvestigationRequestedFact,
+} from '../contracts/investigation-events.contract';
+import {
   assertTransition,
   canAcceptInvestigation,
   canCreateTicketDraft,
+  completeInvestigationRun,
+  failInvestigationRun,
+  requestInvestigation,
+  startInvestigation,
   type IncidentRecord,
   type IncidentSeverity,
   type IncidentTicketDraftRecord,
@@ -45,6 +55,10 @@ import {
   INCIDENT_ID_GENERATOR,
   INCIDENT_STORE,
 } from './incident-store.token';
+import {
+  INVESTIGATION_WORKFLOW_SIGNAL_PORT,
+  type InvestigationWorkflowSignalPort,
+} from './investigation-workflow-signal.port';
 
 export interface IncidentActor {
   readonly type: string;
@@ -62,6 +76,8 @@ export interface IncidentDetailResult {
 
 @Injectable()
 export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort {
+  private readonly logger = new Logger(IncidentLifecycleUseCases.name);
+
   constructor(
     @Inject(INCIDENT_STORE) private readonly store: IncidentStorePort,
     @Inject(ASSET_GRAPH_QUERIES_PORT)
@@ -73,6 +89,12 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     private readonly now: () => Date = () => new Date(),
     @Inject(INCIDENT_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
+    @Optional()
+    @Inject(ConfigService)
+    private readonly config?: ConfigService,
+    @Optional()
+    @Inject(INVESTIGATION_WORKFLOW_SIGNAL_PORT)
+    private readonly workflowSignal?: InvestigationWorkflowSignalPort,
   ) {}
 
   listIncidents(filter: ListIncidentsFilter): Promise<ListIncidentsPage> {
@@ -102,14 +124,26 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         const current = await this.requireIncident(incidentId, context);
         assertTransition(current.status, 'OPEN');
         const currentNow = this.now();
-        const saved = await this.store.saveIncident(
-          {
-            ...current,
-            status: 'OPEN',
-            updatedAt: currentNow,
-          },
-          context,
-        );
+        const autoInvestigate =
+          this.config?.get<boolean>('INCIDENT_AUTO_INVESTIGATION_ENABLED') ===
+          true;
+        const investigationId = autoInvestigate
+          ? `inv-${this.generateId()}`
+          : null;
+        let nextRecord: IncidentRecord = {
+          ...current,
+          status: 'OPEN',
+          updatedAt: currentNow,
+        };
+        if (investigationId) {
+          nextRecord = requestInvestigation(
+            nextRecord,
+            investigationId,
+            currentNow,
+          );
+        }
+
+        const saved = await this.store.saveIncident(nextRecord, context);
         const event = await this.store.appendEvent(
           {
             eventId: this.generateId(),
@@ -120,6 +154,8 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
           },
           context,
         );
+        const eventsToPublish = [event];
+
         await this.outbox.append(
           this.auditFact(
             saved,
@@ -133,7 +169,33 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
           ),
           context,
         );
-        this.eventBus.publish(event);
+
+        if (investigationId) {
+          const reqEvent = await this.store.appendEvent(
+            {
+              eventId: this.generateId(),
+              type: 'incident.investigation_requested',
+              incidentId: saved.incidentId,
+              occurredAt: currentNow,
+              payload: { investigation_id: investigationId },
+            },
+            context,
+          );
+          eventsToPublish.push(reqEvent);
+          await this.outbox.append(
+            this.investigationRequestedFact(
+              saved,
+              investigationId,
+              currentNow,
+              actor,
+            ),
+            context,
+          );
+        }
+
+        for (const ev of eventsToPublish) {
+          this.eventBus.publish(ev);
+        }
         const blast = await this.computeBlastRefs(saved);
         return serializeIncidentDetail(saved, blast);
       },
@@ -243,7 +305,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     report: InvestigationReportRecord,
     actor: IncidentActor,
   ): Promise<Readonly<Record<string, unknown>>> {
-    return this.unitOfWork.run(async (context) => {
+    const serialized = await this.unitOfWork.run(async (context) => {
       const current = await this.requireIncident(incidentId, context);
       if (!canAcceptInvestigation(current.status)) {
         throw new IncidentStateConflictError(
@@ -258,15 +320,18 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         ? current.investigations
         : [...current.investigations, report];
       const topHypothesisRef = report.hypotheses[0]?.root_asset_ref;
-      const saved = await this.store.saveIncident(
-        {
-          ...current,
-          rootAssetRef: current.rootAssetRef ?? topHypothesisRef ?? null,
-          investigations: nextInvestigations,
-          updatedAt: currentNow,
-        },
-        context,
+      const withReport: IncidentRecord = {
+        ...current,
+        rootAssetRef: current.rootAssetRef ?? topHypothesisRef ?? null,
+        investigations: nextInvestigations,
+        updatedAt: currentNow,
+      };
+      const withCompletedRun = completeInvestigationRun(
+        withReport,
+        report.investigation_id,
+        currentNow,
       );
+      const saved = await this.store.saveIncident(withCompletedRun, context);
       const event = await this.store.appendEvent(
         {
           eventId: this.generateId(),
@@ -297,6 +362,138 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       this.eventBus.publish(event);
       const blast = await this.computeBlastRefs(saved);
       return serializeIncidentDetail(saved, blast);
+    });
+
+    if (this.workflowSignal) {
+      try {
+        await this.workflowSignal.reportReceived({
+          investigationId: report.investigation_id,
+          incidentId,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Best-effort workflow signal failed for investigation ${report.investigation_id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    return serialized;
+  }
+
+  async startInvestigationRun(
+    incidentId: string,
+    investigationId: string,
+  ): Promise<{ readonly status: 'STARTED' | 'SKIPPED' }> {
+    return this.unitOfWork.run(async (context) => {
+      const current = await this.requireIncident(incidentId, context);
+      const currentNow = this.now();
+      const transition = startInvestigation(
+        current,
+        investigationId,
+        currentNow,
+      );
+      if (transition.skipped) {
+        return { status: 'SKIPPED' as const };
+      }
+      const saved = await this.store.saveIncident(transition.incident, context);
+      const toPublish = [];
+      if (current.status === 'OPEN') {
+        toPublish.push(
+          await this.store.appendEvent(
+            {
+              eventId: this.generateId(),
+              type: 'incident.status_changed',
+              incidentId: saved.incidentId,
+              occurredAt: currentNow,
+              payload: {
+                previous_status: current.status,
+                status: saved.status,
+              },
+            },
+            context,
+          ),
+        );
+      }
+      if (transition.started) {
+        toPublish.push(
+          await this.store.appendEvent(
+            {
+              eventId: this.generateId(),
+              type: 'incident.investigation_started',
+              incidentId: saved.incidentId,
+              occurredAt: currentNow,
+              payload: { investigation_id: investigationId },
+            },
+            context,
+          ),
+        );
+        await this.outbox.append(
+          this.auditFact(
+            saved,
+            { type: 'system', id: 'restate:investigation-workflow' },
+            'incidents.investigation.started',
+            [
+              { field: 'status', before: current.status, after: saved.status },
+              { field: 'investigation_id', after: investigationId },
+            ],
+            currentNow,
+          ),
+          context,
+        );
+      }
+      for (const ev of toPublish) {
+        this.eventBus.publish(ev);
+      }
+      return { status: 'STARTED' as const };
+    });
+  }
+
+  async recordInvestigationFailure(
+    incidentId: string,
+    investigationId: string,
+    failureCode: string,
+  ): Promise<void> {
+    await this.unitOfWork.run(async (context) => {
+      const current = await this.store.findById(incidentId, context);
+      if (!current) return;
+      const currentNow = this.now();
+      const res = failInvestigationRun(
+        current,
+        investigationId,
+        failureCode,
+        currentNow,
+      );
+      if (!res.updated) return;
+      const saved = await this.store.saveIncident(res.incident, context);
+      const ev = await this.store.appendEvent(
+        {
+          eventId: this.generateId(),
+          type: 'incident.investigation_failed',
+          incidentId: saved.incidentId,
+          occurredAt: currentNow,
+          payload: {
+            investigation_id: investigationId,
+            failure_code: failureCode,
+          },
+        },
+        context,
+      );
+      await this.outbox.append(
+        this.auditFact(
+          saved,
+          { type: 'system', id: 'restate:investigation-workflow' },
+          'incidents.investigation.failed',
+          [
+            { field: 'investigation_id', after: investigationId },
+            { field: 'failure_code', after: failureCode },
+          ],
+          currentNow,
+        ),
+        context,
+      );
+      this.eventBus.publish(ev);
     });
   }
 
@@ -626,6 +823,31 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         actor: { type: actor.type, id: actor.id },
         action,
         changes,
+      },
+      context: actor.context ?? {},
+    };
+  }
+
+  private investigationRequestedFact(
+    incident: IncidentRecord,
+    investigationId: string,
+    occurredAt: Date,
+    actor: IncidentActor,
+  ): IncidentInvestigationRequestedFact {
+    return {
+      event_id: this.generateId(),
+      event_type: INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+      event_version: INCIDENT_INVESTIGATION_REQUESTED_EVENT_VERSION,
+      producer: 'incidents',
+      occurred_at: occurredAt.toISOString(),
+      resource: {
+        type: 'incidents.incident',
+        id: incident.incidentId,
+        sequence: incident.auditSequence,
+      },
+      payload: {
+        incident_id: incident.incidentId,
+        investigation_id: investigationId,
       },
       context: actor.context ?? {},
     };

@@ -16,3 +16,11 @@ export type {
   PairwiseAdjudicationDecision,
   PairwiseAdjudicatorPort,
 } from './incident-correlator.contract';
+export {
+  INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+  INCIDENT_INVESTIGATION_REQUESTED_EVENT_VERSION,
+} from './investigation-events.contract';
+export type {
+  IncidentInvestigationRequestedFact,
+  IncidentInvestigationRequestedPayload,
+} from './investigation-events.contract';
