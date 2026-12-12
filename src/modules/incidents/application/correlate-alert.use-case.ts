@@ -315,6 +315,7 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
       targetKeys: [targetKey],
       alerts: [toLinkedAlert(alert)],
       investigations: [],
+      investigationRuns: [],
       maintenanceActivityIds: [],
       ticketId: null,
       recoveryObserved: false,

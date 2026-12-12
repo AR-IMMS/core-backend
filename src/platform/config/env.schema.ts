@@ -13,6 +13,19 @@ export const envSchema = z
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
     MONITORING_GRAFANA_WEBHOOK_TOKEN: z.string().trim().min(16).optional(),
     MONITORING_SRE_AGENT_TOKEN: z.string().trim().min(16).optional(),
+    INCIDENT_AUTO_INVESTIGATION_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    SRE_AGENT_BASE_URL: z.string().trim().url().optional(),
+    SRE_AGENT_DISPATCH_TOKEN: z.string().trim().min(16).optional(),
+    INCIDENT_INVESTIGATION_SUBMISSION_KEY: z.string().trim().min(32).optional(),
+    INCIDENT_INVESTIGATION_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(10)
+      .max(3600)
+      .default(180),
     INCIDENT_CORRELATION_WINDOW_SECONDS: z.coerce
       .number()
       .int()
@@ -436,6 +449,40 @@ export const envSchema = z
         message:
           'Unsigned Restate requests are not allowed in staging or production',
       });
+    }
+    if (env.INCIDENT_AUTO_INVESTIGATION_ENABLED) {
+      if (!env.SRE_AGENT_BASE_URL) {
+        context.addIssue({
+          code: 'custom',
+          path: ['SRE_AGENT_BASE_URL'],
+          message:
+            'SRE_AGENT_BASE_URL is required when auto-investigation is enabled',
+        });
+      }
+      if (!env.SRE_AGENT_DISPATCH_TOKEN) {
+        context.addIssue({
+          code: 'custom',
+          path: ['SRE_AGENT_DISPATCH_TOKEN'],
+          message:
+            'SRE_AGENT_DISPATCH_TOKEN is required when auto-investigation is enabled',
+        });
+      }
+      if (!env.MONITORING_SRE_AGENT_TOKEN) {
+        context.addIssue({
+          code: 'custom',
+          path: ['MONITORING_SRE_AGENT_TOKEN'],
+          message:
+            'MONITORING_SRE_AGENT_TOKEN is required when auto-investigation is enabled',
+        });
+      }
+      if (!env.INCIDENT_INVESTIGATION_SUBMISSION_KEY) {
+        context.addIssue({
+          code: 'custom',
+          path: ['INCIDENT_INVESTIGATION_SUBMISSION_KEY'],
+          message:
+            'INCIDENT_INVESTIGATION_SUBMISSION_KEY is required when auto-investigation is enabled',
+        });
+      }
     }
   });
 

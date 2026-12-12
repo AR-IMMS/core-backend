@@ -3,9 +3,14 @@ import {
   assertTransition,
   canAcceptInvestigation,
   canCreateTicketDraft,
+  completeInvestigationRun,
   deriveUnresolvedTargetKey,
+  failInvestigationRun,
   maxSeverity,
+  requestInvestigation,
+  startInvestigation,
   type IncidentLinkedAlert,
+  type IncidentRecord,
 } from '../incident';
 import { IncidentStateConflictError } from '../incident.errors';
 
@@ -77,5 +82,73 @@ describe('Incident domain rules', () => {
         'fp-1',
       ),
     ).toBe('rule-cpu::ghost-node-01');
+  });
+
+  it('tracks investigation run lifecycle (request -> start -> complete / fail)', () => {
+    const base: IncidentRecord = {
+      incidentId: 'inc-1',
+      title: 'Test incident',
+      status: 'OPEN',
+      severity: 'HIGH',
+      derivedSeverity: 'HIGH',
+      severityOverridden: false,
+      siteId: 'site-dc-main',
+      roomId: 'room-hall-a',
+      rootAssetRef: 'workload:edge-worker',
+      assetRefs: ['workload:edge-worker'],
+      targetKeys: ['rule-1::edge-worker'],
+      alerts: [],
+      investigations: [],
+      investigationRuns: [],
+      maintenanceActivityIds: [],
+      ticketId: null,
+      recoveryObserved: false,
+      dismissReason: null,
+      resolutionSummary: null,
+      closureNote: null,
+      openedAt: new Date('2026-12-12T10:00:00Z'),
+      lastAlertAt: new Date('2026-12-12T10:00:00Z'),
+      updatedAt: new Date('2026-12-12T10:00:00Z'),
+      auditSequence: 1,
+    };
+
+    const requested = requestInvestigation(
+      base,
+      'inv-1',
+      new Date('2026-12-12T10:00:05Z'),
+    );
+    expect(requested.investigationRuns[0].status).toBe('REQUESTED');
+
+    const started = startInvestigation(
+      requested,
+      'inv-1',
+      new Date('2026-12-12T10:00:06Z'),
+    );
+    expect(started.skipped).toBe(false);
+    expect(started.incident.status).toBe('INVESTIGATING');
+    expect(started.incident.investigationRuns[0].status).toBe('RUNNING');
+
+    const completed = completeInvestigationRun(
+      started.incident,
+      'inv-1',
+      new Date('2026-12-12T10:00:30Z'),
+    );
+    expect(completed.investigationRuns[0].status).toBe('COMPLETED');
+
+    // Failure after COMPLETED does not overwrite COMPLETED
+    const afterCompleteFail = failInvestigationRun(
+      completed,
+      'inv-1',
+      'TIMED_OUT',
+      new Date('2026-12-12T10:03:00Z'),
+    );
+    expect(afterCompleteFail.updated).toBe(false);
+
+    // Non-OPEN/INVESTIGATING is skipped
+    const closed: IncidentRecord = { ...base, status: 'CLOSED' };
+    expect(
+      startInvestigation(closed, 'inv-2', new Date('2026-12-12T10:01:00Z'))
+        .skipped,
+    ).toBe(true);
   });
 });

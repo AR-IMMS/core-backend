@@ -17,6 +17,8 @@ import type {
   IncidentStatus,
   IncidentTicketDraftRecord,
   InvestigationReportRecord,
+  InvestigationRunRecord,
+  InvestigationRunStatus,
 } from '../../domain/incident';
 import {
   INCIDENT_EVENT_COUNTER_MODEL,
@@ -230,6 +232,9 @@ export class MongoIncidentStore implements IncidentStorePort {
               labels: { ...alert.labels },
             })),
             investigations: incident.investigations.map((inv) => ({ ...inv })),
+            investigationRuns: incident.investigationRuns.map((run) => ({
+              ...run,
+            })),
             maintenanceActivityIds: [...incident.maintenanceActivityIds],
             ticketId: incident.ticketId,
             recoveryObserved: incident.recoveryObserved,
@@ -398,6 +403,19 @@ function toIncidentRecord(doc: IncidentEntry): IncidentRecord {
     alerts: (doc.alerts ?? []).map(toLinkedAlert),
     investigations: (doc.investigations ??
       []) as unknown as InvestigationReportRecord[],
+    investigationRuns: (doc.investigationRuns ?? []).map((raw) => ({
+      investigationId:
+        typeof raw.investigationId === 'string' ? raw.investigationId : '',
+      status: (typeof raw.status === 'string'
+        ? raw.status
+        : 'REQUESTED') as InvestigationRunStatus,
+      requestedAt:
+        typeof raw.requestedAt === 'string'
+          ? raw.requestedAt
+          : new Date().toISOString(),
+      completedAt: typeof raw.completedAt === 'string' ? raw.completedAt : null,
+      failureCode: typeof raw.failureCode === 'string' ? raw.failureCode : null,
+    })) satisfies InvestigationRunRecord[],
     maintenanceActivityIds: doc.maintenanceActivityIds ?? [],
     ticketId: doc.ticketId ?? null,
     recoveryObserved: Boolean(doc.recoveryObserved),

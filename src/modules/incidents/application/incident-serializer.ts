@@ -34,6 +34,13 @@ export function serializeIncidentDetail(
     ),
     blast_radius_asset_refs: blastRadiusAssetRefs,
     investigations: incident.investigations,
+    investigation_runs: incident.investigationRuns.map((run) => ({
+      investigation_id: run.investigationId,
+      status: run.status,
+      requested_at: run.requestedAt,
+      completed_at: run.completedAt,
+      failure_code: run.failureCode,
+    })),
     maintenance_activity_ids: incident.maintenanceActivityIds,
   };
 }

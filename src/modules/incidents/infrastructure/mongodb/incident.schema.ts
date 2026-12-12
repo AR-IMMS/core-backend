@@ -81,6 +81,9 @@ export class IncidentEntry {
   @Prop({ required: true, type: [Object], default: [] })
   investigations!: Record<string, unknown>[];
 
+  @Prop({ required: true, type: [Object], default: [] })
+  investigationRuns!: Record<string, unknown>[];
+
   @Prop({ required: true, type: [String], default: [] })
   maintenanceActivityIds!: string[];
 
