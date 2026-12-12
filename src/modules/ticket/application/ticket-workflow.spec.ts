@@ -279,6 +279,32 @@ function setup(
 }
 
 describe('Ticket business workflow', () => {
+  it('reads catalog IDs and resolves responsibility names only after Ticket access', async () => {
+    const { workflow, byCore, directory } = setup();
+    await expect(workflow.stateCatalog(tech)).resolves.toEqual({
+      NEW: 11,
+      OPEN: 12,
+      PENDING: 13,
+      CLOSED: 14,
+    });
+    await expect(workflow.stateCatalog(admin)).rejects.toMatchObject({
+      code: 'DENIED',
+    });
+    await expect(workflow.responsibilityNames(tech, 11)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(directory.identities.getIdentity).not.toHaveBeenCalled();
+    await expect(workflow.responsibilityNames(tech, 10)).resolves.toEqual({
+      business_owner_name: actor,
+      assignee_name: 'Named Technician',
+    });
+    byCore.delete(tech);
+    await expect(workflow.responsibilityNames(actor, 10)).resolves.toEqual({
+      business_owner_name: actor,
+      assignee_name: null,
+    });
+  });
+
   it('finds eligible users by authorized name with cursor, omits missing mappings and denies other actors', async () => {
     const { workflow, byCore, directory } = setup();
     await expect(workflow.eligibleUsers(tech, '', 10)).rejects.toMatchObject({

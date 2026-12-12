@@ -8,7 +8,10 @@ Use the Core base URL for the selected environment and append `/api/v1/tickets`.
 | TECHNICIAN | `ticket:read`, `ticket:work` | Current valid Business Owner or Assignee. Work covers only the three non-terminal transitions and internal Articles. A former Assignee may lose access immediately, including access to a same-key replay. |
 | IT_ADMIN | IAM's broad catalog | Ticket denies business access on all 13 operations. |
 
-Business Owner and Assignee are separate. An assignment changes only the field sent. Core uses current resource state and IAM permissions on every request. A Technician with an invalid or missing canonical Business Owner cannot read the Ticket even when assigned. The detail DTO does not expose upstream IDs or responsibility identities. Use authorized directory data for responsibility changes and do not infer ownership from a list entry or permission alone. Treat 404 for an existing Ticket as possible loss of access and refresh the list. Avoid UI actions that the known role, capability, state or relationship cannot perform.
+Business Owner and Assignee are separate. An assignment changes only the field sent. Core uses current resource state and IAM permissions on every request. A Technician with an invalid or missing canonical Business Owner cannot read the Ticket even when assigned. The detail DTO exposes the canonical Ticket fields. The authorized read at
+`GET /api/v1/tickets/{ticket_id}/responsibilities` returns current IAM display names
+or null for an unavailable identity. Its payload contains only names. Clients
+can load the deployed lifecycle mapping from `GET /api/v1/tickets/metadata/states`. Use authorized directory data for responsibility changes and do not infer ownership from a list entry or permission alone. Treat 404 for an existing Ticket as possible loss of access and refresh the list. Avoid UI actions that the known role, capability, state or relationship cannot perform.
 
 ### Routes and readiness
 
