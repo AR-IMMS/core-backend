@@ -3,6 +3,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Reflector } from '@nestjs/core';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
 import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
@@ -428,7 +429,7 @@ describe('Public Ticket HTTP contract', () => {
     await api()
       .post('/api/v1/tickets/10/status')
       .set('Authorization', 'Bearer fixture')
-      .set('Idempotency-Key', 'valid-operation-key-01')
+      .set('Idempotency-Key', randomUUID())
       .send({ state: 'OPEN' })
       .expect(409);
   });
@@ -437,7 +438,7 @@ describe('Public Ticket HTTP contract', () => {
     await api()
       .patch('/api/v1/tickets/10/responsibilities')
       .set('Authorization', 'Bearer fixture')
-      .set('Idempotency-Key', 'valid-operation-key-01')
+      .set('Idempotency-Key', randomUUID())
       .send({ owner_id: 5 })
       .expect(400);
     await api()
@@ -449,11 +450,12 @@ describe('Public Ticket HTTP contract', () => {
   });
 
   it('TC-WF04-03/06/08: blocks unauthorized create, self-assignment and reopen before workflow dispatch', async () => {
+    const operationKey = randomUUID();
     const techCall = (method: 'post' | 'patch', path: string) =>
       api()
         [method](path)
         .set('Authorization', 'Bearer technician-fixture')
-        .set('Idempotency-Key', 'valid-operation-key-01');
+        .set('Idempotency-Key', operationKey);
     await techCall('post', '/api/v1/tickets')
       .send({
         title: 'Fixture',
@@ -478,7 +480,7 @@ describe('Public Ticket HTTP contract', () => {
     await api()
       .post('/api/v1/tickets/10/status')
       .set('Authorization', 'Bearer technician-fixture')
-      .set('Idempotency-Key', 'valid-operation-key-02')
+      .set('Idempotency-Key', randomUUID())
       .send({ state: 'CLOSED' })
       .expect(400);
     expect(transition).not.toHaveBeenCalled();
