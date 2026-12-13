@@ -225,7 +225,10 @@ export class FleetRolloutService {
           after: result.policy.desired_revision_id,
         },
         { field: 'enabled', after: result.policy.enabled },
-        { field: 'conflict_agents', after: result.conflict_agents },
+        {
+          field: 'overridden_warnings',
+          after: result.overridden_warnings.map((w) => w.agent_id),
+        },
       ],
     });
     return result;
@@ -276,7 +279,10 @@ export class FleetRolloutService {
           after: result.policy.desired_revision_id,
         },
         { field: 'enabled', after: result.policy.enabled },
-        { field: 'conflict_agents', after: result.conflict_agents },
+        {
+          field: 'overridden_warnings',
+          after: result.overridden_warnings.map((w) => w.agent_id),
+        },
       ],
     });
     return result;

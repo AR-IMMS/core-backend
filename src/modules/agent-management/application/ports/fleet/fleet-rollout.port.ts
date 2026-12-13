@@ -15,23 +15,23 @@ export interface AssignmentView {
   readonly updated_by: string;
   readonly updated_at: string;
   readonly effective_at?: string;
-  readonly drift_failures: number;
-  readonly last_drift_at?: string;
 }
 
 export interface DeploymentSummaryView {
   readonly total: number;
-  readonly pending_offline: number;
-  readonly in_progress: number;
-  readonly effective: number;
-  readonly failed: number;
+  readonly queued: number;
+  readonly dispatched: number;
   readonly skipped: number;
+  readonly pending: number;
+  readonly converged: number;
+  readonly error: number;
 }
 
 export interface DeploymentTargetView {
   readonly agent_id: string;
   readonly managed_by: string;
   readonly state: string;
+  readonly assignment_state?: string;
   readonly skip_reason?: string;
   readonly previous_revision_id?: string;
   readonly last_error?: string;
@@ -79,17 +79,23 @@ export interface PolicyView {
   readonly updated_at: string;
 }
 
+export interface PolicyOverrideWarningView {
+  readonly agent_id: string;
+  readonly winning_policy_id: string;
+  readonly winning_policy_name: string;
+}
+
 export interface PolicyEvaluationResult {
   readonly policy: PolicyView;
   readonly matched_agents: readonly string[];
-  readonly conflict_agents: readonly string[];
+  readonly overridden_warnings: readonly PolicyOverrideWarningView[];
   readonly overridden_manual_agents: readonly string[];
 }
 
 export interface PolicySummaryItemView {
   readonly policy: PolicyView;
   readonly matched_count: number;
-  readonly conflict_count: number;
+  readonly overridden_warning_count: number;
   readonly overridden_manual_count: number;
 }
 

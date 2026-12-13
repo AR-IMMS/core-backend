@@ -19,6 +19,7 @@ import {
   type ListDeploymentsResponse,
   type ListPoliciesResponse,
   type Policy,
+  type PolicyOverrideWarning,
   type ReleaseManualOwnershipResponse,
   type RollbackAgentResponse,
   type RollbackDeploymentTargetResponse,
@@ -33,6 +34,7 @@ import type {
   ListDeploymentsResult,
   ListPoliciesResult,
   PolicyEvaluationResult,
+  PolicyOverrideWarningView,
   PolicyView,
   RollbackDeploymentTargetResult,
 } from '../../application/ports/fleet/fleet-rollout.port';
@@ -340,7 +342,7 @@ export class FleetRolloutGrpcAdapter
     return {
       policy: mapPolicy(res.policy),
       matched_agents: [...res.matchedAgents],
-      conflict_agents: [...res.conflictAgents],
+      overridden_warnings: mapPolicyOverrideWarnings(res.overriddenWarnings),
       overridden_manual_agents: [...res.overriddenManualAgents],
     };
   }
@@ -375,7 +377,7 @@ export class FleetRolloutGrpcAdapter
       items: res.items.map((item) => ({
         policy: mapPolicy(item.policy),
         matched_count: item.matchedCount,
-        conflict_count: item.conflictCount,
+        overridden_warning_count: item.overriddenWarningCount,
         overridden_manual_count: item.overriddenManualCount,
       })),
       next_cursor: res.nextCursor || null,
@@ -397,7 +399,7 @@ export class FleetRolloutGrpcAdapter
     return {
       policy: mapPolicy(res.policy),
       matched_agents: [...res.matchedAgents],
-      conflict_agents: [...res.conflictAgents],
+      overridden_warnings: mapPolicyOverrideWarnings(res.overriddenWarnings),
       overridden_manual_agents: [...res.overriddenManualAgents],
     };
   }
@@ -443,7 +445,7 @@ export class FleetRolloutGrpcAdapter
     return {
       policy: mapPolicy(res.policy),
       matched_agents: [...res.matchedAgents],
-      conflict_agents: [...res.conflictAgents],
+      overridden_warnings: mapPolicyOverrideWarnings(res.overriddenWarnings),
       overridden_manual_agents: [...res.overriddenManualAgents],
     };
   }
@@ -464,8 +466,6 @@ function mapManagedBy(v: ManagedBy): string {
   switch (v) {
     case ManagedBy.MANAGED_BY_MANUAL:
       return 'MANUAL';
-    case ManagedBy.MANAGED_BY_DEPLOYMENT:
-      return 'DEPLOYMENT';
     case ManagedBy.MANAGED_BY_POLICY:
       return 'POLICY';
     default:
@@ -475,22 +475,12 @@ function mapManagedBy(v: ManagedBy): string {
 
 function mapAssignmentState(v: AssignmentState): string {
   switch (v) {
-    case AssignmentState.ASSIGNMENT_STATE_DESIRED:
-      return 'DESIRED';
-    case AssignmentState.ASSIGNMENT_STATE_RECEIVED:
-      return 'RECEIVED';
-    case AssignmentState.ASSIGNMENT_STATE_APPLYING:
-      return 'APPLYING';
-    case AssignmentState.ASSIGNMENT_STATE_APPLIED:
-      return 'APPLIED';
-    case AssignmentState.ASSIGNMENT_STATE_EFFECTIVE:
-      return 'EFFECTIVE';
-    case AssignmentState.ASSIGNMENT_STATE_FAILED:
-      return 'FAILED';
-    case AssignmentState.ASSIGNMENT_STATE_CONFLICT:
-      return 'CONFLICT';
-    case AssignmentState.ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED:
-      return 'DRIFT_RECONCILE_HALTED';
+    case AssignmentState.ASSIGNMENT_STATE_PENDING:
+      return 'PENDING';
+    case AssignmentState.ASSIGNMENT_STATE_CONVERGED:
+      return 'CONVERGED';
+    case AssignmentState.ASSIGNMENT_STATE_ERROR:
+      return 'ERROR';
     default:
       return 'UNSPECIFIED';
   }
@@ -524,14 +514,10 @@ function toProtoDeploymentStatus(v: string | undefined): DeploymentStatus {
 
 function mapTargetState(v: DeploymentTargetState): string {
   switch (v) {
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE:
-      return 'PENDING_OFFLINE';
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_IN_PROGRESS:
-      return 'IN_PROGRESS';
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_EFFECTIVE:
-      return 'EFFECTIVE';
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_FAILED:
-      return 'FAILED';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_QUEUED:
+      return 'QUEUED';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_DISPATCHED:
+      return 'DISPATCHED';
     case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_SKIPPED:
       return 'SKIPPED';
     default:
@@ -559,8 +545,6 @@ function mapAssignment(a: Assignment | undefined): AssignmentView {
     updated_by: a?.updatedBy ?? '',
     updated_at: a?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
     ...(a?.effectiveAt ? { effective_at: a.effectiveAt.toISOString() } : {}),
-    drift_failures: a?.driftFailures ?? 0,
-    ...(a?.lastDriftAt ? { last_drift_at: a.lastDriftAt.toISOString() } : {}),
   };
 }
 
@@ -569,6 +553,10 @@ function mapTarget(t: DeploymentTarget): DeploymentTargetView {
     agent_id: t.agentId,
     managed_by: mapManagedBy(t.managedBy),
     state: mapTargetState(t.state),
+    ...(t.assignmentState !== undefined &&
+    t.assignmentState !== AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED
+      ? { assignment_state: mapAssignmentState(t.assignmentState) }
+      : {}),
     ...(t.skipReason ? { skip_reason: t.skipReason } : {}),
     ...(t.previousRevisionId
       ? { previous_revision_id: t.previousRevisionId }
@@ -589,11 +577,12 @@ function mapDeployment(d: Deployment | undefined): DeploymentView {
     ),
     summary: {
       total: d?.summary?.total ?? 0,
-      pending_offline: d?.summary?.pendingOffline ?? 0,
-      in_progress: d?.summary?.inProgress ?? 0,
-      effective: d?.summary?.effective ?? 0,
-      failed: d?.summary?.failed ?? 0,
+      queued: d?.summary?.queued ?? 0,
+      dispatched: d?.summary?.dispatched ?? 0,
       skipped: d?.summary?.skipped ?? 0,
+      pending: d?.summary?.pending ?? 0,
+      converged: d?.summary?.converged ?? 0,
+      error: d?.summary?.error ?? 0,
     },
     targets: (d?.targets ?? []).map(mapTarget),
     created_by: d?.createdBy ?? '',
@@ -611,16 +600,27 @@ function mapDeploymentSummaryItem(d: DeploymentSummaryItem): DeploymentView {
     status: mapDeploymentStatus(d.status),
     summary: {
       total: d.summary?.total ?? 0,
-      pending_offline: d.summary?.pendingOffline ?? 0,
-      in_progress: d.summary?.inProgress ?? 0,
-      effective: d.summary?.effective ?? 0,
-      failed: d.summary?.failed ?? 0,
+      queued: d.summary?.queued ?? 0,
+      dispatched: d.summary?.dispatched ?? 0,
       skipped: d.summary?.skipped ?? 0,
+      pending: d.summary?.pending ?? 0,
+      converged: d.summary?.converged ?? 0,
+      error: d.summary?.error ?? 0,
     },
     created_by: d.createdBy,
     created_at: d.createdAt?.toISOString() ?? new Date(0).toISOString(),
     updated_at: d.updatedAt?.toISOString() ?? new Date(0).toISOString(),
   };
+}
+
+function mapPolicyOverrideWarnings(
+  warnings: readonly PolicyOverrideWarning[] | undefined,
+): PolicyOverrideWarningView[] {
+  return (warnings ?? []).map((w) => ({
+    agent_id: w.agentId,
+    winning_policy_id: w.winningPolicyId,
+    winning_policy_name: w.winningPolicyName,
+  }));
 }
 
 function mapPolicy(p: Policy | undefined): PolicyView {
