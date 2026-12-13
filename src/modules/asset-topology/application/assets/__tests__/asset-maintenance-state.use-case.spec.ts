@@ -1,12 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Jest call records and generic UoW callback use dynamic mock signatures. */
 
-import type { AgentNodeEnrollmentGate } from '@modules/agent-management/contracts';
 import { Asset } from '../../../domain/asset/asset';
-import type { NodeLifecycleOperation } from '../../lifecycle/node-lifecycle-operation.port';
-import type { NodeLifecycleOrchestrator } from '../../lifecycle/node-lifecycle-orchestrator';
 import { ChangeAssetMaintenanceStateUseCase } from '../asset-maintenance-state.use-case';
-
-type LifecycleInput = Parameters<NodeLifecycleOrchestrator['execute']>[0];
 
 describe('ChangeAssetMaintenanceStateUseCase', () => {
   const context = {} as never;
@@ -24,20 +19,13 @@ describe('ChangeAssetMaintenanceStateUseCase', () => {
   let outbox: { append: jest.Mock };
   let unitOfWork: { run: jest.Mock };
 
-  const bindings = { matchesActiveBindingForNode: jest.fn() };
-  const placements = { findActiveByAsset: jest.fn() };
-  const lifecycle = { execute: jest.fn() };
-
   function create() {
     return new ChangeAssetMaintenanceStateUseCase(
       assets as never,
+      unitOfWork as never,
       outbox as never,
       now,
       () => 'fact-1',
-      lifecycle as never,
-      {} as never,
-      bindings as never,
-      placements as never,
     );
   }
 
@@ -60,43 +48,6 @@ describe('ChangeAssetMaintenanceStateUseCase', () => {
     unitOfWork = {
       run: jest.fn((callback) => callback(context)),
     };
-
-    bindings.matchesActiveBindingForNode.mockResolvedValue(true);
-    placements.findActiveByAsset.mockResolvedValue({
-      id: 'placement',
-    });
-
-    lifecycle.execute.mockImplementation(async (input: LifecycleInput) => {
-      const operationId = input.operationId ?? 'operation-1';
-
-      const gate: AgentNodeEnrollmentGate = {
-        nodeId: input.nodeId,
-        operationId,
-        version: 1,
-        previousState: 'OPEN',
-        activeBinding: null,
-      };
-
-      const operation: NodeLifecycleOperation = {
-        operationId,
-        nodeId: input.nodeId,
-        action: input.action,
-        actorId: input.actor.id,
-        idempotencyHash: null,
-        fingerprint: 'test-fingerprint',
-        stage: 'CORE_CHANGE_PENDING',
-        gate,
-        createdAt: now(),
-        updatedAt: now(),
-        ...(input.maintenanceIntent
-          ? { maintenanceIntent: input.maintenanceIntent }
-          : {}),
-      };
-
-      await unitOfWork.run((ctx: never) =>
-        input.change(ctx, operation, input.actor),
-      );
-    });
   });
 
   it('persists and audits the state transition atomically with actor and source', async () => {
@@ -154,16 +105,6 @@ describe('ChangeAssetMaintenanceStateUseCase', () => {
 
     expect(assets.save).not.toHaveBeenCalled();
     expect(outbox.append).not.toHaveBeenCalled();
-  });
-
-  it('rejects an unsynchronized generation without mutating the asset', async () => {
-    bindings.matchesActiveBindingForNode.mockResolvedValue(false);
-
-    await expect(
-      create().requestMaintenanceStateChange(request, actor),
-    ).rejects.toThrow('Fleet and Core binding generations must match');
-
-    expect(assets.save).not.toHaveBeenCalled();
   });
 
   it('rejects a state change for an unknown Asset', async () => {
