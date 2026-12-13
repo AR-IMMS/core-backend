@@ -169,24 +169,13 @@ paths:
         schema: { type: string, minLength: 1, maxLength: 128 }
     post:
       operationId: retireAsset
-      summary: Retire an unassigned Asset (cascades active Fleet Agent unlink)
-      description: Retires an ACTIVE, unmapped Asset. If an active Fleet-managed Agent is linked, Core coordinates a durable Fleet unlink before committing retirement; if no Agent is linked, Core executes via Fast-Path without gating Fleet.
+      summary: Retire an unassigned Asset and revoke any active Fleet Agent binding
+      description: Retires an ACTIVE, unmapped Asset inside a MongoDB transaction. If an active Fleet binding exists, Core revokes it locally, clears agent_id, and appends a FleetAgentRevoked outbox event delivered asynchronously via NATS JetStream.
       security:
         - HumanAccessToken: []
       x-required-permissions: [asset:manage]
       x-required-role: IT_ADMIN
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          description: Optional transition key. Existing clients may omit it; pending operations can be retried by operation_id.
-          schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
-        '202':
-          description: Coordinated Agent unlink cascade accepted and in progress.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/CascadeAcceptedResponse' }
         '204':
           description: Asset retired or already retired.
         '400': { $ref: ../baseline.yaml#/components/responses/Problem }
@@ -205,93 +194,14 @@ paths:
     post:
       operationId: unretireAsset
       summary: Restore a retired Asset to ACTIVE
-      description: Restores Asset lifecycle state to ACTIVE. The Node enrollment gate remains closed until a separately authorized gate operation opens it.
+      description: Restores Asset lifecycle state to ACTIVE.
       security:
         - HumanAccessToken: []
       x-required-permissions: [asset:manage]
       x-required-role: IT_ADMIN
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
         '204': { description: Asset restored; no response body. }
         '400': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '503': { $ref: ../baseline.yaml#/components/responses/Problem }
-
-  /api/v1/asset-topology/node-lifecycle-operations:
-    get:
-      operationId: listPendingNodeLifecycleOperations
-      summary: List pending Node retirement and unassignment operations
-      security:
-        - HumanAccessToken: []
-      x-required-permissions: [asset:manage]
-      x-required-role: IT_ADMIN
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
-          description: Maximum number of pending operations to return (1–100).
-        - name: cursor
-          in: query
-          required: false
-          schema: { type: string, minLength: 1, maxLength: 512 }
-          description: Opaque cursor returned by the previous page.
-        - name: stage
-          in: query
-          required: false
-          schema:
-            type: string
-            enum:
-              - GATE_CLOSE_PENDING
-              - PENDING_CASCADE
-              - RECONCILE_HOLD
-              - CORE_CHANGE_PENDING
-              - COMMIT_PENDING_GATE_FINALIZE
-              - ABORT_PENDING_GATE_RESTORE
-          description: Filter pending operations by their current lifecycle stage.
-        - name: node_id
-          in: query
-          required: false
-          schema: { type: string, minLength: 1, maxLength: 128 }
-          description: Filter pending operations for one Node.
-      responses:
-        '200':
-          description: Cursor-paginated pending operations without secrets or caller supplied identity, in the standard response envelope.
-          content:
-            application/json:
-              schema:
-                { $ref: '#/components/schemas/NodeLifecycleOperationsResponse' }
-        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
-        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
-  /api/v1/asset-topology/node-lifecycle-operations/{operation_id}/retry:
-    parameters:
-      - name: operation_id
-        in: path
-        required: true
-        schema: { type: string, minLength: 1, maxLength: 128 }
-    post:
-      operationId: retryNodeLifecycleOperationById
-      summary: Retry a pending Node lifecycle operation using the same Fleet operation ID
-      security:
-        - HumanAccessToken: []
-      x-required-permissions: [asset:manage]
-      x-required-role: IT_ADMIN
-      responses:
-        '200':
-          description: Current durable operation status in the standard response envelope.
-          content:
-            application/json:
-              schema:
-                { $ref: '#/components/schemas/NodeLifecycleOperationResponse' }
         '401': { $ref: ../baseline.yaml#/components/responses/Problem }
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
         '404': { $ref: ../baseline.yaml#/components/responses/Problem }
@@ -373,24 +283,13 @@ paths:
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
     delete:
       operationId: unmapAsset
-      summary: Unmap an Asset, retain placement history, and cascade-unlink any active Fleet Agent
-      description: Unmaps an active placement. If an active Fleet-managed Agent is linked, Core coordinates a durable Fleet unlink before closing the placement; if no Agent is linked, Core executes via Fast-Path without gating Fleet.
+      summary: Unmap an Asset while retaining placement history and revoking any active Fleet Agent binding
+      description: Unmaps an active placement inside a MongoDB transaction. If an active Fleet binding exists, Core revokes it locally, clears agent_id, and appends a FleetAgentRevoked outbox event delivered asynchronously via NATS JetStream.
       security:
         - HumanAccessToken: []
       x-required-permissions: [asset:manage]
       x-required-role: IT_ADMIN
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          description: Optional transition key. Existing clients may omit it; pending operations can be retried by operation_id.
-          schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
-        '202':
-          description: Coordinated Agent unlink cascade accepted and in progress.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/CascadeAcceptedResponse' }
         '204': { description: Asset unmapped. }
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
         '503': { $ref: ../baseline.yaml#/components/responses/Problem }
@@ -428,23 +327,12 @@ paths:
         schema: { type: string, minLength: 1, maxLength: 128 }
     delete:
       operationId: purgeAsset
-      summary: Permanently delete an unplaced Asset (cascades active Fleet Agent unlink)
-      description: Deletes the Asset record while retaining Audit Facts, QR history, and Asset placement history. Deterministic preconditions (not in maintenance, no active placement, no active QR mapping, no pending lifecycle operation) are checked before triggering unlink. If an active Fleet-managed Agent is linked, Core coordinates a durable Fleet unlink first; if no Agent is linked, Core executes via Fast-Path.
+      summary: Permanently delete an unplaced Asset and revoke any active Fleet Agent binding
+      description: Deletes the Asset record while retaining Audit Facts, QR history, and Asset placement history inside a MongoDB transaction. If an active Fleet binding or pending invitation exists, Core emits a FleetAgentRevoked outbox event delivered asynchronously via NATS JetStream.
       security: [{ HumanAccessToken: [] }]
       x-required-permissions: [asset:manage]
       x-required-role: IT_ADMIN
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          description: Optional transition key. Existing clients may omit it; pending operations can be retried by operation_id.
-          schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
-        '202':
-          description: Coordinated Agent unlink cascade accepted and in progress.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/CascadeAcceptedResponse' }
         '204': { description: Asset permanently deleted; no response body. }
         '401': { $ref: ../baseline.yaml#/components/responses/Problem }
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
@@ -1317,47 +1205,6 @@ components:
         type: string
         minLength: 1
         maxLength: 128
-    NodeLifecycleOperation:
-      type: object
-      required: [operation_id, node_id, action, stage, created_at, updated_at]
-      properties:
-        operation_id: { type: string }
-        node_id: { type: string }
-        action:
-          {
-            type: string,
-            enum:
-              [RETIRE, UNRETIRE, UNMAP, PURGE, ENTER_MAINTENANCE, EXIT_MAINTENANCE],
-          }
-        stage:
-          {
-            type: string,
-            enum:
-              [
-                GATE_CLOSE_PENDING,
-                PENDING_CASCADE,
-                RECONCILE_HOLD,
-                CORE_CHANGE_PENDING,
-                COMMIT_PENDING_GATE_FINALIZE,
-                ABORT_PENDING_GATE_RESTORE,
-                COMPLETE,
-              ],
-          }
-        error_code: { type: string }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-    CascadeAcceptedResponse:
-      type: object
-      required: [data, meta]
-      properties:
-        data:
-          type: object
-          required: [operation_id, stage, retry_url]
-          properties:
-            operation_id: { type: string }
-            stage: { type: string, enum: [PENDING_CASCADE, RECONCILE_HOLD] }
-            retry_url: { type: string }
-        meta: { $ref: ../baseline.yaml#/components/schemas/ApiMeta }
     Asset:
       type: object
       required:
@@ -1656,30 +1503,6 @@ components:
           type: array
           items: {}
         meta: { $ref: '#/components/schemas/Meta' }
-    NodeLifecycleOperationsResponse:
-      allOf:
-        - $ref: '#/components/schemas/SingleResponse'
-        - type: object
-          properties:
-            data:
-              type: object
-              required: [items, pagination]
-              properties:
-                items:
-                  type: array
-                  items: { $ref: '#/components/schemas/NodeLifecycleOperation' }
-                pagination:
-                  type: object
-                  required: [type, next_cursor]
-                  properties:
-                    type: { type: string, enum: [cursor] }
-                    next_cursor: { type: [string, 'null'] }
-    NodeLifecycleOperationResponse:
-      allOf:
-        - $ref: '#/components/schemas/SingleResponse'
-        - type: object
-          properties:
-            data: { $ref: '#/components/schemas/NodeLifecycleOperation' }
     RackEnvelope:
       allOf:
         - $ref: '#/components/schemas/SingleResponse'

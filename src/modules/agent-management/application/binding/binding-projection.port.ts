@@ -38,6 +38,10 @@ export interface BindingProjectionPort {
     input: RevokeBindingInput,
     context: UnitOfWorkContext,
   ): Promise<BindingRevocationResult>;
+  revokeActive?(
+    input: { readonly bindingId: string; readonly revokedAt: Date },
+    context: UnitOfWorkContext,
+  ): Promise<'REVOKED' | 'ALREADY_REVOKED' | 'NOT_FOUND'>;
 }
 
 export const BINDING_PROJECTION_PORT = Symbol('BINDING_PROJECTION_PORT');

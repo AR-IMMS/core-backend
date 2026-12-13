@@ -257,7 +257,7 @@ export class FleetRolloutController {
       return {
         ...res.policy,
         matched_agents: res.matched_agents,
-        conflict_agents: res.conflict_agents,
+        overridden_warnings: res.overridden_warnings,
         overridden_manual_agents: res.overridden_manual_agents,
       };
     });
@@ -285,7 +285,7 @@ export class FleetRolloutController {
 
   @Get('policies/:policyId')
   @RequirePermissions('fleet:read')
-  @ApiOperation({ summary: 'Read one Policy and matched/conflict breakdown' })
+  @ApiOperation({ summary: 'Read one Policy and matched/override breakdown' })
   getPolicy(
     @Param() params: PolicyIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -299,7 +299,7 @@ export class FleetRolloutController {
       return {
         ...res.policy,
         matched_agents: res.matched_agents,
-        conflict_agents: res.conflict_agents,
+        overridden_warnings: res.overridden_warnings,
         overridden_manual_agents: res.overridden_manual_agents,
       };
     });

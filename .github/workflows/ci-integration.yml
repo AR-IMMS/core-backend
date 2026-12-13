@@ -28,8 +28,11 @@ jobs:
         run: |
           set -euo pipefail
           for script in test/*.integration.ts; do
-            # These two scripts are already exercised by the Jest E2E wrappers.
-            case "$script" in test/iam-provisioning.integration.ts|test/platform-events.integration.ts) continue ;; esac
+            # These scripts are already exercised by the Jest E2E wrappers.
+            case "$script" in
+              test/iam-provisioning.integration.ts|test/platform-events.integration.ts|test/asset-graph-monitoring.integration.ts|test/incident-lifecycle.integration.ts|test/incident-investigation.integration.ts)
+                continue ;;
+            esac
             echo "Running $script"
             pnpm exec ts-node -r tsconfig-paths/register "$script"
           done

@@ -25,8 +25,7 @@ export const protobufPackage = 'arimms.fleet.rollout.v1';
 export enum ManagedBy {
   MANAGED_BY_UNSPECIFIED = 0,
   MANAGED_BY_MANUAL = 1,
-  MANAGED_BY_DEPLOYMENT = 2,
-  MANAGED_BY_POLICY = 3,
+  MANAGED_BY_POLICY = 2,
   UNRECOGNIZED = -1,
 }
 
@@ -39,9 +38,6 @@ export function managedByFromJSON(object: any): ManagedBy {
     case 'MANAGED_BY_MANUAL':
       return ManagedBy.MANAGED_BY_MANUAL;
     case 2:
-    case 'MANAGED_BY_DEPLOYMENT':
-      return ManagedBy.MANAGED_BY_DEPLOYMENT;
-    case 3:
     case 'MANAGED_BY_POLICY':
       return ManagedBy.MANAGED_BY_POLICY;
     case -1:
@@ -57,8 +53,6 @@ export function managedByToJSON(object: ManagedBy): string {
       return 'MANAGED_BY_UNSPECIFIED';
     case ManagedBy.MANAGED_BY_MANUAL:
       return 'MANAGED_BY_MANUAL';
-    case ManagedBy.MANAGED_BY_DEPLOYMENT:
-      return 'MANAGED_BY_DEPLOYMENT';
     case ManagedBy.MANAGED_BY_POLICY:
       return 'MANAGED_BY_POLICY';
     case ManagedBy.UNRECOGNIZED:
@@ -69,14 +63,9 @@ export function managedByToJSON(object: ManagedBy): string {
 
 export enum AssignmentState {
   ASSIGNMENT_STATE_UNSPECIFIED = 0,
-  ASSIGNMENT_STATE_DESIRED = 1,
-  ASSIGNMENT_STATE_RECEIVED = 2,
-  ASSIGNMENT_STATE_APPLYING = 3,
-  ASSIGNMENT_STATE_APPLIED = 4,
-  ASSIGNMENT_STATE_EFFECTIVE = 5,
-  ASSIGNMENT_STATE_FAILED = 6,
-  ASSIGNMENT_STATE_CONFLICT = 7,
-  ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED = 8,
+  ASSIGNMENT_STATE_PENDING = 1,
+  ASSIGNMENT_STATE_CONVERGED = 2,
+  ASSIGNMENT_STATE_ERROR = 3,
   UNRECOGNIZED = -1,
 }
 
@@ -86,29 +75,14 @@ export function assignmentStateFromJSON(object: any): AssignmentState {
     case 'ASSIGNMENT_STATE_UNSPECIFIED':
       return AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED;
     case 1:
-    case 'ASSIGNMENT_STATE_DESIRED':
-      return AssignmentState.ASSIGNMENT_STATE_DESIRED;
+    case 'ASSIGNMENT_STATE_PENDING':
+      return AssignmentState.ASSIGNMENT_STATE_PENDING;
     case 2:
-    case 'ASSIGNMENT_STATE_RECEIVED':
-      return AssignmentState.ASSIGNMENT_STATE_RECEIVED;
+    case 'ASSIGNMENT_STATE_CONVERGED':
+      return AssignmentState.ASSIGNMENT_STATE_CONVERGED;
     case 3:
-    case 'ASSIGNMENT_STATE_APPLYING':
-      return AssignmentState.ASSIGNMENT_STATE_APPLYING;
-    case 4:
-    case 'ASSIGNMENT_STATE_APPLIED':
-      return AssignmentState.ASSIGNMENT_STATE_APPLIED;
-    case 5:
-    case 'ASSIGNMENT_STATE_EFFECTIVE':
-      return AssignmentState.ASSIGNMENT_STATE_EFFECTIVE;
-    case 6:
-    case 'ASSIGNMENT_STATE_FAILED':
-      return AssignmentState.ASSIGNMENT_STATE_FAILED;
-    case 7:
-    case 'ASSIGNMENT_STATE_CONFLICT':
-      return AssignmentState.ASSIGNMENT_STATE_CONFLICT;
-    case 8:
-    case 'ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED':
-      return AssignmentState.ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED;
+    case 'ASSIGNMENT_STATE_ERROR':
+      return AssignmentState.ASSIGNMENT_STATE_ERROR;
     case -1:
     case 'UNRECOGNIZED':
     default:
@@ -120,22 +94,12 @@ export function assignmentStateToJSON(object: AssignmentState): string {
   switch (object) {
     case AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED:
       return 'ASSIGNMENT_STATE_UNSPECIFIED';
-    case AssignmentState.ASSIGNMENT_STATE_DESIRED:
-      return 'ASSIGNMENT_STATE_DESIRED';
-    case AssignmentState.ASSIGNMENT_STATE_RECEIVED:
-      return 'ASSIGNMENT_STATE_RECEIVED';
-    case AssignmentState.ASSIGNMENT_STATE_APPLYING:
-      return 'ASSIGNMENT_STATE_APPLYING';
-    case AssignmentState.ASSIGNMENT_STATE_APPLIED:
-      return 'ASSIGNMENT_STATE_APPLIED';
-    case AssignmentState.ASSIGNMENT_STATE_EFFECTIVE:
-      return 'ASSIGNMENT_STATE_EFFECTIVE';
-    case AssignmentState.ASSIGNMENT_STATE_FAILED:
-      return 'ASSIGNMENT_STATE_FAILED';
-    case AssignmentState.ASSIGNMENT_STATE_CONFLICT:
-      return 'ASSIGNMENT_STATE_CONFLICT';
-    case AssignmentState.ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED:
-      return 'ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED';
+    case AssignmentState.ASSIGNMENT_STATE_PENDING:
+      return 'ASSIGNMENT_STATE_PENDING';
+    case AssignmentState.ASSIGNMENT_STATE_CONVERGED:
+      return 'ASSIGNMENT_STATE_CONVERGED';
+    case AssignmentState.ASSIGNMENT_STATE_ERROR:
+      return 'ASSIGNMENT_STATE_ERROR';
     case AssignmentState.UNRECOGNIZED:
     default:
       return 'UNRECOGNIZED';
@@ -189,11 +153,9 @@ export function deploymentStatusToJSON(object: DeploymentStatus): string {
 
 export enum DeploymentTargetState {
   DEPLOYMENT_TARGET_STATE_UNSPECIFIED = 0,
-  DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE = 1,
-  DEPLOYMENT_TARGET_STATE_IN_PROGRESS = 2,
-  DEPLOYMENT_TARGET_STATE_EFFECTIVE = 3,
-  DEPLOYMENT_TARGET_STATE_FAILED = 4,
-  DEPLOYMENT_TARGET_STATE_SKIPPED = 5,
+  DEPLOYMENT_TARGET_STATE_QUEUED = 1,
+  DEPLOYMENT_TARGET_STATE_DISPATCHED = 2,
+  DEPLOYMENT_TARGET_STATE_SKIPPED = 3,
   UNRECOGNIZED = -1,
 }
 
@@ -205,18 +167,12 @@ export function deploymentTargetStateFromJSON(
     case 'DEPLOYMENT_TARGET_STATE_UNSPECIFIED':
       return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_UNSPECIFIED;
     case 1:
-    case 'DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE':
-      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE;
+    case 'DEPLOYMENT_TARGET_STATE_QUEUED':
+      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_QUEUED;
     case 2:
-    case 'DEPLOYMENT_TARGET_STATE_IN_PROGRESS':
-      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_IN_PROGRESS;
+    case 'DEPLOYMENT_TARGET_STATE_DISPATCHED':
+      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_DISPATCHED;
     case 3:
-    case 'DEPLOYMENT_TARGET_STATE_EFFECTIVE':
-      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_EFFECTIVE;
-    case 4:
-    case 'DEPLOYMENT_TARGET_STATE_FAILED':
-      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_FAILED;
-    case 5:
     case 'DEPLOYMENT_TARGET_STATE_SKIPPED':
       return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_SKIPPED;
     case -1:
@@ -232,14 +188,10 @@ export function deploymentTargetStateToJSON(
   switch (object) {
     case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_UNSPECIFIED:
       return 'DEPLOYMENT_TARGET_STATE_UNSPECIFIED';
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE:
-      return 'DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE';
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_IN_PROGRESS:
-      return 'DEPLOYMENT_TARGET_STATE_IN_PROGRESS';
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_EFFECTIVE:
-      return 'DEPLOYMENT_TARGET_STATE_EFFECTIVE';
-    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_FAILED:
-      return 'DEPLOYMENT_TARGET_STATE_FAILED';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_QUEUED:
+      return 'DEPLOYMENT_TARGET_STATE_QUEUED';
+    case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_DISPATCHED:
+      return 'DEPLOYMENT_TARGET_STATE_DISPATCHED';
     case DeploymentTargetState.DEPLOYMENT_TARGET_STATE_SKIPPED:
       return 'DEPLOYMENT_TARGET_STATE_SKIPPED';
     case DeploymentTargetState.UNRECOGNIZED:
@@ -263,8 +215,6 @@ export interface Assignment {
   updatedBy: string;
   updatedAt?: Date | undefined;
   effectiveAt?: Date | undefined;
-  driftFailures: number;
-  lastDriftAt?: Date | undefined;
 }
 
 export interface AssignAgentRequest {
@@ -306,11 +256,12 @@ export interface ReleaseManualOwnershipResponse {
 
 export interface DeploymentSummary {
   total: number;
-  pendingOffline: number;
-  inProgress: number;
-  effective: number;
-  failed: number;
+  queued: number;
+  dispatched: number;
   skipped: number;
+  pending: number;
+  converged: number;
+  error: number;
 }
 
 export interface DeploymentTarget {
@@ -321,6 +272,7 @@ export interface DeploymentTarget {
   previousRevisionId: string;
   lastError: string;
   updatedAt?: Date | undefined;
+  assignmentState: AssignmentState;
 }
 
 export interface Deployment {
@@ -413,10 +365,16 @@ export interface Policy_SelectorEntry {
   value: string;
 }
 
+export interface PolicyOverrideWarning {
+  agentId: string;
+  winningPolicyId: string;
+  winningPolicyName: string;
+}
+
 export interface PolicySummaryItem {
   policy?: Policy | undefined;
   matchedCount: number;
-  conflictCount: number;
+  overriddenWarningCount: number;
   overriddenManualCount: number;
 }
 
@@ -439,7 +397,7 @@ export interface CreatePolicyRequest_SelectorEntry {
 export interface CreatePolicyResponse {
   policy?: Policy | undefined;
   matchedAgents: string[];
-  conflictAgents: string[];
+  overriddenWarnings: PolicyOverrideWarning[];
   overriddenManualAgents: string[];
 }
 
@@ -461,7 +419,7 @@ export interface GetPolicyRequest {
 export interface GetPolicyResponse {
   policy?: Policy | undefined;
   matchedAgents: string[];
-  conflictAgents: string[];
+  overriddenWarnings: PolicyOverrideWarning[];
   overriddenManualAgents: string[];
 }
 
@@ -485,7 +443,7 @@ export interface UpdatePolicyRequest_SelectorEntry {
 export interface UpdatePolicyResponse {
   policy?: Policy | undefined;
   matchedAgents: string[];
-  conflictAgents: string[];
+  overriddenWarnings: PolicyOverrideWarning[];
   overriddenManualAgents: string[];
 }
 
@@ -511,8 +469,6 @@ function createBaseAssignment(): Assignment {
     updatedBy: '',
     updatedAt: undefined,
     effectiveAt: undefined,
-    driftFailures: 0,
-    lastDriftAt: undefined,
   };
 }
 
@@ -567,15 +523,6 @@ export const Assignment: MessageFns<Assignment> = {
       Timestamp.encode(
         toTimestamp(message.effectiveAt),
         writer.uint32(114).fork(),
-      ).join();
-    }
-    if (message.driftFailures !== 0) {
-      writer.uint32(120).uint32(message.driftFailures);
-    }
-    if (message.lastDriftAt !== undefined) {
-      Timestamp.encode(
-        toTimestamp(message.lastDriftAt),
-        writer.uint32(130).fork(),
       ).join();
     }
     return writer;
@@ -705,24 +652,6 @@ export const Assignment: MessageFns<Assignment> = {
           );
           continue;
         }
-        case 15: {
-          if (tag !== 120) {
-            break;
-          }
-
-          message.driftFailures = reader.uint32();
-          continue;
-        }
-        case 16: {
-          if (tag !== 130) {
-            break;
-          }
-
-          message.lastDriftAt = fromTimestamp(
-            Timestamp.decode(reader, reader.uint32()),
-          );
-          continue;
-        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -769,12 +698,6 @@ export const Assignment: MessageFns<Assignment> = {
         : undefined,
       effectiveAt: isSet(object.effectiveAt)
         ? fromJsonTimestamp(object.effectiveAt)
-        : undefined,
-      driftFailures: isSet(object.driftFailures)
-        ? globalThis.Number(object.driftFailures)
-        : 0,
-      lastDriftAt: isSet(object.lastDriftAt)
-        ? fromJsonTimestamp(object.lastDriftAt)
         : undefined,
     };
   },
@@ -823,12 +746,6 @@ export const Assignment: MessageFns<Assignment> = {
     if (message.effectiveAt !== undefined) {
       obj.effectiveAt = message.effectiveAt.toISOString();
     }
-    if (message.driftFailures !== 0) {
-      obj.driftFailures = Math.round(message.driftFailures);
-    }
-    if (message.lastDriftAt !== undefined) {
-      obj.lastDriftAt = message.lastDriftAt.toISOString();
-    }
     return obj;
   },
 
@@ -853,8 +770,6 @@ export const Assignment: MessageFns<Assignment> = {
     message.updatedBy = object.updatedBy ?? '';
     message.updatedAt = object.updatedAt ?? undefined;
     message.effectiveAt = object.effectiveAt ?? undefined;
-    message.driftFailures = object.driftFailures ?? 0;
-    message.lastDriftAt = object.lastDriftAt ?? undefined;
     return message;
   },
 };
@@ -1542,11 +1457,12 @@ export const ReleaseManualOwnershipResponse: MessageFns<ReleaseManualOwnershipRe
 function createBaseDeploymentSummary(): DeploymentSummary {
   return {
     total: 0,
-    pendingOffline: 0,
-    inProgress: 0,
-    effective: 0,
-    failed: 0,
+    queued: 0,
+    dispatched: 0,
     skipped: 0,
+    pending: 0,
+    converged: 0,
+    error: 0,
   };
 }
 
@@ -1558,20 +1474,23 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
     if (message.total !== 0) {
       writer.uint32(8).uint32(message.total);
     }
-    if (message.pendingOffline !== 0) {
-      writer.uint32(16).uint32(message.pendingOffline);
+    if (message.queued !== 0) {
+      writer.uint32(16).uint32(message.queued);
     }
-    if (message.inProgress !== 0) {
-      writer.uint32(24).uint32(message.inProgress);
-    }
-    if (message.effective !== 0) {
-      writer.uint32(32).uint32(message.effective);
-    }
-    if (message.failed !== 0) {
-      writer.uint32(40).uint32(message.failed);
+    if (message.dispatched !== 0) {
+      writer.uint32(24).uint32(message.dispatched);
     }
     if (message.skipped !== 0) {
-      writer.uint32(48).uint32(message.skipped);
+      writer.uint32(32).uint32(message.skipped);
+    }
+    if (message.pending !== 0) {
+      writer.uint32(40).uint32(message.pending);
+    }
+    if (message.converged !== 0) {
+      writer.uint32(48).uint32(message.converged);
+    }
+    if (message.error !== 0) {
+      writer.uint32(56).uint32(message.error);
     }
     return writer;
   },
@@ -1597,7 +1516,7 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
             break;
           }
 
-          message.pendingOffline = reader.uint32();
+          message.queued = reader.uint32();
           continue;
         }
         case 3: {
@@ -1605,7 +1524,7 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
             break;
           }
 
-          message.inProgress = reader.uint32();
+          message.dispatched = reader.uint32();
           continue;
         }
         case 4: {
@@ -1613,7 +1532,7 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
             break;
           }
 
-          message.effective = reader.uint32();
+          message.skipped = reader.uint32();
           continue;
         }
         case 5: {
@@ -1621,7 +1540,7 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
             break;
           }
 
-          message.failed = reader.uint32();
+          message.pending = reader.uint32();
           continue;
         }
         case 6: {
@@ -1629,7 +1548,15 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
             break;
           }
 
-          message.skipped = reader.uint32();
+          message.converged = reader.uint32();
+          continue;
+        }
+        case 7: {
+          if (tag !== 56) {
+            break;
+          }
+
+          message.error = reader.uint32();
           continue;
         }
       }
@@ -1644,17 +1571,16 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
   fromJSON(object: any): DeploymentSummary {
     return {
       total: isSet(object.total) ? globalThis.Number(object.total) : 0,
-      pendingOffline: isSet(object.pendingOffline)
-        ? globalThis.Number(object.pendingOffline)
+      queued: isSet(object.queued) ? globalThis.Number(object.queued) : 0,
+      dispatched: isSet(object.dispatched)
+        ? globalThis.Number(object.dispatched)
         : 0,
-      inProgress: isSet(object.inProgress)
-        ? globalThis.Number(object.inProgress)
-        : 0,
-      effective: isSet(object.effective)
-        ? globalThis.Number(object.effective)
-        : 0,
-      failed: isSet(object.failed) ? globalThis.Number(object.failed) : 0,
       skipped: isSet(object.skipped) ? globalThis.Number(object.skipped) : 0,
+      pending: isSet(object.pending) ? globalThis.Number(object.pending) : 0,
+      converged: isSet(object.converged)
+        ? globalThis.Number(object.converged)
+        : 0,
+      error: isSet(object.error) ? globalThis.Number(object.error) : 0,
     };
   },
 
@@ -1663,20 +1589,23 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
     if (message.total !== 0) {
       obj.total = Math.round(message.total);
     }
-    if (message.pendingOffline !== 0) {
-      obj.pendingOffline = Math.round(message.pendingOffline);
+    if (message.queued !== 0) {
+      obj.queued = Math.round(message.queued);
     }
-    if (message.inProgress !== 0) {
-      obj.inProgress = Math.round(message.inProgress);
-    }
-    if (message.effective !== 0) {
-      obj.effective = Math.round(message.effective);
-    }
-    if (message.failed !== 0) {
-      obj.failed = Math.round(message.failed);
+    if (message.dispatched !== 0) {
+      obj.dispatched = Math.round(message.dispatched);
     }
     if (message.skipped !== 0) {
       obj.skipped = Math.round(message.skipped);
+    }
+    if (message.pending !== 0) {
+      obj.pending = Math.round(message.pending);
+    }
+    if (message.converged !== 0) {
+      obj.converged = Math.round(message.converged);
+    }
+    if (message.error !== 0) {
+      obj.error = Math.round(message.error);
     }
     return obj;
   },
@@ -1691,11 +1620,12 @@ export const DeploymentSummary: MessageFns<DeploymentSummary> = {
   ): DeploymentSummary {
     const message = createBaseDeploymentSummary();
     message.total = object.total ?? 0;
-    message.pendingOffline = object.pendingOffline ?? 0;
-    message.inProgress = object.inProgress ?? 0;
-    message.effective = object.effective ?? 0;
-    message.failed = object.failed ?? 0;
+    message.queued = object.queued ?? 0;
+    message.dispatched = object.dispatched ?? 0;
     message.skipped = object.skipped ?? 0;
+    message.pending = object.pending ?? 0;
+    message.converged = object.converged ?? 0;
+    message.error = object.error ?? 0;
     return message;
   },
 };
@@ -1709,6 +1639,7 @@ function createBaseDeploymentTarget(): DeploymentTarget {
     previousRevisionId: '',
     lastError: '',
     updatedAt: undefined,
+    assignmentState: 0,
   };
 }
 
@@ -1740,6 +1671,9 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
         toTimestamp(message.updatedAt),
         writer.uint32(58).fork(),
       ).join();
+    }
+    if (message.assignmentState !== 0) {
+      writer.uint32(64).int32(message.assignmentState);
     }
     return writer;
   },
@@ -1810,6 +1744,14 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
           );
           continue;
         }
+        case 8: {
+          if (tag !== 64) {
+            break;
+          }
+
+          message.assignmentState = reader.int32() as any;
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1840,6 +1782,9 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
       updatedAt: isSet(object.updatedAt)
         ? fromJsonTimestamp(object.updatedAt)
         : undefined,
+      assignmentState: isSet(object.assignmentState)
+        ? assignmentStateFromJSON(object.assignmentState)
+        : 0,
     };
   },
 
@@ -1866,6 +1811,9 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     if (message.updatedAt !== undefined) {
       obj.updatedAt = message.updatedAt.toISOString();
     }
+    if (message.assignmentState !== 0) {
+      obj.assignmentState = assignmentStateToJSON(message.assignmentState);
+    }
     return obj;
   },
 
@@ -1885,6 +1833,7 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     message.previousRevisionId = object.previousRevisionId ?? '';
     message.lastError = object.lastError ?? '';
     message.updatedAt = object.updatedAt ?? undefined;
+    message.assignmentState = object.assignmentState ?? 0;
     return message;
   },
 };
@@ -3633,11 +3582,118 @@ export const Policy_SelectorEntry: MessageFns<Policy_SelectorEntry> = {
   },
 };
 
+function createBasePolicyOverrideWarning(): PolicyOverrideWarning {
+  return { agentId: '', winningPolicyId: '', winningPolicyName: '' };
+}
+
+export const PolicyOverrideWarning: MessageFns<PolicyOverrideWarning> = {
+  encode(
+    message: PolicyOverrideWarning,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.agentId !== '') {
+      writer.uint32(10).string(message.agentId);
+    }
+    if (message.winningPolicyId !== '') {
+      writer.uint32(18).string(message.winningPolicyId);
+    }
+    if (message.winningPolicyName !== '') {
+      writer.uint32(26).string(message.winningPolicyName);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): PolicyOverrideWarning {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBasePolicyOverrideWarning();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.agentId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.winningPolicyId = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.winningPolicyName = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): PolicyOverrideWarning {
+    return {
+      agentId: isSet(object.agentId) ? globalThis.String(object.agentId) : '',
+      winningPolicyId: isSet(object.winningPolicyId)
+        ? globalThis.String(object.winningPolicyId)
+        : '',
+      winningPolicyName: isSet(object.winningPolicyName)
+        ? globalThis.String(object.winningPolicyName)
+        : '',
+    };
+  },
+
+  toJSON(message: PolicyOverrideWarning): unknown {
+    const obj: any = {};
+    if (message.agentId !== '') {
+      obj.agentId = message.agentId;
+    }
+    if (message.winningPolicyId !== '') {
+      obj.winningPolicyId = message.winningPolicyId;
+    }
+    if (message.winningPolicyName !== '') {
+      obj.winningPolicyName = message.winningPolicyName;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<PolicyOverrideWarning>, I>>(
+    base?: I,
+  ): PolicyOverrideWarning {
+    return PolicyOverrideWarning.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<PolicyOverrideWarning>, I>>(
+    object: I,
+  ): PolicyOverrideWarning {
+    const message = createBasePolicyOverrideWarning();
+    message.agentId = object.agentId ?? '';
+    message.winningPolicyId = object.winningPolicyId ?? '';
+    message.winningPolicyName = object.winningPolicyName ?? '';
+    return message;
+  },
+};
+
 function createBasePolicySummaryItem(): PolicySummaryItem {
   return {
     policy: undefined,
     matchedCount: 0,
-    conflictCount: 0,
+    overriddenWarningCount: 0,
     overriddenManualCount: 0,
   };
 }
@@ -3653,8 +3709,8 @@ export const PolicySummaryItem: MessageFns<PolicySummaryItem> = {
     if (message.matchedCount !== 0) {
       writer.uint32(16).uint32(message.matchedCount);
     }
-    if (message.conflictCount !== 0) {
-      writer.uint32(24).uint32(message.conflictCount);
+    if (message.overriddenWarningCount !== 0) {
+      writer.uint32(24).uint32(message.overriddenWarningCount);
     }
     if (message.overriddenManualCount !== 0) {
       writer.uint32(32).uint32(message.overriddenManualCount);
@@ -3691,7 +3747,7 @@ export const PolicySummaryItem: MessageFns<PolicySummaryItem> = {
             break;
           }
 
-          message.conflictCount = reader.uint32();
+          message.overriddenWarningCount = reader.uint32();
           continue;
         }
         case 4: {
@@ -3717,8 +3773,8 @@ export const PolicySummaryItem: MessageFns<PolicySummaryItem> = {
       matchedCount: isSet(object.matchedCount)
         ? globalThis.Number(object.matchedCount)
         : 0,
-      conflictCount: isSet(object.conflictCount)
-        ? globalThis.Number(object.conflictCount)
+      overriddenWarningCount: isSet(object.overriddenWarningCount)
+        ? globalThis.Number(object.overriddenWarningCount)
         : 0,
       overriddenManualCount: isSet(object.overriddenManualCount)
         ? globalThis.Number(object.overriddenManualCount)
@@ -3734,8 +3790,8 @@ export const PolicySummaryItem: MessageFns<PolicySummaryItem> = {
     if (message.matchedCount !== 0) {
       obj.matchedCount = Math.round(message.matchedCount);
     }
-    if (message.conflictCount !== 0) {
-      obj.conflictCount = Math.round(message.conflictCount);
+    if (message.overriddenWarningCount !== 0) {
+      obj.overriddenWarningCount = Math.round(message.overriddenWarningCount);
     }
     if (message.overriddenManualCount !== 0) {
       obj.overriddenManualCount = Math.round(message.overriddenManualCount);
@@ -3757,7 +3813,7 @@ export const PolicySummaryItem: MessageFns<PolicySummaryItem> = {
         ? Policy.fromPartial(object.policy)
         : undefined;
     message.matchedCount = object.matchedCount ?? 0;
-    message.conflictCount = object.conflictCount ?? 0;
+    message.overriddenWarningCount = object.overriddenWarningCount ?? 0;
     message.overriddenManualCount = object.overriddenManualCount ?? 0;
     return message;
   },
@@ -4087,7 +4143,7 @@ function createBaseCreatePolicyResponse(): CreatePolicyResponse {
   return {
     policy: undefined,
     matchedAgents: [],
-    conflictAgents: [],
+    overriddenWarnings: [],
     overriddenManualAgents: [],
   };
 }
@@ -4103,8 +4159,8 @@ export const CreatePolicyResponse: MessageFns<CreatePolicyResponse> = {
     for (const v of message.matchedAgents) {
       writer.uint32(18).string(v!);
     }
-    for (const v of message.conflictAgents) {
-      writer.uint32(26).string(v!);
+    for (const v of message.overriddenWarnings) {
+      PolicyOverrideWarning.encode(v!, writer.uint32(26).fork()).join();
     }
     for (const v of message.overriddenManualAgents) {
       writer.uint32(34).string(v!);
@@ -4144,7 +4200,9 @@ export const CreatePolicyResponse: MessageFns<CreatePolicyResponse> = {
             break;
           }
 
-          message.conflictAgents.push(reader.string());
+          message.overriddenWarnings.push(
+            PolicyOverrideWarning.decode(reader, reader.uint32()),
+          );
           continue;
         }
         case 4: {
@@ -4170,8 +4228,10 @@ export const CreatePolicyResponse: MessageFns<CreatePolicyResponse> = {
       matchedAgents: globalThis.Array.isArray(object?.matchedAgents)
         ? object.matchedAgents.map((e: any) => globalThis.String(e))
         : [],
-      conflictAgents: globalThis.Array.isArray(object?.conflictAgents)
-        ? object.conflictAgents.map((e: any) => globalThis.String(e))
+      overriddenWarnings: globalThis.Array.isArray(object?.overriddenWarnings)
+        ? object.overriddenWarnings.map((e: any) =>
+            PolicyOverrideWarning.fromJSON(e),
+          )
         : [],
       overriddenManualAgents: globalThis.Array.isArray(
         object?.overriddenManualAgents,
@@ -4189,8 +4249,10 @@ export const CreatePolicyResponse: MessageFns<CreatePolicyResponse> = {
     if (message.matchedAgents?.length) {
       obj.matchedAgents = message.matchedAgents;
     }
-    if (message.conflictAgents?.length) {
-      obj.conflictAgents = message.conflictAgents;
+    if (message.overriddenWarnings?.length) {
+      obj.overriddenWarnings = message.overriddenWarnings.map((e) =>
+        PolicyOverrideWarning.toJSON(e),
+      );
     }
     if (message.overriddenManualAgents?.length) {
       obj.overriddenManualAgents = message.overriddenManualAgents;
@@ -4212,7 +4274,10 @@ export const CreatePolicyResponse: MessageFns<CreatePolicyResponse> = {
         ? Policy.fromPartial(object.policy)
         : undefined;
     message.matchedAgents = object.matchedAgents?.map((e) => e) || [];
-    message.conflictAgents = object.conflictAgents?.map((e) => e) || [];
+    message.overriddenWarnings =
+      object.overriddenWarnings?.map((e) =>
+        PolicyOverrideWarning.fromPartial(e),
+      ) || [];
     message.overriddenManualAgents =
       object.overriddenManualAgents?.map((e) => e) || [];
     return message;
@@ -4490,7 +4555,7 @@ function createBaseGetPolicyResponse(): GetPolicyResponse {
   return {
     policy: undefined,
     matchedAgents: [],
-    conflictAgents: [],
+    overriddenWarnings: [],
     overriddenManualAgents: [],
   };
 }
@@ -4506,8 +4571,8 @@ export const GetPolicyResponse: MessageFns<GetPolicyResponse> = {
     for (const v of message.matchedAgents) {
       writer.uint32(18).string(v!);
     }
-    for (const v of message.conflictAgents) {
-      writer.uint32(26).string(v!);
+    for (const v of message.overriddenWarnings) {
+      PolicyOverrideWarning.encode(v!, writer.uint32(26).fork()).join();
     }
     for (const v of message.overriddenManualAgents) {
       writer.uint32(34).string(v!);
@@ -4544,7 +4609,9 @@ export const GetPolicyResponse: MessageFns<GetPolicyResponse> = {
             break;
           }
 
-          message.conflictAgents.push(reader.string());
+          message.overriddenWarnings.push(
+            PolicyOverrideWarning.decode(reader, reader.uint32()),
+          );
           continue;
         }
         case 4: {
@@ -4570,8 +4637,10 @@ export const GetPolicyResponse: MessageFns<GetPolicyResponse> = {
       matchedAgents: globalThis.Array.isArray(object?.matchedAgents)
         ? object.matchedAgents.map((e: any) => globalThis.String(e))
         : [],
-      conflictAgents: globalThis.Array.isArray(object?.conflictAgents)
-        ? object.conflictAgents.map((e: any) => globalThis.String(e))
+      overriddenWarnings: globalThis.Array.isArray(object?.overriddenWarnings)
+        ? object.overriddenWarnings.map((e: any) =>
+            PolicyOverrideWarning.fromJSON(e),
+          )
         : [],
       overriddenManualAgents: globalThis.Array.isArray(
         object?.overriddenManualAgents,
@@ -4589,8 +4658,10 @@ export const GetPolicyResponse: MessageFns<GetPolicyResponse> = {
     if (message.matchedAgents?.length) {
       obj.matchedAgents = message.matchedAgents;
     }
-    if (message.conflictAgents?.length) {
-      obj.conflictAgents = message.conflictAgents;
+    if (message.overriddenWarnings?.length) {
+      obj.overriddenWarnings = message.overriddenWarnings.map((e) =>
+        PolicyOverrideWarning.toJSON(e),
+      );
     }
     if (message.overriddenManualAgents?.length) {
       obj.overriddenManualAgents = message.overriddenManualAgents;
@@ -4612,7 +4683,10 @@ export const GetPolicyResponse: MessageFns<GetPolicyResponse> = {
         ? Policy.fromPartial(object.policy)
         : undefined;
     message.matchedAgents = object.matchedAgents?.map((e) => e) || [];
-    message.conflictAgents = object.conflictAgents?.map((e) => e) || [];
+    message.overriddenWarnings =
+      object.overriddenWarnings?.map((e) =>
+        PolicyOverrideWarning.fromPartial(e),
+      ) || [];
     message.overriddenManualAgents =
       object.overriddenManualAgents?.map((e) => e) || [];
     return message;
@@ -4962,7 +5036,7 @@ function createBaseUpdatePolicyResponse(): UpdatePolicyResponse {
   return {
     policy: undefined,
     matchedAgents: [],
-    conflictAgents: [],
+    overriddenWarnings: [],
     overriddenManualAgents: [],
   };
 }
@@ -4978,8 +5052,8 @@ export const UpdatePolicyResponse: MessageFns<UpdatePolicyResponse> = {
     for (const v of message.matchedAgents) {
       writer.uint32(18).string(v!);
     }
-    for (const v of message.conflictAgents) {
-      writer.uint32(26).string(v!);
+    for (const v of message.overriddenWarnings) {
+      PolicyOverrideWarning.encode(v!, writer.uint32(26).fork()).join();
     }
     for (const v of message.overriddenManualAgents) {
       writer.uint32(34).string(v!);
@@ -5019,7 +5093,9 @@ export const UpdatePolicyResponse: MessageFns<UpdatePolicyResponse> = {
             break;
           }
 
-          message.conflictAgents.push(reader.string());
+          message.overriddenWarnings.push(
+            PolicyOverrideWarning.decode(reader, reader.uint32()),
+          );
           continue;
         }
         case 4: {
@@ -5045,8 +5121,10 @@ export const UpdatePolicyResponse: MessageFns<UpdatePolicyResponse> = {
       matchedAgents: globalThis.Array.isArray(object?.matchedAgents)
         ? object.matchedAgents.map((e: any) => globalThis.String(e))
         : [],
-      conflictAgents: globalThis.Array.isArray(object?.conflictAgents)
-        ? object.conflictAgents.map((e: any) => globalThis.String(e))
+      overriddenWarnings: globalThis.Array.isArray(object?.overriddenWarnings)
+        ? object.overriddenWarnings.map((e: any) =>
+            PolicyOverrideWarning.fromJSON(e),
+          )
         : [],
       overriddenManualAgents: globalThis.Array.isArray(
         object?.overriddenManualAgents,
@@ -5064,8 +5142,10 @@ export const UpdatePolicyResponse: MessageFns<UpdatePolicyResponse> = {
     if (message.matchedAgents?.length) {
       obj.matchedAgents = message.matchedAgents;
     }
-    if (message.conflictAgents?.length) {
-      obj.conflictAgents = message.conflictAgents;
+    if (message.overriddenWarnings?.length) {
+      obj.overriddenWarnings = message.overriddenWarnings.map((e) =>
+        PolicyOverrideWarning.toJSON(e),
+      );
     }
     if (message.overriddenManualAgents?.length) {
       obj.overriddenManualAgents = message.overriddenManualAgents;
@@ -5087,7 +5167,10 @@ export const UpdatePolicyResponse: MessageFns<UpdatePolicyResponse> = {
         ? Policy.fromPartial(object.policy)
         : undefined;
     message.matchedAgents = object.matchedAgents?.map((e) => e) || [];
-    message.conflictAgents = object.conflictAgents?.map((e) => e) || [];
+    message.overriddenWarnings =
+      object.overriddenWarnings?.map((e) =>
+        PolicyOverrideWarning.fromPartial(e),
+      ) || [];
     message.overriddenManualAgents =
       object.overriddenManualAgents?.map((e) => e) || [];
     return message;

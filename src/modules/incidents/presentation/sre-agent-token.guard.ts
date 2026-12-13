@@ -1,0 +1,53 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { timingSafeEqual } from 'node:crypto';
+import type { Request } from 'express';
+
+/** Validates bearer service token for read-only AI SRE Agent callbacks (fail closed). */
+@Injectable()
+export class SreAgentTokenGuard implements CanActivate {
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const expectedToken = this.config.get<string>('MONITORING_SRE_AGENT_TOKEN');
+    if (!expectedToken || expectedToken.trim().length === 0) {
+      throw new UnauthorizedException(
+        'SRE Agent service token is invalid or not configured',
+      );
+    }
+
+    const request = context.switchToHttp().getRequest<Request>();
+    const providedToken = extractBearerToken(request.headers.authorization);
+    if (!providedToken) {
+      throw new UnauthorizedException('Bearer service token is required');
+    }
+
+    const expectedBuf = Buffer.from(expectedToken, 'utf8');
+    const providedBuf = Buffer.from(providedToken, 'utf8');
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      throw new UnauthorizedException('SRE Agent service token is invalid');
+    }
+
+    return true;
+  }
+}
+
+function extractBearerToken(
+  header: string | string[] | undefined,
+): string | null {
+  if (typeof header !== 'string') {
+    return null;
+  }
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  const token = match?.[1]?.trim();
+  return token && token.length > 0 ? token : null;
+}

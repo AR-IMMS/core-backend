@@ -1,15 +1,11 @@
 import { FleetUnavailableError } from '../../application/ports/fleet/fleet-errors';
 import type { FleetInvitationPort } from '../../application/ports/fleet/fleet-invitation.port';
 import type { FleetInstallationPort } from '../../application/ports/fleet/fleet-installation.port';
-import type { FleetNodeEnrollmentGatePort } from '../../application/ports/fleet/fleet-node-enrollment-gate.port';
-import type { FleetEnrollmentGate } from '../../application/ports/fleet/fleet.types';
+import type { FleetRevocationPort } from '../../application/ports/fleet/fleet-revocation.port';
 
 export class DisabledFleetInvitationPort implements FleetInvitationPort {
   create(): Promise<never> {
     return Promise.reject(new FleetUnavailableError(false));
-  }
-  getByOperation(): Promise<null> {
-    return Promise.resolve(null);
   }
   cancel(): Promise<never> {
     return Promise.reject(new FleetUnavailableError(false));
@@ -27,22 +23,9 @@ export class DisabledFleetInstallationPort implements FleetInstallationPort {
   }
 }
 
-/** Explicit legacy-only mode: no Fleet cohort exists, so gate calls are no-ops. */
-export class DisabledFleetNodeEnrollmentGatePort implements FleetNodeEnrollmentGatePort {
-  closeEnrollmentGate(input: {
-    readonly nodeId: string;
-    readonly operationId: string;
-  }): Promise<FleetEnrollmentGate> {
-    return Promise.resolve({
-      nodeId: input.nodeId,
-      operationId: input.operationId,
-      version: 0,
-      previousState: 'OPEN',
-      activeBinding: null,
-    });
-  }
-  completeEnrollmentGate(): Promise<void> {
-    return Promise.resolve();
+export class DisabledFleetRevocationPort implements FleetRevocationPort {
+  revokeAgent(): Promise<never> {
+    return Promise.reject(new FleetUnavailableError(false));
   }
 }
 

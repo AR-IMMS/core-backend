@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: AR-IMMS Fleet Management API
   version: 1.0.0
-  description: Human-facing Fleet APIs. Enrollment synchronizes automatically after durable event delivery.
+  description: Human-facing Fleet APIs. Enrollment synchronizes asynchronously via NATS JetStream (FLEET_EVENTS), and unlink/cancel execute transactionally.
     Endpoints enforce fine-grained permissions (fleet:read, fleet:rollout:execute, fleet:ops:execute, fleet:config:write, fleet:policy:write).
 servers:
 - url: https://core.example.com
@@ -89,12 +89,10 @@ paths:
                   data:
                     type: object
                     required:
-                    - operation_id
+                    - invitation_id
+                    - node_id
                     - status
                     properties:
-                      operation_id:
-                        type: string
-                        format: uuid
                       invitation_id:
                         type: string
                       node_id:
@@ -103,7 +101,6 @@ paths:
                       status:
                         type: string
                         enum:
-                        - REQUEST_PENDING
                         - PENDING
                         - REDEEMED
                         - CANCELLED
@@ -116,9 +113,6 @@ paths:
                       invitation_token:
                         type: string
                         description: Present only while the invitation is pending and unexpired.
-                      agent_id:
-                        type: string
-                        format: uuid
                   meta: &id003
                     type: object
                     properties:
@@ -173,56 +167,13 @@ paths:
               required:
               - node_id
   /api/v1/fleet/invitations/{invitationId}:
-    get:
-      operationId: getFleetInvitation
-      summary: Read progress without mutation or secrets
+    delete:
+      operationId: cancelFleetInvitation
+      summary: Cancel a pending Fleet enrollment invitation
+      x-required-permissions: [fleet:rollout:execute]
       responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      invitation_id: *id001
-                      operation_id: *id001
-                      node_id: *id001
-                      status:
-                        type: string
-                        enum:
-                        - REQUEST_PENDING
-                        - INVITATION_ISSUED
-                        - SYNC_PENDING
-                        - BOUND
-                        - REVOKED
-                        - CANCELLED
-                        - EXPIRED
-                        - UNKNOWN
-                      expires_at: &id005
-                        type:
-                        - string
-                        - 'null'
-                        format: date-time
-                      agent_id: &id002
-                        type:
-                        - string
-                        - 'null'
-                      asset_association_id: *id002
-                    required:
-                    - invitation_id
-                    - operation_id
-                    - node_id
-                    - status
-                    - agent_id
-                    - asset_association_id
-                    - expires_at
-                  meta: *id003
-                required:
-                - data
-                - meta
+        '204':
+          description: Invitation cancelled; no response body.
         '400':
           $ref: '#/components/responses/Problem'
         '401':
@@ -241,7 +192,11 @@ paths:
       - name: invitationId
         in: path
         required: true
-        schema: *id001
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9._:-]+$
   /api/v1/fleet/agents:
     get:
       operationId: listFleetAgents
@@ -264,7 +219,10 @@ paths:
                           - type: object
                             properties:
                               id: *id001
-                              name: *id002
+                              name: &id002
+                                type:
+                                - string
+                                - 'null'
                             required:
                             - id
                             - name
@@ -499,7 +457,11 @@ paths:
                         created_at: &id012
                           type: string
                           format: date-time
-                        revoked_at: *id005
+                        revoked_at: &id005
+                          type:
+                          - string
+                          - 'null'
+                          format: date-time
                         revocation_operation_id: *id002
                         asset_association_id: *id001
                         agent_id: *id001
@@ -596,41 +558,10 @@ paths:
   /api/v1/fleet/asset-associations/{associationId}/unlink:
     post:
       operationId: requestFleetUnlink
-      summary: Unlink Asset Association
+      summary: Revoke an active Agent asset association
       responses:
-        '202':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      operation_id: &id010
-                        type: string
-                        pattern: ^[a-f0-9]{64}$
-                      status: &id011
-                        type: string
-                        enum:
-                        - ACCEPTED
-                        - RUNNING
-                        - COMPLETED
-                        - REJECTED
-                        - REQUIRES_ATTENTION
-                      asset_association_id: *id001
-                    required:
-                    - operation_id
-                    - asset_association_id
-                    - status
-                  meta: *id003
-                required:
-                - data
-                - meta
-          headers:
-            Location:
-              schema: *id001
+        '204':
+          description: Agent unlinked; no response body.
         '400':
           $ref: '#/components/responses/Problem'
         '401':
@@ -655,7 +586,7 @@ paths:
   /api/v1/fleet/operations/{operationId}:
     get:
       operationId: getFleetOperation
-      summary: Read retained execution status
+      summary: Read a collector restart operation status
       responses:
         '200':
           description: Successful operation
@@ -667,34 +598,40 @@ paths:
                   data:
                     type: object
                     properties:
-                      operation_id: *id010
+                      operation_id: *id001
                       type:
-                        const: AGENT_UNLINK
+                        const: COLLECTOR_RESTART
+                      agent_id: *id001
                       target:
                         type: object
                         properties:
                           type:
-                            const: ASSET_ASSOCIATION
+                            const: AGENT
                           id: *id001
                         required:
                         - type
                         - id
-                      status: *id011
+                      status: *id001
+                      previous_start_time: *id001
+                      new_start_time: *id001
                       requested_at: *id012
                       completed_at: *id005
                       error:
                         oneOf:
                         - type: object
                           properties:
-                            code: *id001
+                            message: *id001
                           required:
-                          - code
+                          - message
                         - type: 'null'
                     required:
                     - operation_id
                     - type
+                    - agent_id
                     - target
                     - status
+                    - previous_start_time
+                    - new_start_time
                     - requested_at
                     - completed_at
                     - error
@@ -720,4 +657,6 @@ paths:
       - name: operationId
         in: path
         required: true
-        schema: *id010
+        schema:
+          type: string
+          pattern: ^(?:[a-f0-9]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$

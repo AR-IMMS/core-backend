@@ -55,7 +55,11 @@ export class AssetReadController {
     required: false,
     schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
   })
-  @ApiQuery({ name: 'asset_type', required: false, enum: ['NODE'] })
+  @ApiQuery({
+    name: 'asset_type',
+    required: false,
+    enum: ['NODE', 'PDU', 'COOLING'],
+  })
   @ApiQuery({
     name: 'lifecycle_state',
     required: false,

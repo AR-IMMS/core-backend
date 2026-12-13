@@ -149,4 +149,45 @@ describe('MongoFleetBindingProjectionStore generation fences', () => {
     );
     expect(collection.updateOne).not.toHaveBeenCalled();
   });
+
+  test('revokeActive transitions active binding idempotently without revocationOperationId', async () => {
+    const { collection, store } = fixture();
+    collection.findOne.mockResolvedValueOnce(null);
+    await expect(
+      store.revokeActive(
+        { bindingId: target.bindingId, revokedAt: createdAt },
+        context,
+      ),
+    ).resolves.toBe('NOT_FOUND');
+
+    collection.findOne.mockResolvedValueOnce({
+      ...active,
+      status: 'revoked',
+      revokedAt: createdAt,
+    });
+    await expect(
+      store.revokeActive(
+        { bindingId: target.bindingId, revokedAt: createdAt },
+        context,
+      ),
+    ).resolves.toBe('ALREADY_REVOKED');
+
+    collection.findOne.mockResolvedValueOnce(active);
+    collection.updateOne.mockResolvedValueOnce({ matchedCount: 1 });
+    await expect(
+      store.revokeActive(
+        { bindingId: target.bindingId, revokedAt: createdAt },
+        context,
+      ),
+    ).resolves.toBe('REVOKED');
+    expect(collection.updateOne).toHaveBeenCalledWith(
+      {
+        bindingId: target.bindingId,
+        status: 'active',
+        revokedAt: { $exists: false },
+      },
+      { $set: { status: 'revoked', revokedAt: createdAt } },
+      { session: context },
+    );
+  });
 });

@@ -127,48 +127,7 @@ export function trustStatusToJSON(object: TrustStatus): string {
   }
 }
 
-export enum GateState {
-  GATE_STATE_UNSPECIFIED = 0,
-  GATE_STATE_OPEN = 1,
-  GATE_STATE_CLOSED = 2,
-  UNRECOGNIZED = -1,
-}
-
-export function gateStateFromJSON(object: any): GateState {
-  switch (object) {
-    case 0:
-    case 'GATE_STATE_UNSPECIFIED':
-      return GateState.GATE_STATE_UNSPECIFIED;
-    case 1:
-    case 'GATE_STATE_OPEN':
-      return GateState.GATE_STATE_OPEN;
-    case 2:
-    case 'GATE_STATE_CLOSED':
-      return GateState.GATE_STATE_CLOSED;
-    case -1:
-    case 'UNRECOGNIZED':
-    default:
-      return GateState.UNRECOGNIZED;
-  }
-}
-
-export function gateStateToJSON(object: GateState): string {
-  switch (object) {
-    case GateState.GATE_STATE_UNSPECIFIED:
-      return 'GATE_STATE_UNSPECIFIED';
-    case GateState.GATE_STATE_OPEN:
-      return 'GATE_STATE_OPEN';
-    case GateState.GATE_STATE_CLOSED:
-      return 'GATE_STATE_CLOSED';
-    case GateState.UNRECOGNIZED:
-    default:
-      return 'UNRECOGNIZED';
-  }
-}
-
 export interface CreateInvitationRequest {
-  /** Stable Core business operation ID; nonempty, at most 128 characters. */
-  operationId: string;
   /** Core-owned Node reference; nonempty and without surrounding whitespace. */
   nodeId: string;
   /** Core-authenticated human/service actor; 1..128 characters, not TLS identity. */
@@ -186,7 +145,6 @@ export interface CreateInvitationRequest {
 }
 
 export interface CreateInvitationResponse {
-  operationId: string;
   invitationId: string;
   nodeId: string;
   /** PENDING on success, including eligible idempotent replay. */
@@ -201,7 +159,6 @@ export interface CreateInvitationResponse {
 
 export interface CancelInvitationRequest {
   invitationId: string;
-  operationId: string;
 }
 
 /**
@@ -209,27 +166,6 @@ export interface CancelInvitationRequest {
  * an exchanged invitation cannot be cancelled.
  */
 export interface CancelInvitationResponse {}
-
-export interface GetEnrollmentOperationRequest {
-  operationId: string;
-}
-
-export interface GetEnrollmentOperationResponse {
-  operation?: EnrollmentOperation | undefined;
-}
-
-export interface EnrollmentOperation {
-  operationId: string;
-  invitationId: string;
-  nodeId: string;
-  status: EnrollmentOperationStatus;
-  /**
-   * Both fields present exactly when status is EXCHANGED. They identify
-   * the historical exchange, even if the Agent later re-enrolls or is revoked.
-   */
-  agentId?: string | undefined;
-  enrollmentId?: string | undefined;
-}
 
 export interface GetAgentRequest {
   /** Canonical lowercase UUID, stable across authorized re-enrollment. */
@@ -279,42 +215,52 @@ export interface GetActiveAgentByNodeResponse {
   agent?: AgentView | undefined;
 }
 
-export interface CloseEnrollmentGateRequest {
-  nodeId: string;
-  operationId: string;
-}
-
-/** Immutable snapshot captured when a gate operation acquires ownership. */
-export interface ActiveEnrollment {
+export interface RevokeAgentRequest {
+  /**
+   * Optional when node_id only has PENDING invitations and no enrolled agent yet.
+   * When provided, enrollment_id must also be provided (and vice versa).
+   */
   agentId: string;
   enrollmentId: string;
-}
-
-export interface CloseEnrollmentGateResponse {
+  /** Optional when agent_id and enrollment_id are provided; required when they are empty. */
   nodeId: string;
-  operationId: string;
-  /** Positive fencing version, <= 9007199254740991 for existing JS workflows. */
-  gateVersion: string;
-  previousState: GateState;
-  /** Absent if no active enrollment existed at acquisition time. */
-  activeEnrollment?: ActiveEnrollment | undefined;
+  /** Optional audit/diagnostic reason (e.g. MANUAL_UNLINK, ASSET_UNMAPPED, ASSET_RETIRED, ASSET_PURGED). */
+  reason: string;
 }
 
-export interface CompleteEnrollmentGateRequest {
-  nodeId: string;
-  operationId: string;
-  /** Exact version returned by CloseEnrollmentGate. */
-  gateVersion: string;
-  /** Desired final gate state. UNSPECIFIED is invalid. */
-  state: GateState;
+export interface RevokeAgentResponse {}
+
+export interface GetInventorySummaryRequest {}
+
+export interface TrustStatusCounts {
+  active: string;
+  revoked: string;
+  unknown: string;
 }
 
-/** Identical replay succeeds; changed state, version or ownership conflicts. */
-export interface CompleteEnrollmentGateResponse {}
+export interface ConfigStateCounts {
+  effective: string;
+  inProgress: string;
+  failed: string;
+  driftOrConflict: string;
+  unassigned: string;
+}
+
+export interface GetInventorySummaryResponse {
+  generatedAt?: Date | undefined;
+  totalAgents: string;
+  activeNodes: string;
+  onlineActiveAgents: string;
+  offlineActiveAgents: string;
+  unknownConnectivityActiveAgents: string;
+  staleAgents24h: string;
+  recentlyEnrolled24h: string;
+  byStatus?: TrustStatusCounts | undefined;
+  byConfigState?: ConfigStateCounts | undefined;
+}
 
 function createBaseCreateInvitationRequest(): CreateInvitationRequest {
   return {
-    operationId: '',
     nodeId: '',
     actorId: '',
     idempotencyKey: '',
@@ -328,9 +274,6 @@ export const CreateInvitationRequest: MessageFns<CreateInvitationRequest> = {
     message: CreateInvitationRequest,
     writer: BinaryWriter = new BinaryWriter(),
   ): BinaryWriter {
-    if (message.operationId !== '') {
-      writer.uint32(10).string(message.operationId);
-    }
     if (message.nodeId !== '') {
       writer.uint32(18).string(message.nodeId);
     }
@@ -360,14 +303,6 @@ export const CreateInvitationRequest: MessageFns<CreateInvitationRequest> = {
     while (reader.pos < end) {
       const tag = reader.uint32();
       switch (tag >>> 3) {
-        case 1: {
-          if (tag !== 10) {
-            break;
-          }
-
-          message.operationId = reader.string();
-          continue;
-        }
         case 2: {
           if (tag !== 18) {
             break;
@@ -419,9 +354,6 @@ export const CreateInvitationRequest: MessageFns<CreateInvitationRequest> = {
 
   fromJSON(object: any): CreateInvitationRequest {
     return {
-      operationId: isSet(object.operationId)
-        ? globalThis.String(object.operationId)
-        : '',
       nodeId: isSet(object.nodeId) ? globalThis.String(object.nodeId) : '',
       actorId: isSet(object.actorId) ? globalThis.String(object.actorId) : '',
       idempotencyKey: isSet(object.idempotencyKey)
@@ -438,9 +370,6 @@ export const CreateInvitationRequest: MessageFns<CreateInvitationRequest> = {
 
   toJSON(message: CreateInvitationRequest): unknown {
     const obj: any = {};
-    if (message.operationId !== '') {
-      obj.operationId = message.operationId;
-    }
     if (message.nodeId !== '') {
       obj.nodeId = message.nodeId;
     }
@@ -468,7 +397,6 @@ export const CreateInvitationRequest: MessageFns<CreateInvitationRequest> = {
     object: I,
   ): CreateInvitationRequest {
     const message = createBaseCreateInvitationRequest();
-    message.operationId = object.operationId ?? '';
     message.nodeId = object.nodeId ?? '';
     message.actorId = object.actorId ?? '';
     message.idempotencyKey = object.idempotencyKey ?? '';
@@ -480,7 +408,6 @@ export const CreateInvitationRequest: MessageFns<CreateInvitationRequest> = {
 
 function createBaseCreateInvitationResponse(): CreateInvitationResponse {
   return {
-    operationId: '',
     invitationId: '',
     nodeId: '',
     status: 0,
@@ -494,9 +421,6 @@ export const CreateInvitationResponse: MessageFns<CreateInvitationResponse> = {
     message: CreateInvitationResponse,
     writer: BinaryWriter = new BinaryWriter(),
   ): BinaryWriter {
-    if (message.operationId !== '') {
-      writer.uint32(10).string(message.operationId);
-    }
     if (message.invitationId !== '') {
       writer.uint32(18).string(message.invitationId);
     }
@@ -529,14 +453,6 @@ export const CreateInvitationResponse: MessageFns<CreateInvitationResponse> = {
     while (reader.pos < end) {
       const tag = reader.uint32();
       switch (tag >>> 3) {
-        case 1: {
-          if (tag !== 10) {
-            break;
-          }
-
-          message.operationId = reader.string();
-          continue;
-        }
         case 2: {
           if (tag !== 18) {
             break;
@@ -590,9 +506,6 @@ export const CreateInvitationResponse: MessageFns<CreateInvitationResponse> = {
 
   fromJSON(object: any): CreateInvitationResponse {
     return {
-      operationId: isSet(object.operationId)
-        ? globalThis.String(object.operationId)
-        : '',
       invitationId: isSet(object.invitationId)
         ? globalThis.String(object.invitationId)
         : '',
@@ -611,9 +524,6 @@ export const CreateInvitationResponse: MessageFns<CreateInvitationResponse> = {
 
   toJSON(message: CreateInvitationResponse): unknown {
     const obj: any = {};
-    if (message.operationId !== '') {
-      obj.operationId = message.operationId;
-    }
     if (message.invitationId !== '') {
       obj.invitationId = message.invitationId;
     }
@@ -641,7 +551,6 @@ export const CreateInvitationResponse: MessageFns<CreateInvitationResponse> = {
     object: I,
   ): CreateInvitationResponse {
     const message = createBaseCreateInvitationResponse();
-    message.operationId = object.operationId ?? '';
     message.invitationId = object.invitationId ?? '';
     message.nodeId = object.nodeId ?? '';
     message.status = object.status ?? 0;
@@ -652,7 +561,7 @@ export const CreateInvitationResponse: MessageFns<CreateInvitationResponse> = {
 };
 
 function createBaseCancelInvitationRequest(): CancelInvitationRequest {
-  return { invitationId: '', operationId: '' };
+  return { invitationId: '' };
 }
 
 export const CancelInvitationRequest: MessageFns<CancelInvitationRequest> = {
@@ -662,9 +571,6 @@ export const CancelInvitationRequest: MessageFns<CancelInvitationRequest> = {
   ): BinaryWriter {
     if (message.invitationId !== '') {
       writer.uint32(10).string(message.invitationId);
-    }
-    if (message.operationId !== '') {
-      writer.uint32(18).string(message.operationId);
     }
     return writer;
   },
@@ -688,14 +594,6 @@ export const CancelInvitationRequest: MessageFns<CancelInvitationRequest> = {
           message.invitationId = reader.string();
           continue;
         }
-        case 2: {
-          if (tag !== 18) {
-            break;
-          }
-
-          message.operationId = reader.string();
-          continue;
-        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -710,9 +608,6 @@ export const CancelInvitationRequest: MessageFns<CancelInvitationRequest> = {
       invitationId: isSet(object.invitationId)
         ? globalThis.String(object.invitationId)
         : '',
-      operationId: isSet(object.operationId)
-        ? globalThis.String(object.operationId)
-        : '',
     };
   },
 
@@ -720,9 +615,6 @@ export const CancelInvitationRequest: MessageFns<CancelInvitationRequest> = {
     const obj: any = {};
     if (message.invitationId !== '') {
       obj.invitationId = message.invitationId;
-    }
-    if (message.operationId !== '') {
-      obj.operationId = message.operationId;
     }
     return obj;
   },
@@ -737,7 +629,6 @@ export const CancelInvitationRequest: MessageFns<CancelInvitationRequest> = {
   ): CancelInvitationRequest {
     const message = createBaseCancelInvitationRequest();
     message.invitationId = object.invitationId ?? '';
-    message.operationId = object.operationId ?? '';
     return message;
   },
 };
@@ -792,331 +683,6 @@ export const CancelInvitationResponse: MessageFns<CancelInvitationResponse> = {
     _: I,
   ): CancelInvitationResponse {
     const message = createBaseCancelInvitationResponse();
-    return message;
-  },
-};
-
-function createBaseGetEnrollmentOperationRequest(): GetEnrollmentOperationRequest {
-  return { operationId: '' };
-}
-
-export const GetEnrollmentOperationRequest: MessageFns<GetEnrollmentOperationRequest> =
-  {
-    encode(
-      message: GetEnrollmentOperationRequest,
-      writer: BinaryWriter = new BinaryWriter(),
-    ): BinaryWriter {
-      if (message.operationId !== '') {
-        writer.uint32(10).string(message.operationId);
-      }
-      return writer;
-    },
-
-    decode(
-      input: BinaryReader | Uint8Array,
-      length?: number,
-    ): GetEnrollmentOperationRequest {
-      const reader =
-        input instanceof BinaryReader ? input : new BinaryReader(input);
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseGetEnrollmentOperationRequest();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 10) {
-              break;
-            }
-
-            message.operationId = reader.string();
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    },
-
-    fromJSON(object: any): GetEnrollmentOperationRequest {
-      return {
-        operationId: isSet(object.operationId)
-          ? globalThis.String(object.operationId)
-          : '',
-      };
-    },
-
-    toJSON(message: GetEnrollmentOperationRequest): unknown {
-      const obj: any = {};
-      if (message.operationId !== '') {
-        obj.operationId = message.operationId;
-      }
-      return obj;
-    },
-
-    create<I extends Exact<DeepPartial<GetEnrollmentOperationRequest>, I>>(
-      base?: I,
-    ): GetEnrollmentOperationRequest {
-      return GetEnrollmentOperationRequest.fromPartial(base ?? ({} as any));
-    },
-    fromPartial<I extends Exact<DeepPartial<GetEnrollmentOperationRequest>, I>>(
-      object: I,
-    ): GetEnrollmentOperationRequest {
-      const message = createBaseGetEnrollmentOperationRequest();
-      message.operationId = object.operationId ?? '';
-      return message;
-    },
-  };
-
-function createBaseGetEnrollmentOperationResponse(): GetEnrollmentOperationResponse {
-  return { operation: undefined };
-}
-
-export const GetEnrollmentOperationResponse: MessageFns<GetEnrollmentOperationResponse> =
-  {
-    encode(
-      message: GetEnrollmentOperationResponse,
-      writer: BinaryWriter = new BinaryWriter(),
-    ): BinaryWriter {
-      if (message.operation !== undefined) {
-        EnrollmentOperation.encode(
-          message.operation,
-          writer.uint32(10).fork(),
-        ).join();
-      }
-      return writer;
-    },
-
-    decode(
-      input: BinaryReader | Uint8Array,
-      length?: number,
-    ): GetEnrollmentOperationResponse {
-      const reader =
-        input instanceof BinaryReader ? input : new BinaryReader(input);
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseGetEnrollmentOperationResponse();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 10) {
-              break;
-            }
-
-            message.operation = EnrollmentOperation.decode(
-              reader,
-              reader.uint32(),
-            );
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    },
-
-    fromJSON(object: any): GetEnrollmentOperationResponse {
-      return {
-        operation: isSet(object.operation)
-          ? EnrollmentOperation.fromJSON(object.operation)
-          : undefined,
-      };
-    },
-
-    toJSON(message: GetEnrollmentOperationResponse): unknown {
-      const obj: any = {};
-      if (message.operation !== undefined) {
-        obj.operation = EnrollmentOperation.toJSON(message.operation);
-      }
-      return obj;
-    },
-
-    create<I extends Exact<DeepPartial<GetEnrollmentOperationResponse>, I>>(
-      base?: I,
-    ): GetEnrollmentOperationResponse {
-      return GetEnrollmentOperationResponse.fromPartial(base ?? ({} as any));
-    },
-    fromPartial<
-      I extends Exact<DeepPartial<GetEnrollmentOperationResponse>, I>,
-    >(object: I): GetEnrollmentOperationResponse {
-      const message = createBaseGetEnrollmentOperationResponse();
-      message.operation =
-        object.operation !== undefined && object.operation !== null
-          ? EnrollmentOperation.fromPartial(object.operation)
-          : undefined;
-      return message;
-    },
-  };
-
-function createBaseEnrollmentOperation(): EnrollmentOperation {
-  return {
-    operationId: '',
-    invitationId: '',
-    nodeId: '',
-    status: 0,
-    agentId: undefined,
-    enrollmentId: undefined,
-  };
-}
-
-export const EnrollmentOperation: MessageFns<EnrollmentOperation> = {
-  encode(
-    message: EnrollmentOperation,
-    writer: BinaryWriter = new BinaryWriter(),
-  ): BinaryWriter {
-    if (message.operationId !== '') {
-      writer.uint32(10).string(message.operationId);
-    }
-    if (message.invitationId !== '') {
-      writer.uint32(18).string(message.invitationId);
-    }
-    if (message.nodeId !== '') {
-      writer.uint32(26).string(message.nodeId);
-    }
-    if (message.status !== 0) {
-      writer.uint32(32).int32(message.status);
-    }
-    if (message.agentId !== undefined) {
-      writer.uint32(42).string(message.agentId);
-    }
-    if (message.enrollmentId !== undefined) {
-      writer.uint32(50).string(message.enrollmentId);
-    }
-    return writer;
-  },
-
-  decode(
-    input: BinaryReader | Uint8Array,
-    length?: number,
-  ): EnrollmentOperation {
-    const reader =
-      input instanceof BinaryReader ? input : new BinaryReader(input);
-    const end = length === undefined ? reader.len : reader.pos + length;
-    const message = createBaseEnrollmentOperation();
-    while (reader.pos < end) {
-      const tag = reader.uint32();
-      switch (tag >>> 3) {
-        case 1: {
-          if (tag !== 10) {
-            break;
-          }
-
-          message.operationId = reader.string();
-          continue;
-        }
-        case 2: {
-          if (tag !== 18) {
-            break;
-          }
-
-          message.invitationId = reader.string();
-          continue;
-        }
-        case 3: {
-          if (tag !== 26) {
-            break;
-          }
-
-          message.nodeId = reader.string();
-          continue;
-        }
-        case 4: {
-          if (tag !== 32) {
-            break;
-          }
-
-          message.status = reader.int32() as any;
-          continue;
-        }
-        case 5: {
-          if (tag !== 42) {
-            break;
-          }
-
-          message.agentId = reader.string();
-          continue;
-        }
-        case 6: {
-          if (tag !== 50) {
-            break;
-          }
-
-          message.enrollmentId = reader.string();
-          continue;
-        }
-      }
-      if ((tag & 7) === 4 || tag === 0) {
-        break;
-      }
-      reader.skip(tag & 7);
-    }
-    return message;
-  },
-
-  fromJSON(object: any): EnrollmentOperation {
-    return {
-      operationId: isSet(object.operationId)
-        ? globalThis.String(object.operationId)
-        : '',
-      invitationId: isSet(object.invitationId)
-        ? globalThis.String(object.invitationId)
-        : '',
-      nodeId: isSet(object.nodeId) ? globalThis.String(object.nodeId) : '',
-      status: isSet(object.status)
-        ? enrollmentOperationStatusFromJSON(object.status)
-        : 0,
-      agentId: isSet(object.agentId)
-        ? globalThis.String(object.agentId)
-        : undefined,
-      enrollmentId: isSet(object.enrollmentId)
-        ? globalThis.String(object.enrollmentId)
-        : undefined,
-    };
-  },
-
-  toJSON(message: EnrollmentOperation): unknown {
-    const obj: any = {};
-    if (message.operationId !== '') {
-      obj.operationId = message.operationId;
-    }
-    if (message.invitationId !== '') {
-      obj.invitationId = message.invitationId;
-    }
-    if (message.nodeId !== '') {
-      obj.nodeId = message.nodeId;
-    }
-    if (message.status !== 0) {
-      obj.status = enrollmentOperationStatusToJSON(message.status);
-    }
-    if (message.agentId !== undefined) {
-      obj.agentId = message.agentId;
-    }
-    if (message.enrollmentId !== undefined) {
-      obj.enrollmentId = message.enrollmentId;
-    }
-    return obj;
-  },
-
-  create<I extends Exact<DeepPartial<EnrollmentOperation>, I>>(
-    base?: I,
-  ): EnrollmentOperation {
-    return EnrollmentOperation.fromPartial(base ?? ({} as any));
-  },
-  fromPartial<I extends Exact<DeepPartial<EnrollmentOperation>, I>>(
-    object: I,
-  ): EnrollmentOperation {
-    const message = createBaseEnrollmentOperation();
-    message.operationId = object.operationId ?? '';
-    message.invitationId = object.invitationId ?? '';
-    message.nodeId = object.nodeId ?? '';
-    message.status = object.status ?? 0;
-    message.agentId = object.agentId ?? undefined;
-    message.enrollmentId = object.enrollmentId ?? undefined;
     return message;
   },
 };
@@ -1752,103 +1318,13 @@ export const GetActiveAgentByNodeResponse: MessageFns<GetActiveAgentByNodeRespon
     },
   };
 
-function createBaseCloseEnrollmentGateRequest(): CloseEnrollmentGateRequest {
-  return { nodeId: '', operationId: '' };
+function createBaseRevokeAgentRequest(): RevokeAgentRequest {
+  return { agentId: '', enrollmentId: '', nodeId: '', reason: '' };
 }
 
-export const CloseEnrollmentGateRequest: MessageFns<CloseEnrollmentGateRequest> =
-  {
-    encode(
-      message: CloseEnrollmentGateRequest,
-      writer: BinaryWriter = new BinaryWriter(),
-    ): BinaryWriter {
-      if (message.nodeId !== '') {
-        writer.uint32(10).string(message.nodeId);
-      }
-      if (message.operationId !== '') {
-        writer.uint32(18).string(message.operationId);
-      }
-      return writer;
-    },
-
-    decode(
-      input: BinaryReader | Uint8Array,
-      length?: number,
-    ): CloseEnrollmentGateRequest {
-      const reader =
-        input instanceof BinaryReader ? input : new BinaryReader(input);
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseCloseEnrollmentGateRequest();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 10) {
-              break;
-            }
-
-            message.nodeId = reader.string();
-            continue;
-          }
-          case 2: {
-            if (tag !== 18) {
-              break;
-            }
-
-            message.operationId = reader.string();
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    },
-
-    fromJSON(object: any): CloseEnrollmentGateRequest {
-      return {
-        nodeId: isSet(object.nodeId) ? globalThis.String(object.nodeId) : '',
-        operationId: isSet(object.operationId)
-          ? globalThis.String(object.operationId)
-          : '',
-      };
-    },
-
-    toJSON(message: CloseEnrollmentGateRequest): unknown {
-      const obj: any = {};
-      if (message.nodeId !== '') {
-        obj.nodeId = message.nodeId;
-      }
-      if (message.operationId !== '') {
-        obj.operationId = message.operationId;
-      }
-      return obj;
-    },
-
-    create<I extends Exact<DeepPartial<CloseEnrollmentGateRequest>, I>>(
-      base?: I,
-    ): CloseEnrollmentGateRequest {
-      return CloseEnrollmentGateRequest.fromPartial(base ?? ({} as any));
-    },
-    fromPartial<I extends Exact<DeepPartial<CloseEnrollmentGateRequest>, I>>(
-      object: I,
-    ): CloseEnrollmentGateRequest {
-      const message = createBaseCloseEnrollmentGateRequest();
-      message.nodeId = object.nodeId ?? '';
-      message.operationId = object.operationId ?? '';
-      return message;
-    },
-  };
-
-function createBaseActiveEnrollment(): ActiveEnrollment {
-  return { agentId: '', enrollmentId: '' };
-}
-
-export const ActiveEnrollment: MessageFns<ActiveEnrollment> = {
+export const RevokeAgentRequest: MessageFns<RevokeAgentRequest> = {
   encode(
-    message: ActiveEnrollment,
+    message: RevokeAgentRequest,
     writer: BinaryWriter = new BinaryWriter(),
   ): BinaryWriter {
     if (message.agentId !== '') {
@@ -1857,14 +1333,23 @@ export const ActiveEnrollment: MessageFns<ActiveEnrollment> = {
     if (message.enrollmentId !== '') {
       writer.uint32(18).string(message.enrollmentId);
     }
+    if (message.nodeId !== '') {
+      writer.uint32(26).string(message.nodeId);
+    }
+    if (message.reason !== '') {
+      writer.uint32(34).string(message.reason);
+    }
     return writer;
   },
 
-  decode(input: BinaryReader | Uint8Array, length?: number): ActiveEnrollment {
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): RevokeAgentRequest {
     const reader =
       input instanceof BinaryReader ? input : new BinaryReader(input);
     const end = length === undefined ? reader.len : reader.pos + length;
-    const message = createBaseActiveEnrollment();
+    const message = createBaseRevokeAgentRequest();
     while (reader.pos < end) {
       const tag = reader.uint32();
       switch (tag >>> 3) {
@@ -1884,6 +1369,22 @@ export const ActiveEnrollment: MessageFns<ActiveEnrollment> = {
           message.enrollmentId = reader.string();
           continue;
         }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.nodeId = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.reason = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1893,16 +1394,18 @@ export const ActiveEnrollment: MessageFns<ActiveEnrollment> = {
     return message;
   },
 
-  fromJSON(object: any): ActiveEnrollment {
+  fromJSON(object: any): RevokeAgentRequest {
     return {
       agentId: isSet(object.agentId) ? globalThis.String(object.agentId) : '',
       enrollmentId: isSet(object.enrollmentId)
         ? globalThis.String(object.enrollmentId)
         : '',
+      nodeId: isSet(object.nodeId) ? globalThis.String(object.nodeId) : '',
+      reason: isSet(object.reason) ? globalThis.String(object.reason) : '',
     };
   },
 
-  toJSON(message: ActiveEnrollment): unknown {
+  toJSON(message: RevokeAgentRequest): unknown {
     const obj: any = {};
     if (message.agentId !== '') {
       obj.agentId = message.agentId;
@@ -1910,56 +1413,445 @@ export const ActiveEnrollment: MessageFns<ActiveEnrollment> = {
     if (message.enrollmentId !== '') {
       obj.enrollmentId = message.enrollmentId;
     }
+    if (message.nodeId !== '') {
+      obj.nodeId = message.nodeId;
+    }
+    if (message.reason !== '') {
+      obj.reason = message.reason;
+    }
     return obj;
   },
 
-  create<I extends Exact<DeepPartial<ActiveEnrollment>, I>>(
+  create<I extends Exact<DeepPartial<RevokeAgentRequest>, I>>(
     base?: I,
-  ): ActiveEnrollment {
-    return ActiveEnrollment.fromPartial(base ?? ({} as any));
+  ): RevokeAgentRequest {
+    return RevokeAgentRequest.fromPartial(base ?? ({} as any));
   },
-  fromPartial<I extends Exact<DeepPartial<ActiveEnrollment>, I>>(
+  fromPartial<I extends Exact<DeepPartial<RevokeAgentRequest>, I>>(
     object: I,
-  ): ActiveEnrollment {
-    const message = createBaseActiveEnrollment();
+  ): RevokeAgentRequest {
+    const message = createBaseRevokeAgentRequest();
     message.agentId = object.agentId ?? '';
     message.enrollmentId = object.enrollmentId ?? '';
+    message.nodeId = object.nodeId ?? '';
+    message.reason = object.reason ?? '';
     return message;
   },
 };
 
-function createBaseCloseEnrollmentGateResponse(): CloseEnrollmentGateResponse {
+function createBaseRevokeAgentResponse(): RevokeAgentResponse {
+  return {};
+}
+
+export const RevokeAgentResponse: MessageFns<RevokeAgentResponse> = {
+  encode(
+    _: RevokeAgentResponse,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): RevokeAgentResponse {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseRevokeAgentResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(_: any): RevokeAgentResponse {
+    return {};
+  },
+
+  toJSON(_: RevokeAgentResponse): unknown {
+    const obj: any = {};
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<RevokeAgentResponse>, I>>(
+    base?: I,
+  ): RevokeAgentResponse {
+    return RevokeAgentResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<RevokeAgentResponse>, I>>(
+    _: I,
+  ): RevokeAgentResponse {
+    const message = createBaseRevokeAgentResponse();
+    return message;
+  },
+};
+
+function createBaseGetInventorySummaryRequest(): GetInventorySummaryRequest {
+  return {};
+}
+
+export const GetInventorySummaryRequest: MessageFns<GetInventorySummaryRequest> =
+  {
+    encode(
+      _: GetInventorySummaryRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): GetInventorySummaryRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetInventorySummaryRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(_: any): GetInventorySummaryRequest {
+      return {};
+    },
+
+    toJSON(_: GetInventorySummaryRequest): unknown {
+      const obj: any = {};
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<GetInventorySummaryRequest>, I>>(
+      base?: I,
+    ): GetInventorySummaryRequest {
+      return GetInventorySummaryRequest.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<GetInventorySummaryRequest>, I>>(
+      _: I,
+    ): GetInventorySummaryRequest {
+      const message = createBaseGetInventorySummaryRequest();
+      return message;
+    },
+  };
+
+function createBaseTrustStatusCounts(): TrustStatusCounts {
+  return { active: '0', revoked: '0', unknown: '0' };
+}
+
+export const TrustStatusCounts: MessageFns<TrustStatusCounts> = {
+  encode(
+    message: TrustStatusCounts,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.active !== '0') {
+      writer.uint32(8).uint64(message.active);
+    }
+    if (message.revoked !== '0') {
+      writer.uint32(16).uint64(message.revoked);
+    }
+    if (message.unknown !== '0') {
+      writer.uint32(24).uint64(message.unknown);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): TrustStatusCounts {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseTrustStatusCounts();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.active = reader.uint64().toString();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.revoked = reader.uint64().toString();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.unknown = reader.uint64().toString();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): TrustStatusCounts {
+    return {
+      active: isSet(object.active) ? globalThis.String(object.active) : '0',
+      revoked: isSet(object.revoked) ? globalThis.String(object.revoked) : '0',
+      unknown: isSet(object.unknown) ? globalThis.String(object.unknown) : '0',
+    };
+  },
+
+  toJSON(message: TrustStatusCounts): unknown {
+    const obj: any = {};
+    if (message.active !== '0') {
+      obj.active = message.active;
+    }
+    if (message.revoked !== '0') {
+      obj.revoked = message.revoked;
+    }
+    if (message.unknown !== '0') {
+      obj.unknown = message.unknown;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<TrustStatusCounts>, I>>(
+    base?: I,
+  ): TrustStatusCounts {
+    return TrustStatusCounts.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<TrustStatusCounts>, I>>(
+    object: I,
+  ): TrustStatusCounts {
+    const message = createBaseTrustStatusCounts();
+    message.active = object.active ?? '0';
+    message.revoked = object.revoked ?? '0';
+    message.unknown = object.unknown ?? '0';
+    return message;
+  },
+};
+
+function createBaseConfigStateCounts(): ConfigStateCounts {
   return {
-    nodeId: '',
-    operationId: '',
-    gateVersion: '0',
-    previousState: 0,
-    activeEnrollment: undefined,
+    effective: '0',
+    inProgress: '0',
+    failed: '0',
+    driftOrConflict: '0',
+    unassigned: '0',
   };
 }
 
-export const CloseEnrollmentGateResponse: MessageFns<CloseEnrollmentGateResponse> =
+export const ConfigStateCounts: MessageFns<ConfigStateCounts> = {
+  encode(
+    message: ConfigStateCounts,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.effective !== '0') {
+      writer.uint32(8).uint64(message.effective);
+    }
+    if (message.inProgress !== '0') {
+      writer.uint32(16).uint64(message.inProgress);
+    }
+    if (message.failed !== '0') {
+      writer.uint32(24).uint64(message.failed);
+    }
+    if (message.driftOrConflict !== '0') {
+      writer.uint32(32).uint64(message.driftOrConflict);
+    }
+    if (message.unassigned !== '0') {
+      writer.uint32(40).uint64(message.unassigned);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ConfigStateCounts {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseConfigStateCounts();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.effective = reader.uint64().toString();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.inProgress = reader.uint64().toString();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.failed = reader.uint64().toString();
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.driftOrConflict = reader.uint64().toString();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.unassigned = reader.uint64().toString();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ConfigStateCounts {
+    return {
+      effective: isSet(object.effective)
+        ? globalThis.String(object.effective)
+        : '0',
+      inProgress: isSet(object.inProgress)
+        ? globalThis.String(object.inProgress)
+        : '0',
+      failed: isSet(object.failed) ? globalThis.String(object.failed) : '0',
+      driftOrConflict: isSet(object.driftOrConflict)
+        ? globalThis.String(object.driftOrConflict)
+        : '0',
+      unassigned: isSet(object.unassigned)
+        ? globalThis.String(object.unassigned)
+        : '0',
+    };
+  },
+
+  toJSON(message: ConfigStateCounts): unknown {
+    const obj: any = {};
+    if (message.effective !== '0') {
+      obj.effective = message.effective;
+    }
+    if (message.inProgress !== '0') {
+      obj.inProgress = message.inProgress;
+    }
+    if (message.failed !== '0') {
+      obj.failed = message.failed;
+    }
+    if (message.driftOrConflict !== '0') {
+      obj.driftOrConflict = message.driftOrConflict;
+    }
+    if (message.unassigned !== '0') {
+      obj.unassigned = message.unassigned;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ConfigStateCounts>, I>>(
+    base?: I,
+  ): ConfigStateCounts {
+    return ConfigStateCounts.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ConfigStateCounts>, I>>(
+    object: I,
+  ): ConfigStateCounts {
+    const message = createBaseConfigStateCounts();
+    message.effective = object.effective ?? '0';
+    message.inProgress = object.inProgress ?? '0';
+    message.failed = object.failed ?? '0';
+    message.driftOrConflict = object.driftOrConflict ?? '0';
+    message.unassigned = object.unassigned ?? '0';
+    return message;
+  },
+};
+
+function createBaseGetInventorySummaryResponse(): GetInventorySummaryResponse {
+  return {
+    generatedAt: undefined,
+    totalAgents: '0',
+    activeNodes: '0',
+    onlineActiveAgents: '0',
+    offlineActiveAgents: '0',
+    unknownConnectivityActiveAgents: '0',
+    staleAgents24h: '0',
+    recentlyEnrolled24h: '0',
+    byStatus: undefined,
+    byConfigState: undefined,
+  };
+}
+
+export const GetInventorySummaryResponse: MessageFns<GetInventorySummaryResponse> =
   {
     encode(
-      message: CloseEnrollmentGateResponse,
+      message: GetInventorySummaryResponse,
       writer: BinaryWriter = new BinaryWriter(),
     ): BinaryWriter {
-      if (message.nodeId !== '') {
-        writer.uint32(10).string(message.nodeId);
+      if (message.generatedAt !== undefined) {
+        Timestamp.encode(
+          toTimestamp(message.generatedAt),
+          writer.uint32(10).fork(),
+        ).join();
       }
-      if (message.operationId !== '') {
-        writer.uint32(18).string(message.operationId);
+      if (message.totalAgents !== '0') {
+        writer.uint32(16).uint64(message.totalAgents);
       }
-      if (message.gateVersion !== '0') {
-        writer.uint32(24).int64(message.gateVersion);
+      if (message.activeNodes !== '0') {
+        writer.uint32(24).uint64(message.activeNodes);
       }
-      if (message.previousState !== 0) {
-        writer.uint32(32).int32(message.previousState);
+      if (message.onlineActiveAgents !== '0') {
+        writer.uint32(32).uint64(message.onlineActiveAgents);
       }
-      if (message.activeEnrollment !== undefined) {
-        ActiveEnrollment.encode(
-          message.activeEnrollment,
-          writer.uint32(42).fork(),
+      if (message.offlineActiveAgents !== '0') {
+        writer.uint32(40).uint64(message.offlineActiveAgents);
+      }
+      if (message.unknownConnectivityActiveAgents !== '0') {
+        writer.uint32(48).uint64(message.unknownConnectivityActiveAgents);
+      }
+      if (message.staleAgents24h !== '0') {
+        writer.uint32(56).uint64(message.staleAgents24h);
+      }
+      if (message.recentlyEnrolled24h !== '0') {
+        writer.uint32(64).uint64(message.recentlyEnrolled24h);
+      }
+      if (message.byStatus !== undefined) {
+        TrustStatusCounts.encode(
+          message.byStatus,
+          writer.uint32(74).fork(),
+        ).join();
+      }
+      if (message.byConfigState !== undefined) {
+        ConfigStateCounts.encode(
+          message.byConfigState,
+          writer.uint32(82).fork(),
         ).join();
       }
       return writer;
@@ -1968,11 +1860,11 @@ export const CloseEnrollmentGateResponse: MessageFns<CloseEnrollmentGateResponse
     decode(
       input: BinaryReader | Uint8Array,
       length?: number,
-    ): CloseEnrollmentGateResponse {
+    ): GetInventorySummaryResponse {
       const reader =
         input instanceof BinaryReader ? input : new BinaryReader(input);
       const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseCloseEnrollmentGateResponse();
+      const message = createBaseGetInventorySummaryResponse();
       while (reader.pos < end) {
         const tag = reader.uint32();
         switch (tag >>> 3) {
@@ -1981,15 +1873,17 @@ export const CloseEnrollmentGateResponse: MessageFns<CloseEnrollmentGateResponse
               break;
             }
 
-            message.nodeId = reader.string();
+            message.generatedAt = fromTimestamp(
+              Timestamp.decode(reader, reader.uint32()),
+            );
             continue;
           }
           case 2: {
-            if (tag !== 18) {
+            if (tag !== 16) {
               break;
             }
 
-            message.operationId = reader.string();
+            message.totalAgents = reader.uint64().toString();
             continue;
           }
           case 3: {
@@ -1997,7 +1891,7 @@ export const CloseEnrollmentGateResponse: MessageFns<CloseEnrollmentGateResponse
               break;
             }
 
-            message.gateVersion = reader.int64().toString();
+            message.activeNodes = reader.uint64().toString();
             continue;
           }
           case 4: {
@@ -2005,15 +1899,60 @@ export const CloseEnrollmentGateResponse: MessageFns<CloseEnrollmentGateResponse
               break;
             }
 
-            message.previousState = reader.int32() as any;
+            message.onlineActiveAgents = reader.uint64().toString();
             continue;
           }
           case 5: {
-            if (tag !== 42) {
+            if (tag !== 40) {
               break;
             }
 
-            message.activeEnrollment = ActiveEnrollment.decode(
+            message.offlineActiveAgents = reader.uint64().toString();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.unknownConnectivityActiveAgents = reader
+              .uint64()
+              .toString();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.staleAgents24h = reader.uint64().toString();
+            continue;
+          }
+          case 8: {
+            if (tag !== 64) {
+              break;
+            }
+
+            message.recentlyEnrolled24h = reader.uint64().toString();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.byStatus = TrustStatusCounts.decode(
+              reader,
+              reader.uint32(),
+            );
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.byConfigState = ConfigStateCounts.decode(
               reader,
               reader.uint32(),
             );
@@ -2028,243 +1967,105 @@ export const CloseEnrollmentGateResponse: MessageFns<CloseEnrollmentGateResponse
       return message;
     },
 
-    fromJSON(object: any): CloseEnrollmentGateResponse {
+    fromJSON(object: any): GetInventorySummaryResponse {
       return {
-        nodeId: isSet(object.nodeId) ? globalThis.String(object.nodeId) : '',
-        operationId: isSet(object.operationId)
-          ? globalThis.String(object.operationId)
-          : '',
-        gateVersion: isSet(object.gateVersion)
-          ? globalThis.String(object.gateVersion)
+        generatedAt: isSet(object.generatedAt)
+          ? fromJsonTimestamp(object.generatedAt)
+          : undefined,
+        totalAgents: isSet(object.totalAgents)
+          ? globalThis.String(object.totalAgents)
           : '0',
-        previousState: isSet(object.previousState)
-          ? gateStateFromJSON(object.previousState)
-          : 0,
-        activeEnrollment: isSet(object.activeEnrollment)
-          ? ActiveEnrollment.fromJSON(object.activeEnrollment)
+        activeNodes: isSet(object.activeNodes)
+          ? globalThis.String(object.activeNodes)
+          : '0',
+        onlineActiveAgents: isSet(object.onlineActiveAgents)
+          ? globalThis.String(object.onlineActiveAgents)
+          : '0',
+        offlineActiveAgents: isSet(object.offlineActiveAgents)
+          ? globalThis.String(object.offlineActiveAgents)
+          : '0',
+        unknownConnectivityActiveAgents: isSet(
+          object.unknownConnectivityActiveAgents,
+        )
+          ? globalThis.String(object.unknownConnectivityActiveAgents)
+          : '0',
+        staleAgents24h: isSet(object.staleAgents24h)
+          ? globalThis.String(object.staleAgents24h)
+          : '0',
+        recentlyEnrolled24h: isSet(object.recentlyEnrolled24h)
+          ? globalThis.String(object.recentlyEnrolled24h)
+          : '0',
+        byStatus: isSet(object.byStatus)
+          ? TrustStatusCounts.fromJSON(object.byStatus)
+          : undefined,
+        byConfigState: isSet(object.byConfigState)
+          ? ConfigStateCounts.fromJSON(object.byConfigState)
           : undefined,
       };
     },
 
-    toJSON(message: CloseEnrollmentGateResponse): unknown {
+    toJSON(message: GetInventorySummaryResponse): unknown {
       const obj: any = {};
-      if (message.nodeId !== '') {
-        obj.nodeId = message.nodeId;
+      if (message.generatedAt !== undefined) {
+        obj.generatedAt = message.generatedAt.toISOString();
       }
-      if (message.operationId !== '') {
-        obj.operationId = message.operationId;
+      if (message.totalAgents !== '0') {
+        obj.totalAgents = message.totalAgents;
       }
-      if (message.gateVersion !== '0') {
-        obj.gateVersion = message.gateVersion;
+      if (message.activeNodes !== '0') {
+        obj.activeNodes = message.activeNodes;
       }
-      if (message.previousState !== 0) {
-        obj.previousState = gateStateToJSON(message.previousState);
+      if (message.onlineActiveAgents !== '0') {
+        obj.onlineActiveAgents = message.onlineActiveAgents;
       }
-      if (message.activeEnrollment !== undefined) {
-        obj.activeEnrollment = ActiveEnrollment.toJSON(
-          message.activeEnrollment,
-        );
+      if (message.offlineActiveAgents !== '0') {
+        obj.offlineActiveAgents = message.offlineActiveAgents;
+      }
+      if (message.unknownConnectivityActiveAgents !== '0') {
+        obj.unknownConnectivityActiveAgents =
+          message.unknownConnectivityActiveAgents;
+      }
+      if (message.staleAgents24h !== '0') {
+        obj.staleAgents24h = message.staleAgents24h;
+      }
+      if (message.recentlyEnrolled24h !== '0') {
+        obj.recentlyEnrolled24h = message.recentlyEnrolled24h;
+      }
+      if (message.byStatus !== undefined) {
+        obj.byStatus = TrustStatusCounts.toJSON(message.byStatus);
+      }
+      if (message.byConfigState !== undefined) {
+        obj.byConfigState = ConfigStateCounts.toJSON(message.byConfigState);
       }
       return obj;
     },
 
-    create<I extends Exact<DeepPartial<CloseEnrollmentGateResponse>, I>>(
+    create<I extends Exact<DeepPartial<GetInventorySummaryResponse>, I>>(
       base?: I,
-    ): CloseEnrollmentGateResponse {
-      return CloseEnrollmentGateResponse.fromPartial(base ?? ({} as any));
+    ): GetInventorySummaryResponse {
+      return GetInventorySummaryResponse.fromPartial(base ?? ({} as any));
     },
-    fromPartial<I extends Exact<DeepPartial<CloseEnrollmentGateResponse>, I>>(
+    fromPartial<I extends Exact<DeepPartial<GetInventorySummaryResponse>, I>>(
       object: I,
-    ): CloseEnrollmentGateResponse {
-      const message = createBaseCloseEnrollmentGateResponse();
-      message.nodeId = object.nodeId ?? '';
-      message.operationId = object.operationId ?? '';
-      message.gateVersion = object.gateVersion ?? '0';
-      message.previousState = object.previousState ?? 0;
-      message.activeEnrollment =
-        object.activeEnrollment !== undefined &&
-        object.activeEnrollment !== null
-          ? ActiveEnrollment.fromPartial(object.activeEnrollment)
+    ): GetInventorySummaryResponse {
+      const message = createBaseGetInventorySummaryResponse();
+      message.generatedAt = object.generatedAt ?? undefined;
+      message.totalAgents = object.totalAgents ?? '0';
+      message.activeNodes = object.activeNodes ?? '0';
+      message.onlineActiveAgents = object.onlineActiveAgents ?? '0';
+      message.offlineActiveAgents = object.offlineActiveAgents ?? '0';
+      message.unknownConnectivityActiveAgents =
+        object.unknownConnectivityActiveAgents ?? '0';
+      message.staleAgents24h = object.staleAgents24h ?? '0';
+      message.recentlyEnrolled24h = object.recentlyEnrolled24h ?? '0';
+      message.byStatus =
+        object.byStatus !== undefined && object.byStatus !== null
+          ? TrustStatusCounts.fromPartial(object.byStatus)
           : undefined;
-      return message;
-    },
-  };
-
-function createBaseCompleteEnrollmentGateRequest(): CompleteEnrollmentGateRequest {
-  return { nodeId: '', operationId: '', gateVersion: '0', state: 0 };
-}
-
-export const CompleteEnrollmentGateRequest: MessageFns<CompleteEnrollmentGateRequest> =
-  {
-    encode(
-      message: CompleteEnrollmentGateRequest,
-      writer: BinaryWriter = new BinaryWriter(),
-    ): BinaryWriter {
-      if (message.nodeId !== '') {
-        writer.uint32(10).string(message.nodeId);
-      }
-      if (message.operationId !== '') {
-        writer.uint32(18).string(message.operationId);
-      }
-      if (message.gateVersion !== '0') {
-        writer.uint32(24).int64(message.gateVersion);
-      }
-      if (message.state !== 0) {
-        writer.uint32(32).int32(message.state);
-      }
-      return writer;
-    },
-
-    decode(
-      input: BinaryReader | Uint8Array,
-      length?: number,
-    ): CompleteEnrollmentGateRequest {
-      const reader =
-        input instanceof BinaryReader ? input : new BinaryReader(input);
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseCompleteEnrollmentGateRequest();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 10) {
-              break;
-            }
-
-            message.nodeId = reader.string();
-            continue;
-          }
-          case 2: {
-            if (tag !== 18) {
-              break;
-            }
-
-            message.operationId = reader.string();
-            continue;
-          }
-          case 3: {
-            if (tag !== 24) {
-              break;
-            }
-
-            message.gateVersion = reader.int64().toString();
-            continue;
-          }
-          case 4: {
-            if (tag !== 32) {
-              break;
-            }
-
-            message.state = reader.int32() as any;
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    },
-
-    fromJSON(object: any): CompleteEnrollmentGateRequest {
-      return {
-        nodeId: isSet(object.nodeId) ? globalThis.String(object.nodeId) : '',
-        operationId: isSet(object.operationId)
-          ? globalThis.String(object.operationId)
-          : '',
-        gateVersion: isSet(object.gateVersion)
-          ? globalThis.String(object.gateVersion)
-          : '0',
-        state: isSet(object.state) ? gateStateFromJSON(object.state) : 0,
-      };
-    },
-
-    toJSON(message: CompleteEnrollmentGateRequest): unknown {
-      const obj: any = {};
-      if (message.nodeId !== '') {
-        obj.nodeId = message.nodeId;
-      }
-      if (message.operationId !== '') {
-        obj.operationId = message.operationId;
-      }
-      if (message.gateVersion !== '0') {
-        obj.gateVersion = message.gateVersion;
-      }
-      if (message.state !== 0) {
-        obj.state = gateStateToJSON(message.state);
-      }
-      return obj;
-    },
-
-    create<I extends Exact<DeepPartial<CompleteEnrollmentGateRequest>, I>>(
-      base?: I,
-    ): CompleteEnrollmentGateRequest {
-      return CompleteEnrollmentGateRequest.fromPartial(base ?? ({} as any));
-    },
-    fromPartial<I extends Exact<DeepPartial<CompleteEnrollmentGateRequest>, I>>(
-      object: I,
-    ): CompleteEnrollmentGateRequest {
-      const message = createBaseCompleteEnrollmentGateRequest();
-      message.nodeId = object.nodeId ?? '';
-      message.operationId = object.operationId ?? '';
-      message.gateVersion = object.gateVersion ?? '0';
-      message.state = object.state ?? 0;
-      return message;
-    },
-  };
-
-function createBaseCompleteEnrollmentGateResponse(): CompleteEnrollmentGateResponse {
-  return {};
-}
-
-export const CompleteEnrollmentGateResponse: MessageFns<CompleteEnrollmentGateResponse> =
-  {
-    encode(
-      _: CompleteEnrollmentGateResponse,
-      writer: BinaryWriter = new BinaryWriter(),
-    ): BinaryWriter {
-      return writer;
-    },
-
-    decode(
-      input: BinaryReader | Uint8Array,
-      length?: number,
-    ): CompleteEnrollmentGateResponse {
-      const reader =
-        input instanceof BinaryReader ? input : new BinaryReader(input);
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseCompleteEnrollmentGateResponse();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    },
-
-    fromJSON(_: any): CompleteEnrollmentGateResponse {
-      return {};
-    },
-
-    toJSON(_: CompleteEnrollmentGateResponse): unknown {
-      const obj: any = {};
-      return obj;
-    },
-
-    create<I extends Exact<DeepPartial<CompleteEnrollmentGateResponse>, I>>(
-      base?: I,
-    ): CompleteEnrollmentGateResponse {
-      return CompleteEnrollmentGateResponse.fromPartial(base ?? ({} as any));
-    },
-    fromPartial<
-      I extends Exact<DeepPartial<CompleteEnrollmentGateResponse>, I>,
-    >(_: I): CompleteEnrollmentGateResponse {
-      const message = createBaseCompleteEnrollmentGateResponse();
+      message.byConfigState =
+        object.byConfigState !== undefined && object.byConfigState !== null
+          ? ConfigStateCounts.fromPartial(object.byConfigState)
+          : undefined;
       return message;
     },
   };
@@ -2272,7 +2073,6 @@ export const CompleteEnrollmentGateResponse: MessageFns<CompleteEnrollmentGateRe
 /**
  * Internal unary API for Core Backend over mTLS. The authenticated Core
  * service identity is derived from TLS, never from a request field.
- * Restate lifecycle handlers remain a separate durable transport.
  * Unless explicitly optional, application-level validation requires meaningful
  * field values; proto3 itself does not enforce these requirements.
  */
@@ -2305,20 +2105,6 @@ export const FleetServiceService = {
       Buffer.from(CancelInvitationResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): CancelInvitationResponse =>
       CancelInvitationResponse.decode(value),
-  },
-  /** Returns the secret-free historical result of an enrollment operation. */
-  getEnrollmentOperation: {
-    path: '/arimms.fleet.v1.FleetService/GetEnrollmentOperation',
-    requestStream: false,
-    responseStream: false,
-    requestSerialize: (value: GetEnrollmentOperationRequest): Buffer =>
-      Buffer.from(GetEnrollmentOperationRequest.encode(value).finish()),
-    requestDeserialize: (value: Buffer): GetEnrollmentOperationRequest =>
-      GetEnrollmentOperationRequest.decode(value),
-    responseSerialize: (value: GetEnrollmentOperationResponse): Buffer =>
-      Buffer.from(GetEnrollmentOperationResponse.encode(value).finish()),
-    responseDeserialize: (value: Buffer): GetEnrollmentOperationResponse =>
-      GetEnrollmentOperationResponse.decode(value),
   },
   /** Returns the registered Agent and its representative enrollment. */
   getAgent: {
@@ -2366,40 +2152,37 @@ export const FleetServiceService = {
       GetActiveAgentByNodeResponse.decode(value),
   },
   /**
-   * Fences new invitations and exchanges, acquires operation ownership,
-   * and captures the original gate state and active enrollment snapshot.
-   * Identical replay returns the original snapshot without reacquiring ownership.
+   * Idempotently revokes an enrolled Agent's active enrollment + credentials
+   * and/or cancels any pending invitations for a Node.
+   * Accepts empty agent_id and enrollment_id when node_id only has PENDING
+   * invitations (cancels pending invitations and returns OK).
    */
-  closeEnrollmentGate: {
-    path: '/arimms.fleet.v1.FleetService/CloseEnrollmentGate',
+  revokeAgent: {
+    path: '/arimms.fleet.v1.FleetService/RevokeAgent',
     requestStream: false,
     responseStream: false,
-    requestSerialize: (value: CloseEnrollmentGateRequest): Buffer =>
-      Buffer.from(CloseEnrollmentGateRequest.encode(value).finish()),
-    requestDeserialize: (value: Buffer): CloseEnrollmentGateRequest =>
-      CloseEnrollmentGateRequest.decode(value),
-    responseSerialize: (value: CloseEnrollmentGateResponse): Buffer =>
-      Buffer.from(CloseEnrollmentGateResponse.encode(value).finish()),
-    responseDeserialize: (value: Buffer): CloseEnrollmentGateResponse =>
-      CloseEnrollmentGateResponse.decode(value),
+    requestSerialize: (value: RevokeAgentRequest): Buffer =>
+      Buffer.from(RevokeAgentRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): RevokeAgentRequest =>
+      RevokeAgentRequest.decode(value),
+    responseSerialize: (value: RevokeAgentResponse): Buffer =>
+      Buffer.from(RevokeAgentResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): RevokeAgentResponse =>
+      RevokeAgentResponse.decode(value),
   },
-  /**
-   * Commits or compensates the acquired gate transition, verifies ownership
-   * and version, and releases ownership. The target state is OPEN or CLOSED;
-   * COMPLETED is an operation outcome, not a gate state.
-   */
-  completeEnrollmentGate: {
-    path: '/arimms.fleet.v1.FleetService/CompleteEnrollmentGate',
+  /** Returns an aggregated inventory summary across registered Fleet-managed Agents. */
+  getInventorySummary: {
+    path: '/arimms.fleet.v1.FleetService/GetInventorySummary',
     requestStream: false,
     responseStream: false,
-    requestSerialize: (value: CompleteEnrollmentGateRequest): Buffer =>
-      Buffer.from(CompleteEnrollmentGateRequest.encode(value).finish()),
-    requestDeserialize: (value: Buffer): CompleteEnrollmentGateRequest =>
-      CompleteEnrollmentGateRequest.decode(value),
-    responseSerialize: (value: CompleteEnrollmentGateResponse): Buffer =>
-      Buffer.from(CompleteEnrollmentGateResponse.encode(value).finish()),
-    responseDeserialize: (value: Buffer): CompleteEnrollmentGateResponse =>
-      CompleteEnrollmentGateResponse.decode(value),
+    requestSerialize: (value: GetInventorySummaryRequest): Buffer =>
+      Buffer.from(GetInventorySummaryRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetInventorySummaryRequest =>
+      GetInventorySummaryRequest.decode(value),
+    responseSerialize: (value: GetInventorySummaryResponse): Buffer =>
+      Buffer.from(GetInventorySummaryResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetInventorySummaryResponse =>
+      GetInventorySummaryResponse.decode(value),
   },
 } as const;
 
@@ -2414,11 +2197,6 @@ export interface FleetServiceServer extends UntypedServiceImplementation {
     CancelInvitationRequest,
     CancelInvitationResponse
   >;
-  /** Returns the secret-free historical result of an enrollment operation. */
-  getEnrollmentOperation: handleUnaryCall<
-    GetEnrollmentOperationRequest,
-    GetEnrollmentOperationResponse
-  >;
   /** Returns the registered Agent and its representative enrollment. */
   getAgent: handleUnaryCall<GetAgentRequest, GetAgentResponse>;
   /** Returns one representative per registered Agent, not credential rows. */
@@ -2432,22 +2210,16 @@ export interface FleetServiceServer extends UntypedServiceImplementation {
     GetActiveAgentByNodeResponse
   >;
   /**
-   * Fences new invitations and exchanges, acquires operation ownership,
-   * and captures the original gate state and active enrollment snapshot.
-   * Identical replay returns the original snapshot without reacquiring ownership.
+   * Idempotently revokes an enrolled Agent's active enrollment + credentials
+   * and/or cancels any pending invitations for a Node.
+   * Accepts empty agent_id and enrollment_id when node_id only has PENDING
+   * invitations (cancels pending invitations and returns OK).
    */
-  closeEnrollmentGate: handleUnaryCall<
-    CloseEnrollmentGateRequest,
-    CloseEnrollmentGateResponse
-  >;
-  /**
-   * Commits or compensates the acquired gate transition, verifies ownership
-   * and version, and releases ownership. The target state is OPEN or CLOSED;
-   * COMPLETED is an operation outcome, not a gate state.
-   */
-  completeEnrollmentGate: handleUnaryCall<
-    CompleteEnrollmentGateRequest,
-    CompleteEnrollmentGateResponse
+  revokeAgent: handleUnaryCall<RevokeAgentRequest, RevokeAgentResponse>;
+  /** Returns an aggregated inventory summary across registered Fleet-managed Agents. */
+  getInventorySummary: handleUnaryCall<
+    GetInventorySummaryRequest,
+    GetInventorySummaryResponse
   >;
 }
 
@@ -2502,31 +2274,6 @@ export interface FleetServiceClient extends Client {
       response: CancelInvitationResponse,
     ) => void,
   ): ClientUnaryCall;
-  /** Returns the secret-free historical result of an enrollment operation. */
-  getEnrollmentOperation(
-    request: GetEnrollmentOperationRequest,
-    callback: (
-      error: ServiceError | null,
-      response: GetEnrollmentOperationResponse,
-    ) => void,
-  ): ClientUnaryCall;
-  getEnrollmentOperation(
-    request: GetEnrollmentOperationRequest,
-    metadata: Metadata,
-    callback: (
-      error: ServiceError | null,
-      response: GetEnrollmentOperationResponse,
-    ) => void,
-  ): ClientUnaryCall;
-  getEnrollmentOperation(
-    request: GetEnrollmentOperationRequest,
-    metadata: Metadata,
-    options: Partial<CallOptions>,
-    callback: (
-      error: ServiceError | null,
-      response: GetEnrollmentOperationResponse,
-    ) => void,
-  ): ClientUnaryCall;
   /** Returns the registered Agent and its representative enrollment. */
   getAgent(
     request: GetAgentRequest,
@@ -2597,61 +2344,58 @@ export interface FleetServiceClient extends Client {
     ) => void,
   ): ClientUnaryCall;
   /**
-   * Fences new invitations and exchanges, acquires operation ownership,
-   * and captures the original gate state and active enrollment snapshot.
-   * Identical replay returns the original snapshot without reacquiring ownership.
+   * Idempotently revokes an enrolled Agent's active enrollment + credentials
+   * and/or cancels any pending invitations for a Node.
+   * Accepts empty agent_id and enrollment_id when node_id only has PENDING
+   * invitations (cancels pending invitations and returns OK).
    */
-  closeEnrollmentGate(
-    request: CloseEnrollmentGateRequest,
+  revokeAgent(
+    request: RevokeAgentRequest,
     callback: (
       error: ServiceError | null,
-      response: CloseEnrollmentGateResponse,
+      response: RevokeAgentResponse,
     ) => void,
   ): ClientUnaryCall;
-  closeEnrollmentGate(
-    request: CloseEnrollmentGateRequest,
+  revokeAgent(
+    request: RevokeAgentRequest,
     metadata: Metadata,
     callback: (
       error: ServiceError | null,
-      response: CloseEnrollmentGateResponse,
+      response: RevokeAgentResponse,
     ) => void,
   ): ClientUnaryCall;
-  closeEnrollmentGate(
-    request: CloseEnrollmentGateRequest,
+  revokeAgent(
+    request: RevokeAgentRequest,
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (
       error: ServiceError | null,
-      response: CloseEnrollmentGateResponse,
+      response: RevokeAgentResponse,
     ) => void,
   ): ClientUnaryCall;
-  /**
-   * Commits or compensates the acquired gate transition, verifies ownership
-   * and version, and releases ownership. The target state is OPEN or CLOSED;
-   * COMPLETED is an operation outcome, not a gate state.
-   */
-  completeEnrollmentGate(
-    request: CompleteEnrollmentGateRequest,
+  /** Returns an aggregated inventory summary across registered Fleet-managed Agents. */
+  getInventorySummary(
+    request: GetInventorySummaryRequest,
     callback: (
       error: ServiceError | null,
-      response: CompleteEnrollmentGateResponse,
+      response: GetInventorySummaryResponse,
     ) => void,
   ): ClientUnaryCall;
-  completeEnrollmentGate(
-    request: CompleteEnrollmentGateRequest,
+  getInventorySummary(
+    request: GetInventorySummaryRequest,
     metadata: Metadata,
     callback: (
       error: ServiceError | null,
-      response: CompleteEnrollmentGateResponse,
+      response: GetInventorySummaryResponse,
     ) => void,
   ): ClientUnaryCall;
-  completeEnrollmentGate(
-    request: CompleteEnrollmentGateRequest,
+  getInventorySummary(
+    request: GetInventorySummaryRequest,
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (
       error: ServiceError | null,
-      response: CompleteEnrollmentGateResponse,
+      response: GetInventorySummaryResponse,
     ) => void,
   ): ClientUnaryCall;
 }

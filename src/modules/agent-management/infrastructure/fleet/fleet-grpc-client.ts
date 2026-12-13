@@ -11,20 +11,16 @@ import {
   FleetServiceClient,
   type CancelInvitationRequest,
   type CancelInvitationResponse,
-  type CloseEnrollmentGateRequest,
-  type CloseEnrollmentGateResponse,
-  type CompleteEnrollmentGateRequest,
-  type CompleteEnrollmentGateResponse,
   type CreateInvitationRequest,
   type CreateInvitationResponse,
   type GetActiveAgentByNodeRequest,
   type GetActiveAgentByNodeResponse,
   type GetAgentRequest,
   type GetAgentResponse,
-  type GetEnrollmentOperationRequest,
-  type GetEnrollmentOperationResponse,
   type ListAgentsRequest,
   type ListAgentsResponse,
+  type RevokeAgentRequest,
+  type RevokeAgentResponse,
 } from '@/generated/arimms/fleet/v1/fleet';
 import {
   FleetBranchDeferredError,
@@ -61,12 +57,6 @@ export interface FleetGrpcServiceStub {
     options: Partial<CallOptions>,
     cb: (err: ServiceError | null, res: CancelInvitationResponse) => void,
   ): ClientUnaryCall;
-  getEnrollmentOperation(
-    req: GetEnrollmentOperationRequest,
-    metadata: Metadata,
-    options: Partial<CallOptions>,
-    cb: (err: ServiceError | null, res: GetEnrollmentOperationResponse) => void,
-  ): ClientUnaryCall;
   getAgent(
     req: GetAgentRequest,
     metadata: Metadata,
@@ -85,17 +75,11 @@ export interface FleetGrpcServiceStub {
     options: Partial<CallOptions>,
     cb: (err: ServiceError | null, res: GetActiveAgentByNodeResponse) => void,
   ): ClientUnaryCall;
-  closeEnrollmentGate(
-    req: CloseEnrollmentGateRequest,
+  revokeAgent(
+    req: RevokeAgentRequest,
     metadata: Metadata,
     options: Partial<CallOptions>,
-    cb: (err: ServiceError | null, res: CloseEnrollmentGateResponse) => void,
-  ): ClientUnaryCall;
-  completeEnrollmentGate(
-    req: CompleteEnrollmentGateRequest,
-    metadata: Metadata,
-    options: Partial<CallOptions>,
-    cb: (err: ServiceError | null, res: CompleteEnrollmentGateResponse) => void,
+    cb: (err: ServiceError | null, res: RevokeAgentResponse) => void,
   ): ClientUnaryCall;
   close(): void;
 }

@@ -42,13 +42,27 @@ import {
   ListAssetsUseCase,
 } from './application/assets/asset-query.use-case';
 import {
-  ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
+  ASSET_GRAPH_QUERIES_PORT,
   ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
   ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
   ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
   ASSET_TOPOLOGY_RACK_QUERIES_PORT,
 } from './contracts';
+import {
+  ASSET_TOPOLOGY_GRAPH_RELATION_MODEL,
+  ASSET_TOPOLOGY_WORKLOAD_MODEL,
+  AssetGraphRelationSchema,
+  AssetWorkloadSchema,
+} from './infrastructure/mongodb/asset-graph.schema';
+import {
+  ASSET_GRAPH_CLOCK,
+  ASSET_GRAPH_ID_GENERATOR,
+  ASSET_GRAPH_STORE,
+} from './application/graph/asset-graph-store.token';
+import { MongoAssetGraphStore } from './infrastructure/mongodb/mongo-asset-graph.store';
+import { AssetGraphService } from './application/graph/asset-graph.service';
+import { AssetGraphController } from './presentation/graph/asset-graph.controller';
 import { ChangeAssetMaintenanceStateUseCase } from './application/assets/asset-maintenance-state.use-case';
 import { AssetReadController } from './presentation/assets/asset-read.controller';
 import { AssetModelReadController } from './presentation/assets/asset-model-read.controller';
@@ -86,11 +100,6 @@ import { AgentManagementModule } from '@modules/agent-management/agent-managemen
 import { RetireAssetUseCase } from './application/assets/retire-asset.use-case';
 import { UnretireAssetUseCase } from './application/assets/unretire-asset.use-case';
 import { PurgeAssetUseCase } from './application/assets/purge-asset.use-case';
-import { NODE_LIFECYCLE_OPERATION_PORT } from './application/lifecycle/node-lifecycle-operation.port';
-import { MongoNodeLifecycleOperationStore } from './infrastructure/mongodb/mongo-node-lifecycle-operation.store';
-import { NodeLifecycleOrchestrator } from './application/lifecycle/node-lifecycle-orchestrator';
-import { AssetLifecycleCascadeExecutor } from './application/lifecycle/asset-lifecycle-cascade-executor';
-import { NodeLifecycleOperationController } from './presentation/assets/node-lifecycle-operation.controller';
 
 /** Asset & Topology's Dashboard API and owned persistence adapters. */
 @Module({
@@ -113,6 +122,14 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
         name: ASSET_TOPOLOGY_ASSET_LOCATION_MODEL,
         schema: AssetLocationSchema,
       },
+      {
+        name: ASSET_TOPOLOGY_WORKLOAD_MODEL,
+        schema: AssetWorkloadSchema,
+      },
+      {
+        name: ASSET_TOPOLOGY_GRAPH_RELATION_MODEL,
+        schema: AssetGraphRelationSchema,
+      },
     ]),
   ],
   controllers: [
@@ -122,9 +139,9 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     AssetModelReadController,
     AssetWriteController,
     AssetPlacementController,
-    NodeLifecycleOperationController,
     QrMappingController,
     LabelExportController,
+    AssetGraphController,
   ],
   providers: [
     MongoTopologyStore,
@@ -140,17 +157,6 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     MongoQrMappingStore,
     { provide: QR_MAPPING_STORE, useExisting: MongoQrMappingStore },
     MongoAssetPlacementStore,
-    MongoNodeLifecycleOperationStore,
-    {
-      provide: NODE_LIFECYCLE_OPERATION_PORT,
-      useExisting: MongoNodeLifecycleOperationStore,
-    },
-    NodeLifecycleOrchestrator,
-    AssetLifecycleCascadeExecutor,
-    {
-      provide: ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
-      useExisting: AssetLifecycleCascadeExecutor,
-    },
     { provide: ASSET_PLACEMENT_STORE, useExisting: MongoAssetPlacementStore },
     { provide: ASSET_STORE, useExisting: MongoAssetStore },
     { provide: ASSET_CATALOG_STORE, useExisting: MongoAssetStore },
@@ -190,13 +196,19 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     },
     ListAssetsUseCase,
     ListAssetModelsUseCase,
+    MongoAssetGraphStore,
+    { provide: ASSET_GRAPH_STORE, useExisting: MongoAssetGraphStore },
+    { provide: ASSET_GRAPH_CLOCK, useValue: () => new Date() },
+    { provide: ASSET_GRAPH_ID_GENERATOR, useValue: randomUUID },
+    AssetGraphService,
+    { provide: ASSET_GRAPH_QUERIES_PORT, useExisting: AssetGraphService },
   ],
   exports: [
     ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
     ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
     ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
     ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
-    ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
+    ASSET_GRAPH_QUERIES_PORT,
   ],
 })
 export class AssetTopologyModule {}

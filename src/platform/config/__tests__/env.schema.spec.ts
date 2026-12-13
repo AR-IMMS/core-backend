@@ -196,4 +196,18 @@ describe('validated runtime configuration', () => {
     expect(config.FLEET_BOOTSTRAP_AGENT_REPO).toBe('AR-IMMS/telemetry-agent');
     expect(config.FLEET_BOOTSTRAP_DEFAULT_ENV).toBe('prod');
   });
+
+  test('validates optional NATS_URL protocol and treats empty values as unset', () => {
+    expect(envSchema.parse({}).NATS_URL).toBeUndefined();
+    expect(envSchema.parse({ NATS_URL: '   ' }).NATS_URL).toBeUndefined();
+    expect(
+      envSchema.parse({ NATS_URL: 'nats://127.0.0.1:4222' }).NATS_URL,
+    ).toBe('nats://127.0.0.1:4222');
+    expect(
+      envSchema.parse({ NATS_URL: 'tls://nats.internal:4222' }).NATS_URL,
+    ).toBe('tls://nats.internal:4222');
+    expect(
+      envSchema.safeParse({ NATS_URL: 'http://127.0.0.1:4222' }).success,
+    ).toBe(false);
+  });
 });

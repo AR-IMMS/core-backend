@@ -38,6 +38,7 @@
     "asset-topology:reconcile-agent-projection": "node -r ts-node/register -r tsconfig-paths/register src/app/commands/reconcile-asset-agent-projection.ts",
     "ticket:backfill-identities": "node -r ts-node/register -r tsconfig-paths/register src/app/commands/backfill-ticket-identities.ts",
     "asset-topology:seed-example": "node -r ts-node/register -r tsconfig-paths/register src/modules/asset-topology/scripts/seed-example-topology.ts",
+    "seed:sre-demo": "node -r ts-node/register -r tsconfig-paths/register src/app/commands/seed-sre-demo-topology.ts",
     "iam:seed-admin": "node -r ts-node/register -r tsconfig-paths/register src/modules/iam/scripts/seed-initial-admin.ts",
     "prepare": "husky"
   },
@@ -67,6 +68,7 @@
     "argon2": "^0.45.2",
     "dotenv": "^18.0.5",
     "mongoose": "^9.13.1",
+    "nats": "^2.29.3",
     "nestjs-cls": "^7.0.1",
     "nestjs-pino": "^5.3.1",
     "nestjs-zod": "^5.5.0",

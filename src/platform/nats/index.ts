@@ -1,0 +1,15 @@
+export {
+  FLEET_EVENTS_DUPLICATE_WINDOW_MS,
+  FLEET_EVENTS_MAX_AGE_MS,
+  FLEET_EVENTS_MAX_BYTES,
+  FLEET_EVENTS_STREAM,
+  FLEET_EVENTS_SUBJECTS,
+  FLEET_SUBJECT_AGENT_REVOKED,
+  FLEET_SUBJECT_ENROLLMENT_COMPLETED,
+} from './nats.constants';
+export {
+  NatsJetStreamService,
+  type DurableConsumerOptions,
+} from './nats-jetstream.service';
+export { NatsHealthProbe } from './nats-health.probe';
+export { PlatformNatsModule } from './platform-nats.module';

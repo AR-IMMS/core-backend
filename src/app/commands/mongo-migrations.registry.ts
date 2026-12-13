@@ -1,6 +1,8 @@
 import { IAM_MONGO_MIGRATIONS } from '@modules/iam/migrations';
 import { AUDIT_MONGO_MIGRATIONS } from '@modules/audit/migrations';
 import { ASSET_TOPOLOGY_MONGO_MIGRATIONS } from '@modules/asset-topology/migrations';
+import { INCIDENTS_MONGO_MIGRATIONS } from '@modules/incidents/migrations';
+import { MONITORING_MONGO_MIGRATIONS } from '@modules/monitoring/migrations';
 import { AGENT_MANAGEMENT_MONGO_MIGRATIONS } from '@modules/agent-management/migrations';
 import type { MongoMigration } from '@platform/database/mongodb/migrations/mongo-migration';
 
@@ -10,5 +12,7 @@ export const APPLICATION_MONGO_MIGRATIONS: readonly MongoMigration[] = [
   ...IAM_MONGO_MIGRATIONS,
   ...AUDIT_MONGO_MIGRATIONS,
   ...ASSET_TOPOLOGY_MONGO_MIGRATIONS,
+  ...INCIDENTS_MONGO_MIGRATIONS,
+  ...MONITORING_MONGO_MIGRATIONS,
   ...AGENT_MANAGEMENT_MONGO_MIGRATIONS,
 ];

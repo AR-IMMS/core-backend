@@ -1,0 +1,3 @@
+export const ASSET_GRAPH_STORE = Symbol('ASSET_GRAPH_STORE');
+export const ASSET_GRAPH_CLOCK = Symbol('ASSET_GRAPH_CLOCK');
+export const ASSET_GRAPH_ID_GENERATOR = Symbol('ASSET_GRAPH_ID_GENERATOR');

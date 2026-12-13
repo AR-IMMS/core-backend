@@ -7,7 +7,11 @@ import type { AssetActor } from '../../assets/asset-registration.use-case';
 
 describe('AssetPlacementManagementUseCases', () => {
   const context = {} as never;
-  const actor: AssetActor = { type: 'user', id: 'admin-1' };
+  const actor: AssetActor = {
+    type: 'user',
+    id: 'admin-1',
+    context: { request_id: 'req-1' },
+  };
   const currentTime = new Date('2026-10-20T01:00:00.000Z');
   let assets: {
     findById: jest.Mock;
@@ -22,17 +26,7 @@ describe('AssetPlacementManagementUseCases', () => {
   };
   let unitOfWork: { run: jest.Mock };
   let outbox: { append: jest.Mock };
-  const lifecycle = {
-    execute: jest.fn(
-      (input: {
-        change: (
-          context: never,
-          operation: { operationId: string },
-          actor: AssetActor,
-        ) => Promise<unknown>;
-      }) => input.change(context, { operationId: 'operation-1' }, actor),
-    ),
-  };
+  let agentBindings: { revokeNodeAgentInTx: jest.Mock };
   let useCases: AssetPlacementManagementUseCases;
 
   const asset = Asset.register({
@@ -59,6 +53,14 @@ describe('AssetPlacementManagementUseCases', () => {
     };
     unitOfWork = { run: jest.fn((callback) => callback(context)) };
     outbox = { append: jest.fn().mockResolvedValue(undefined) };
+    agentBindings = {
+      revokeNodeAgentInTx: jest.fn().mockResolvedValue({
+        hadActiveBinding: false,
+        bindingId: null,
+        agentId: null,
+        enrollmentId: null,
+      }),
+    };
     useCases = new AssetPlacementManagementUseCases(
       assets as never,
       racks as never,
@@ -67,7 +69,7 @@ describe('AssetPlacementManagementUseCases', () => {
       outbox as never,
       () => currentTime,
       () => 'generated-id',
-      lifecycle as never,
+      agentBindings,
     );
   });
 
@@ -124,8 +126,6 @@ describe('AssetPlacementManagementUseCases', () => {
       currentTime,
       context,
     );
-    // Enrollment increments this same Asset document in its transaction, so
-    // the write conflict serializes legacy enrollment with unassignment.
     expect(assets.save).toHaveBeenCalledWith(asset, context);
     expect(placements.save).toHaveBeenCalledWith(result, context);
     expect(result.rackId).toBe('rack-2');
@@ -189,7 +189,7 @@ describe('AssetPlacementManagementUseCases', () => {
     expect(outbox.append).not.toHaveBeenCalled();
   });
 
-  it('unmaps by closing the active location and records the change without retiring the Asset', async () => {
+  it('unmaps by closing the active location, revoking any active agent binding in tx, and recording the change', async () => {
     const previous = AssetPlacement.start({
       id: 'placement-old',
       assetId: 'asset-1',
@@ -204,6 +204,16 @@ describe('AssetPlacementManagementUseCases', () => {
     expect(placements.closeActive).toHaveBeenCalledWith(
       'asset-1',
       currentTime,
+      context,
+    );
+    expect(agentBindings.revokeNodeAgentInTx).toHaveBeenCalledWith(
+      {
+        nodeId: 'asset-1',
+        reason: 'ASSET_UNMAPPED',
+        actorId: 'admin-1',
+        requestId: 'req-1',
+        clearAssetAgentProjection: true,
+      },
       context,
     );
     expect(outbox.append).toHaveBeenCalledWith(
@@ -237,106 +247,5 @@ describe('AssetPlacementManagementUseCases', () => {
     ).rejects.toThrow();
     expect(placements.save).not.toHaveBeenCalled();
     expect(outbox.append).not.toHaveBeenCalled();
-  });
-
-  it('bypasses Fleet gate via Fast-Path on unmap when agentId is null and cascades when active Agent is present', async () => {
-    const previous = AssetPlacement.start({
-      id: 'placement-old',
-      assetId: 'asset-1',
-      rackId: 'rack-1',
-      uPosition: 4,
-      placedAt: new Date('2026-10-19T01:00:00.000Z'),
-    });
-    placements.findActiveByAsset.mockResolvedValue(previous);
-    const orchestrator = { execute: jest.fn() };
-    const cascade = {
-      isCascadeUnlinkAvailable: jest.fn().mockReturnValue(true),
-      executeCascade: jest.fn().mockResolvedValue({ status: 'COMPLETED' }),
-    };
-    const operations = {
-      findPending: jest.fn().mockResolvedValue({ items: [], hasMore: false }),
-      begin: jest.fn().mockResolvedValue({
-        created: true,
-        operation: {
-          operationId: 'op-unmap-1',
-          nodeId: 'asset-1',
-          action: 'UNMAP',
-          stage: 'PENDING_CASCADE',
-        },
-      }),
-    };
-    const fastUseCases = new AssetPlacementManagementUseCases(
-      { ...assets, list: jest.fn() },
-      racks as never,
-      placements as never,
-      unitOfWork,
-      outbox,
-      () => currentTime,
-      () => 'op-unmap-1',
-      orchestrator as never,
-      {
-        matchesActiveBindingForNode: jest.fn(),
-        hasActiveBindingForNode: jest.fn().mockResolvedValue(false),
-        findActiveBindingForNode: jest.fn().mockResolvedValue(null),
-      },
-      operations as never,
-      cascade,
-    );
-
-    await fastUseCases.unmap('asset-1', actor);
-    expect(orchestrator.execute).not.toHaveBeenCalled();
-    expect(operations.begin).not.toHaveBeenCalled();
-    expect(placements.closeActive).toHaveBeenCalledWith(
-      'asset-1',
-      currentTime,
-      context,
-    );
-
-    assets.findById.mockResolvedValue(
-      Asset.restore({
-        id: 'asset-1',
-        name: 'Node 01',
-        assetTypeId: 'node',
-        lifecycleState: 'ACTIVE',
-        agentId: 'agent-1',
-      }),
-    );
-    const cascadeUseCases = new AssetPlacementManagementUseCases(
-      { ...assets, list: jest.fn() },
-      racks as never,
-      placements as never,
-      unitOfWork,
-      outbox,
-      () => currentTime,
-      () => 'op-unmap-2',
-      orchestrator as never,
-      {
-        matchesActiveBindingForNode: jest.fn(),
-        hasActiveBindingForNode: jest.fn().mockResolvedValue(true),
-        findActiveBindingForNode: jest.fn().mockResolvedValue({
-          bindingId: 'fleet:inv-1',
-          invitationId: 'inv-1',
-          installationId: 'agent-1',
-          fleetBindingId: 'gen-1',
-          source: 'fleet',
-        }),
-      },
-      operations as never,
-      cascade,
-    );
-
-    await cascadeUseCases.unmap('asset-1', actor);
-    expect(operations.begin).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'UNMAP',
-        initialStage: 'PENDING_CASCADE',
-      }),
-    );
-    expect(cascade.executeCascade).toHaveBeenCalledWith(
-      expect.objectContaining({
-        operationId: 'op-unmap-1',
-        action: 'UNMAP',
-      }),
-    );
   });
 });

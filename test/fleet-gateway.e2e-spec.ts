@@ -168,10 +168,9 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         owner_id: 'admin-1',
         desired_revision_id: revId,
         desired_hash: 'a'.repeat(64),
-        state: 'RECEIVED',
+        state: 'PENDING',
         updated_by: 'admin-1',
         updated_at: '2026-12-09T02:05:00.000Z',
-        drift_failures: 0,
       }),
       releaseManualOwnership: jest.fn(),
       createDeployment: jest.fn().mockResolvedValue({
@@ -184,11 +183,12 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
           status: 'IN_PROGRESS',
           summary: {
             total: 1,
-            pending_offline: 0,
-            in_progress: 1,
-            effective: 0,
-            failed: 0,
+            queued: 0,
+            dispatched: 1,
             skipped: 0,
+            pending: 1,
+            converged: 0,
+            error: 0,
           },
           targets: [],
           created_by: 'admin-1',
@@ -223,7 +223,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             updated_at: '2026-12-09T02:04:00.000Z',
           },
           matched_agents: [agentId],
-          conflict_agents: [],
+          overridden_warnings: [],
           overridden_manual_agents: [],
         });
       }),
@@ -372,11 +372,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         },
         {
           provide: GetFleetOperationUseCase,
-          useValue: new GetFleetOperationUseCase(
-            { getStatus: () => Promise.resolve(null) } as never,
-            { get: () => Promise.resolve(null) } as never,
-            opsPort,
-          ),
+          useValue: new GetFleetOperationUseCase(opsPort),
         },
         {
           provide: ListAuditEventsUseCase,

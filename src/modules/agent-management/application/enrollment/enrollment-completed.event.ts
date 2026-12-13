@@ -5,7 +5,7 @@ export interface EnrollmentCompletedEvent {
   readonly schema_version: 2;
   readonly occurred_at: string;
   readonly data: {
-    readonly operation_id: string;
+    readonly operation_id?: string;
     readonly invitation_id: string;
     readonly installation_id: string;
     readonly node_id: string;

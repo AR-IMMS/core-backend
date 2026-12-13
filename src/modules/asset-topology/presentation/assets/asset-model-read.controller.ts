@@ -29,7 +29,7 @@ export class AssetModelReadController {
   @ApiQuery({
     name: 'asset_type',
     required: false,
-    enum: ['NODE'],
+    enum: ['NODE', 'PDU', 'COOLING'],
     description: 'Filter Models by Asset Type. Omission lists all Models.',
   })
   @ApiOkResponse({

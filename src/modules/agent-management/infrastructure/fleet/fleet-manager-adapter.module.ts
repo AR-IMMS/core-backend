@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { readFileSync } from 'node:fs';
 import { FLEET_INVITATION_PORT } from '../../application/ports/fleet/fleet-invitation.port';
 import { FLEET_INSTALLATION_PORT } from '../../application/ports/fleet/fleet-installation.port';
-import { FLEET_NODE_ENROLLMENT_GATE_PORT } from '../../application/ports/fleet/fleet-node-enrollment-gate.port';
+import { FLEET_REVOCATION_PORT } from '../../application/ports/fleet/fleet-revocation.port';
 import {
   FLEET_CONFIGURATION_PORT,
   type FleetConfigurationPort,
@@ -27,7 +27,7 @@ import {
 import { FleetGrpcClient } from './fleet-grpc-client';
 import { FleetInvitationGrpcAdapter } from './fleet-invitation.grpc-adapter';
 import { FleetInstallationGrpcAdapter } from './fleet-installation.grpc-adapter';
-import { FleetNodeEnrollmentGateGrpcAdapter } from './fleet-node-enrollment-gate.grpc-adapter';
+import { FleetRevocationGrpcAdapter } from './fleet-revocation.grpc-adapter';
 import { FleetConfigurationGrpcAdapter } from './fleet-configuration.grpc-adapter';
 import { FleetRolloutGrpcAdapter } from './fleet-rollout.grpc-adapter';
 import { FleetOperationsGrpcAdapter } from './fleet-operations.grpc-adapter';
@@ -36,7 +36,7 @@ import { FleetInventorySummaryGrpcAdapter } from './fleet-inventory-summary.grpc
 import {
   DisabledFleetInvitationPort,
   DisabledFleetInstallationPort,
-  DisabledFleetNodeEnrollmentGatePort,
+  DisabledFleetRevocationPort,
   disabledFleetProxy,
 } from './disabled-fleet-ports';
 import { FLEET_INSTALLATION_LIST_PORT } from '../../application/queries/fleet-read.port';
@@ -100,11 +100,11 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
       inject: [FleetGrpcClient],
     },
     {
-      provide: FLEET_NODE_ENROLLMENT_GATE_PORT,
+      provide: FLEET_REVOCATION_PORT,
       useFactory: (grpcClient: FleetGrpcClient | null) =>
         grpcClient
-          ? new FleetNodeEnrollmentGateGrpcAdapter(grpcClient)
-          : new DisabledFleetNodeEnrollmentGatePort(),
+          ? new FleetRevocationGrpcAdapter(grpcClient)
+          : new DisabledFleetRevocationPort(),
       inject: [FleetGrpcClient],
     },
     {
@@ -184,7 +184,7 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
     FLEET_INSTALLATION_LIST_PORT,
     FLEET_INVITATION_PORT,
     FLEET_INSTALLATION_PORT,
-    FLEET_NODE_ENROLLMENT_GATE_PORT,
+    FLEET_REVOCATION_PORT,
     FLEET_CONFIGURATION_PORT,
     FLEET_ROLLOUT_PORT,
     FLEET_OPERATIONS_PORT,
