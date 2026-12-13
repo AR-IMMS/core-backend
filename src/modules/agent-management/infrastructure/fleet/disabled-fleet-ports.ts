@@ -29,25 +29,6 @@ export class DisabledFleetRevocationPort implements FleetRevocationPort {
   }
 }
 
-/** Temporary Step 2->3 shim until Step 3 removes gate references from placement integration tests. */
-export class DisabledFleetNodeEnrollmentGatePort {
-  closeEnrollmentGate(input: {
-    readonly nodeId: string;
-    readonly operationId: string;
-  }) {
-    return Promise.resolve({
-      nodeId: input.nodeId,
-      operationId: input.operationId,
-      version: 0,
-      previousState: 'OPEN' as const,
-      activeBinding: null,
-    });
-  }
-  completeEnrollmentGate(): Promise<void> {
-    return Promise.resolve();
-  }
-}
-
 export function disabledFleetProxy<T extends object>(
   methodNames: readonly (keyof T)[],
 ): T {

@@ -14,11 +14,7 @@ import {
 import {
   AGENT_BINDING_COMMANDS_PORT,
   AGENT_BINDING_QUERIES_PORT,
-  AGENT_LIFECYCLE_CASCADE_PORT,
-  AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
   type AgentBindingQueries,
-  type AgentLifecycleCascadePort,
-  type AgentNodeLifecycleCoordination,
 } from './contracts';
 import { NODE_ELIGIBILITY_PORT } from './application/ports/node-eligibility.port';
 import type { NodeEligibilityPort } from './application/ports/node-eligibility.port';
@@ -314,52 +310,6 @@ import {
       }),
       inject: [BINDING_PROJECTION_PORT],
     },
-    /** Transitional Step 2->3 shim until Step 3 removes NodeLifecycleOrchestrator in asset-topology. */
-    {
-      provide: AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
-      useValue: {
-        closeEnrollmentGate: (input) =>
-          Promise.resolve({
-            nodeId: input.nodeId,
-            operationId: input.operationId,
-            version: 1,
-            previousState: 'OPEN',
-            activeBinding: null,
-          }),
-        completeEnrollmentGate: () => Promise.resolve(),
-      } satisfies AgentNodeLifecycleCoordination,
-    },
-    /** Transitional Step 2->3 shim until Step 3 switches asset-topology directly to AGENT_BINDING_COMMANDS_PORT. */
-    {
-      provide: AGENT_LIFECYCLE_CASCADE_PORT,
-      useFactory: (
-        unlink: UnlinkAgentBindingUseCase,
-        unitOfWork: UnitOfWorkPort,
-      ): AgentLifecycleCascadePort => ({
-        isCascadeUnlinkAvailable: () => true,
-        executeCascade: async (input) => {
-          const reason =
-            input.action === 'UNMAP'
-              ? 'ASSET_UNMAPPED'
-              : input.action === 'RETIRE'
-                ? 'ASSET_RETIRED'
-                : 'ASSET_PURGED';
-          await unitOfWork.run((ctx) =>
-            unlink.revokeNodeAgentInTx(
-              {
-                nodeId: input.nodeId,
-                reason,
-                actorId: input.actor.actorId,
-                requestId: input.actor.requestId,
-              },
-              ctx,
-            ),
-          );
-          return { status: 'COMPLETED' };
-        },
-      }),
-      inject: [UnlinkAgentBindingUseCase, UNIT_OF_WORK_PORT],
-    },
   ],
   exports: [
     EnrollmentEventHandler,
@@ -367,8 +317,6 @@ import {
     FleetRevocationOutboxConsumer,
     AGENT_BINDING_QUERIES_PORT,
     AGENT_BINDING_COMMANDS_PORT,
-    AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
-    AGENT_LIFECYCLE_CASCADE_PORT,
   ],
 })
 export class AgentManagementModule {}

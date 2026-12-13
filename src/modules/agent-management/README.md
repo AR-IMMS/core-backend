@@ -2,24 +2,22 @@
 
 ## 🚀 Quickstart (30-second Onboarding)
 
-Run the Core API with `pnpm start:dev`, then use the invitation and synchronization routes in [`api/v1/agent-enrollment.yaml`](../../../api/v1/agent-enrollment.yaml). The module is composed by `AgentManagementModule`; it is not started independently.
+Run the Core API with `pnpm start:dev`, then use the invitation, bootstrap, revocation, and fleet management routes exposed under `AgentManagementModule`. The module is composed by `AgentManagementModule`; it is not started independently.
 
 ## 🗺️ Architecture Overview
 
-Application use cases are grouped by enrollment, binding, and lifecycle responsibilities. Fleet contracts are mTLS gRPC ports under `application/ports/fleet` (plus private Restate lifecycle workflows under `presentation/restate`); Core owns business eligibility, its binding projection, and enrollment business state. Distributed execution state belongs to Restate.
+Application use cases are grouped by enrollment, binding, revocation, and fleet operations responsibilities. Fleet contracts are mTLS gRPC ports under `application/ports/fleet` (plus outbox-backed async revocation via `FleetRevocationOutboxConsumer`); Core owns business eligibility and its `agent_management_fleet_bindings` projection, while Fleet owns invitations, enrollment state, credentials, and agent connectivity/rollouts.
 
 ## ⚡ Cheat Sheet
 
 | Common Task | Service/Port to Inject | Method/Usage |
 | --- | --- | --- |
-| Request a Fleet invitation | `RequestFleetInvitationUseCase` | `execute()` checks eligibility, local and Fleet binding state, and requests an idempotent invitation. |
-| Synchronize Fleet enrollment | `SynchronizeFleetEnrollmentUseCase` | `execute()` rechecks eligibility and persists operation and association state. |
-| Coordinate Node lifecycle gates | `CoordinateNodeLifecycleUseCase` | Implements the exported `AgentNodeLifecycleCoordination` contract using Fleet's gate port. |
+| Request a Fleet invitation | `RequestFleetInvitationUseCase` | `execute()` checks eligibility and local binding state, then creates a single-use Fleet invitation via gRPC. |
+| Cancel a pending invitation | `CancelFleetInvitationUseCase` | `execute()` cancels a pending Fleet invitation via gRPC. |
+| Handle enrollment completion | `HandleEnrollmentCompletedUseCase` | Atomically persists the active binding, updates the Asset agent projection, and appends an audit fact. |
+| Unlink / revoke a node agent | `UnlinkAgentBindingUseCase` / `AGENT_BINDING_COMMANDS_PORT` | Revokes active bindings in a local MongoDB tx and appends `FleetAgentRevokedFact` to `platform_outbox`. |
 | Read business eligibility | `NodeEligibilityPort` | `getEligibility(nodeId)` delegates to Asset & Topology's public query. |
-| Read/write Core binding projection | `BindingProjectionPort` | `hasActiveForNode()`, `upsert()`, `findByBindingId()` and `revoke()` manage the exact generation projection. |
-| Prepare a business unlink | `PrepareAgentUnlinkUseCase` | Internal exact target validation; no Fleet mutation. |
-| Finalize a confirmed technical unlink | `FinalizeAgentUnlinkUseCase` | Internal atomic business revocation and audit. |
-| Read/write Core invitation operation | `EnrollmentOperationPort` | Stores idempotency, invitation, synchronization, and completion status. |
+| Read/write Core binding projection | `BindingProjectionPort` | `hasActiveForNode()`, `findActiveForNode()`, `upsert()`, `findByBindingId()`, and `revokeActive()` manage the Core projection. |
 
 ## ⚙️ Configuration Reference
 
@@ -37,20 +35,20 @@ Values are read by `FleetManagerAdapterModule` and validated by `src/platform/co
 
 ## ⚠️ Gotchas & Pitfalls
 
-- Asset & Topology owns Asset/Node state and eligibility. Agent Management consumes its public contract and exports only binding queries and Node lifecycle coordination.
-- Core's Mongo stores contain invitation business state and a minimal association projection. Fleet remains authoritative for technical installation identity, credentials, enrollment, authorization, and runtime state.
-- Enrollment, inventory, configuration, rollout, and operations routes enforce fine-grained `fleet:*` permissions (`fleet:read`, `fleet:rollout:execute`, `fleet:ops:execute`, `fleet:config:write`, `fleet:policy:write`). Their request/response contracts are in the OpenAPI source above.
+- Asset & Topology owns Asset/Node state and eligibility. Agent Management consumes its public contract and exports binding queries (`AGENT_BINDING_QUERIES_PORT`) and transactional revocation commands (`AGENT_BINDING_COMMANDS_PORT`).
+- Core's Mongo stores contain only the minimal binding projection (`agent_management_fleet_bindings`). Fleet remains authoritative for technical installation identity, credentials, invitations, enrollment, authorization, and runtime state.
+- Enrollment, inventory, configuration, rollout, and operations routes enforce fine-grained `fleet:*` permissions (`fleet:read`, `fleet:rollout:execute`, `fleet:ops:execute`, `fleet:config:write`, `fleet:policy:write`).
 - Historical migration entries for removed legacy collections remain ordered and registered; they do not indicate active Core-owned Agent stores.
 
 ## Module layout
 
 ```text
 application/
-├── enrollment/  # Invitation request, synchronization, operation port, application errors
+├── enrollment/  # Request/cancel invitation and enrollment completion handling
 ├── binding/     # Core business binding projection port
-├── lifecycle/   # Fleet Node gate coordination use case
-├── unlink/      # Internal prepare and finalize use cases
+├── revocation/  # Outbox consumer invoking Fleet RevokeAgent gRPC
+├── unlink/      # Transactional UnlinkAgentBindingUseCase + FleetAgentRevokedFact emission
 └── ports/       # Core eligibility port and Fleet external contracts
 ```
 
-There are no Agent Management domain entities, value objects, or domain policies. See [Core unlink components](../../../docs/local/business/flow-02-core-unlink-components.md) for generation and transaction invariants. See [As-Is architecture diagrams](../../../docs/local/architecture/agent-management/as-is/README.md) for full composition and source references.
+There are no Agent Management domain entities, value objects, or domain policies.
