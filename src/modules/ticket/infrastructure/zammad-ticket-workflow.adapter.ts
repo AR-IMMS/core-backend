@@ -31,6 +31,16 @@ const article = z.object({
   created_at: z.iso.datetime({ offset: true }),
 });
 
+type SearchTerm = {
+  name: `ticket.${string}`;
+  operator: 'is' | 'is greater than' | 'contains';
+  value: number[] | number | string;
+};
+
+function ticketFieldIs(field: string, value: number): SearchTerm {
+  return { name: `ticket.${field}`, operator: 'is', value: [value] };
+}
+
 export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   readonly #config: ZammadReadConfig;
 
@@ -109,32 +119,52 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   }
 
   async search(input: SearchExternalTickets) {
-    const clauses = [
-      `group_id:${this.#config.expectedGroupId}`,
-      `id:>${input.after}`,
+    const conditions: (
+      SearchTerm | { operator: 'OR'; conditions: SearchTerm[] }
+    )[] = [
+      ticketFieldIs('group_id', this.#config.expectedGroupId),
+      { name: 'ticket.id', operator: 'is greater than', value: input.after },
     ];
-    if (input.ownerId) clauses.push(`arimms_business_owner:${input.ownerId}`);
-    if (input.assigneeId) clauses.push(`owner_id:${input.assigneeId}`);
-    if (input.stateId) clauses.push(`state_id:${input.stateId}`);
-    if (input.priorityId) clauses.push(`priority_id:${input.priorityId}`);
-    if (input.visibleTo)
-      clauses.push(
-        `(owner_id:${input.visibleTo} OR arimms_business_owner:${input.visibleTo})`,
-      );
+    if (input.ownerId)
+      conditions.push(ticketFieldIs('arimms_business_owner', input.ownerId));
+    if (input.assigneeId)
+      conditions.push(ticketFieldIs('owner_id', input.assigneeId));
+    if (input.stateId)
+      conditions.push(ticketFieldIs('state_id', input.stateId));
+    if (input.priorityId)
+      conditions.push(ticketFieldIs('priority_id', input.priorityId));
+    if (input.visibleTo) {
+      conditions.push({
+        operator: 'OR',
+        conditions: [
+          ticketFieldIs('owner_id', input.visibleTo),
+          ticketFieldIs('arimms_business_owner', input.visibleTo),
+        ],
+      });
+    }
     if (input.search) {
       if (!/^[\p{L}\p{N} ]{1,80}$/u.test(input.search))
         throw new TicketReadError('INVALID_UPSTREAM_RESPONSE');
-      clauses.push(`title:"${input.search}"`);
+      conditions.push({
+        name: 'ticket.title',
+        operator: 'contains',
+        value: input.search,
+      });
     }
-    const query = new URLSearchParams({
-      query: clauses.join(' AND '),
-      sort_by: 'id',
-      order_by: 'asc',
-      limit: String(input.limit),
-    });
+
+    // A selector without a text query reads current Zammad records, including
+    // Tickets that have not yet reached its search index.
     const rows = await this.request(
-      `tickets/search?${query}`,
+      'tickets/search',
       z.array(reference).max(input.limit),
+      'POST',
+      {
+        condition: { operator: 'AND', conditions },
+        sort_by: 'id',
+        order_by: 'asc',
+        limit: input.limit,
+      },
+      200,
     );
     const ids = rows.map(({ id }) => id);
     if (ids.some((value, index) => value <= (ids[index - 1] ?? input.after)))
@@ -223,6 +253,7 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
     schema: z.ZodType<T>,
     method = 'GET',
     body?: object,
+    expectedStatus = method === 'POST' ? 201 : 200,
   ): Promise<T> {
     try {
       const response = await fetch(`${this.#config.baseUrl}/api/v1/${path}`, {
@@ -230,18 +261,16 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
         headers: {
           Authorization: `Token token=${this.#config.apiToken}`,
           Accept: 'application/json',
-          ...(body
-            ? {
-                'Content-Type': 'application/json',
-                'X-Zammad-Suppress-Notifications': 'true',
-              }
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(method === 'PUT' || expectedStatus === 201
+            ? { 'X-Zammad-Suppress-Notifications': 'true' }
             : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(this.#config.timeoutMs),
         redirect: 'error',
       });
-      if (response.status !== (method === 'POST' ? 201 : 200)) {
+      if (response.status !== expectedStatus) {
         await response.body?.cancel();
         throw new TicketReadError('UPSTREAM_UNAVAILABLE');
       }

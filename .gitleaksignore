@@ -18,10 +18,9 @@ d5b8f8d207e0a149e95b75205042ad4c8feb86fa:test/ticket-workflow.real.ts:generic-ap
 # Directory-level fingerprints (gitleaks dir /repo):
 /repo/.env.example:generic-api-key:71
 /repo/docs/local/integration/flow04-p1b-gate-resolution.md:generic-api-key:369
-/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:399
-/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:408
-/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:424
-/repo/src/modules/ticket/presentation/ticket-http.integration.spec.ts:generic-api-key:449
 /repo/test/ticket-authorization.real.ts:generic-api-key:37
 /repo/test/ticket-recovery.real.ts:generic-api-key:35
 /repo/test/ticket-workflow.real.ts:generic-api-key:17
+
+# False positive: synthetic non-secret PEM marker in FleetBootstrapController unit test.
+a7a9630373de045de0fd934c0d826b0ff48e0d3f:src/modules/agent-management/presentation/fleet-bootstrap/__tests__/fleet-bootstrap.controller.spec.ts:private-key:20

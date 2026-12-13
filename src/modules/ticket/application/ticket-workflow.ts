@@ -7,7 +7,10 @@ import type {
   AssetId,
   AssetTopologyAssetQueries,
 } from '@modules/asset-topology';
-import type { MappingScope } from '../domain/identity-mapping';
+import {
+  isTicketEligibleRole,
+  type MappingScope,
+} from '../domain/identity-mapping';
 import { GetAuthorizedTicket } from './get-authorized-ticket';
 import {
   notificationFor,
@@ -89,6 +92,25 @@ export class TicketWorkflow {
     if (!this.upstream.priorities)
       throw new TicketOperationError('UNAVAILABLE');
     return this.upstream.priorities();
+  }
+
+  async stateCatalog(actorId: string) {
+    await this.actor(actorId);
+    return this.upstream.states();
+  }
+
+  async responsibilityNames(actorId: string, ticketId: number) {
+    const { ticket, businessOwnerStatus } = await this.resource(
+      actorId,
+      ticketId,
+    );
+    const [ownerName, assigneeName] = await Promise.all([
+      this.responsibilityName(
+        businessOwnerStatus === 'valid' ? ownerOf(ticket) : null,
+      ),
+      this.responsibilityName(ticket.nativeOwnerId),
+    ]);
+    return { business_owner_name: ownerName, assignee_name: assigneeName };
   }
 
   async eligibleUsers(
@@ -984,6 +1006,22 @@ export class TicketWorkflow {
     if (result.status !== 'allowed')
       throw new TicketOperationError('NOT_FOUND');
     return result;
+  }
+
+  private async responsibilityName(externalId: number | null) {
+    if (externalId === null || !this.directory) return null;
+    const mapping = await this.authorization.resolveActiveMapping(externalId);
+    if (!mapping) return null;
+    const profile = await this.directory.identities.getIdentity(
+      mapping.coreUserId,
+    );
+    if (
+      profile?.userId !== mapping.coreUserId ||
+      profile.status !== 'ACTIVE' ||
+      !isTicketEligibleRole(profile.role)
+    )
+      return null;
+    return profile.displayName?.trim() || profile.username.trim() || null;
   }
 
   private async optionalTarget(id: string) {

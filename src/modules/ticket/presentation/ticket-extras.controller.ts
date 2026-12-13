@@ -42,6 +42,7 @@ import {
 } from '../application/ticket-journal';
 import {
   TicketActorDto,
+  EmptyTicketQueryDto,
   TicketParamsDto,
   detailResponse,
   ticketDetail,
@@ -176,6 +177,30 @@ export class TicketExtrasController {
   })
   priorities(@CurrentHumanPrincipal() actor: TicketActorDto) {
     return ticketRequest(() => this.workflow.priorities(actor.userId));
+  }
+
+  @Get('metadata/states')
+  @Header('Cache-Control', 'no-store')
+  @ticketOperation({
+    summary: 'Read current Ticket lifecycle state IDs',
+    permission: 'ticket:read',
+    data: {
+      type: 'object',
+      required: ['NEW', 'OPEN', 'PENDING', 'CLOSED'],
+      properties: {
+        NEW: { type: 'integer', minimum: 1 },
+        OPEN: { type: 'integer', minimum: 1 },
+        PENDING: { type: 'integer', minimum: 1 },
+        CLOSED: { type: 'integer', minimum: 1 },
+      },
+    },
+  })
+  stateCatalog(
+    @CurrentHumanPrincipal() actor: TicketActorDto,
+    @Query() query: EmptyTicketQueryDto,
+  ) {
+    void query;
+    return ticketRequest(() => this.workflow.stateCatalog(actor.userId));
   }
 
   @Get('eligible-users')

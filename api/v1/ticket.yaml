@@ -671,6 +671,49 @@ paths:
       x-required-permissions:
         - ticket:create
   /api/v1/tickets/{ticket_id}/responsibilities:
+    get:
+      operationId: TicketWorkflowController_responsibilityNames
+      summary: Read authorized Ticket responsibility names
+      tags: [Tickets]
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [ticket:read]
+      parameters:
+        - name: ticket_id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,15}$
+      responses:
+        "200":
+          description: Authorized responsibility display names
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [business_owner_name, assignee_name]
+                    properties:
+                      business_owner_name:
+                        type: [string, "null"]
+                      assignee_name:
+                        type: [string, "null"]
+                  meta:
+                    $ref: ../baseline.yaml#/components/schemas/Meta
+        "400":
+          $ref: ../baseline.yaml#/components/responses/Problem
+        "401":
+          $ref: ../baseline.yaml#/components/responses/Problem
+        "403":
+          $ref: ../baseline.yaml#/components/responses/Problem
+        "404":
+          $ref: ../baseline.yaml#/components/responses/Problem
+        "503":
+          $ref: ../baseline.yaml#/components/responses/Problem
     patch:
       operationId: TicketWorkflowController_responsibilities
       parameters:
@@ -1616,6 +1659,41 @@ paths:
         - Tickets
       x-required-permissions:
         - ticket:manage
+  /api/v1/tickets/metadata/states:
+    get:
+      operationId: TicketExtrasController_stateCatalog
+      summary: Read current Ticket lifecycle state IDs
+      tags: [Tickets]
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [ticket:read]
+      responses:
+        "200":
+          description: Active lifecycle state IDs from the selected Zammad
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [NEW, OPEN, PENDING, CLOSED]
+                    properties:
+                      NEW: { type: integer, minimum: 1 }
+                      OPEN: { type: integer, minimum: 1 }
+                      PENDING: { type: integer, minimum: 1 }
+                      CLOSED: { type: integer, minimum: 1 }
+                  meta:
+                    $ref: ../baseline.yaml#/components/schemas/Meta
+        "400":
+          $ref: ../baseline.yaml#/components/responses/Problem
+        "401":
+          $ref: ../baseline.yaml#/components/responses/Problem
+        "403":
+          $ref: ../baseline.yaml#/components/responses/Problem
+        "503":
+          $ref: ../baseline.yaml#/components/responses/Problem
   /api/v1/tickets/metadata/priorities:
     get:
       operationId: TicketExtrasController_priorities

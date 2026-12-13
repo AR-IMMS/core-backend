@@ -8,7 +8,10 @@ Use the Core base URL for the selected environment and append `/api/v1/tickets`.
 | TECHNICIAN | `ticket:read`, `ticket:work` | Current valid Business Owner or Assignee. Work covers only the three non-terminal transitions and internal Articles. A former Assignee may lose access immediately, including access to a same-key replay. |
 | IT_ADMIN | IAM's broad catalog | Ticket denies business access on all 13 operations. |
 
-Business Owner and Assignee are separate. An assignment changes only the field sent. Core uses current resource state and IAM permissions on every request. A Technician with an invalid or missing canonical Business Owner cannot read the Ticket even when assigned. The detail DTO does not expose upstream IDs or responsibility identities. Use authorized directory data for responsibility changes and do not infer ownership from a list entry or permission alone. Treat 404 for an existing Ticket as possible loss of access and refresh the list. Avoid UI actions that the known role, capability, state or relationship cannot perform.
+Business Owner and Assignee are separate. An assignment changes only the field sent. Core uses current resource state and IAM permissions on every request. A Technician with an invalid or missing canonical Business Owner cannot read the Ticket even when assigned. The detail DTO exposes the canonical Ticket fields. The authorized read at
+`GET /api/v1/tickets/{ticket_id}/responsibilities` returns current IAM display names
+or null for an unavailable identity. Its payload contains only names. Clients
+can load the deployed lifecycle mapping from `GET /api/v1/tickets/metadata/states`. Use authorized directory data for responsibility changes and do not infer ownership from a list entry or permission alone. Treat 404 for an existing Ticket as possible loss of access and refresh the list. Avoid UI actions that the known role, capability, state or relationship cannot perform.
 
 ### Routes and readiness
 
@@ -35,7 +38,7 @@ All routes can return 400 invalid input/reference, 401 missing or invalid sessio
 ### Input and response shapes
 
 - IDs and priority IDs are positive safe integers. Core user and Asset IDs use UUIDs. Asset lists contain at most 20 unique references. Optional Incident, draft and revision strings are 1–128 characters using letters, digits, underscores, dots, colons or hyphens. Unknown fields are rejected. Title is 1–200 characters, description and Article body 1–4,000, and outcome/reason 1–500 after trimming.
-- List filters allow NEW, OPEN, PENDING or CLOSED. Search is 1–80 letters, digits or spaces. Page size is 1–25, default 20. Use the opaque cursor returned by Core unchanged. Ticket lists are ascending canonical ID, Article lists chronological by ID. Neither returns a total. Use direct detail after a write since Zammad search may lag.
+- List filters allow NEW, OPEN, PENDING or CLOSED. Search is 1–80 letters, digits or spaces. Page size is 1–25, default 20. Use the opaque cursor returned by Core unchanged. Ticket lists are ascending canonical ID, Article lists chronological by ID. Neither returns a total. Ticket lists use Zammad structured conditions without a full-text query so newly created Tickets can appear before search indexing. Core revalidates scope, resource authorization and filters before returning each Ticket.
 - Progress accepts NEW → OPEN, OPEN → PENDING and PENDING → OPEN. Supply ISO date-time with UTC offset for a future PENDING deadline only. Use dedicated close/reopen routes for terminal changes. In this PoC state IDs are NEW=1, OPEN=2, PENDING=3, CLOSED=4. Clients send string states for progress and should treat IDs as deployment-specific.
 
 Responses share `{"data":…,"meta":{"request_id":"example-request"}}`. Pagination adds `"pagination":{"type":"cursor","next_cursor":null}` at the top level. Each code in the route table uses these sanitized examples:

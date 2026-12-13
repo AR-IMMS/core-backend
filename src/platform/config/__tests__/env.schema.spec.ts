@@ -174,4 +174,26 @@ describe('validated runtime configuration', () => {
       }).success,
     ).toBe(true);
   });
+
+  test('treats empty optional Fleet bootstrap variables as unset defaults', () => {
+    const config = envSchema.parse({
+      INGRESS_CA_CERTIFICATE_FILE: '',
+      FLEET_BOOTSTRAP_PUBLIC_ORIGIN: '',
+      FLEET_BOOTSTRAP_OPAMP_ENDPOINT: '   ',
+      FLEET_BOOTSTRAP_OTLP_ENDPOINT: '',
+      FLEET_BOOTSTRAP_CORE_ORIGIN: '',
+      FLEET_BOOTSTRAP_AGENT_VERSION: '',
+      FLEET_BOOTSTRAP_AGENT_REPO: '',
+      FLEET_BOOTSTRAP_DEFAULT_ENV: '',
+    });
+
+    expect(config.INGRESS_CA_CERTIFICATE_FILE).toBeUndefined();
+    expect(config.FLEET_BOOTSTRAP_PUBLIC_ORIGIN).toBeUndefined();
+    expect(config.FLEET_BOOTSTRAP_OPAMP_ENDPOINT).toBeUndefined();
+    expect(config.FLEET_BOOTSTRAP_OTLP_ENDPOINT).toBeUndefined();
+    expect(config.FLEET_BOOTSTRAP_CORE_ORIGIN).toBeUndefined();
+    expect(config.FLEET_BOOTSTRAP_AGENT_VERSION).toBe('v0.2.1');
+    expect(config.FLEET_BOOTSTRAP_AGENT_REPO).toBe('AR-IMMS/telemetry-agent');
+    expect(config.FLEET_BOOTSTRAP_DEFAULT_ENV).toBe('prod');
+  });
 });

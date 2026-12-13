@@ -88,27 +88,11 @@ export class GetAuthorizedTicket {
       const owner = ticket.businessOwner;
       let ownerStatus: 'valid' | 'missing' | 'invalid' =
         owner.kind === 'missing' ? 'missing' : 'invalid';
-      if (owner.kind === 'reference') {
-        const ownerMapping = await this.mappings.findActiveMappingByExternalId(
-          owner.externalUserId,
-        );
-        if (
-          ownerMapping &&
-          this.inScope(ownerMapping) &&
-          ownerMapping.zammadUserId === owner.externalUserId
-        ) {
-          const principal = await this.iam.getPrincipal(
-            ownerMapping.coreUserId,
-          );
-          if (
-            principal &&
-            principal.userId === ownerMapping.coreUserId &&
-            principal.status === 'ACTIVE' &&
-            isTicketEligibleRole(principal.role) &&
-            (await this.eligible(owner.externalUserId))
-          )
-            ownerStatus = 'valid';
-        }
+      if (
+        owner.kind === 'reference' &&
+        (await this.resolveActiveMapping(owner.externalUserId))
+      ) {
+        ownerStatus = 'valid';
       }
       if (actor.role === 'OPERATOR')
         return { status: 'allowed', ticket, businessOwnerStatus: ownerStatus };
@@ -153,6 +137,27 @@ export class GetAuthorizedTicket {
     if (!(await this.eligible(mapping.zammadUserId))) return null;
     return { actor, mapping };
   }
+  async resolveActiveMapping(externalId: number) {
+    const mapping =
+      await this.mappings.findActiveMappingByExternalId(externalId);
+    if (
+      !mapping ||
+      !this.inScope(mapping) ||
+      mapping.zammadUserId !== externalId
+    )
+      return null;
+    const principal = await this.iam.getPrincipal(mapping.coreUserId);
+    if (
+      !principal ||
+      principal.userId !== mapping.coreUserId ||
+      principal.status !== 'ACTIVE' ||
+      !isTicketEligibleRole(principal.role) ||
+      !(await this.eligible(externalId))
+    )
+      return null;
+    return mapping;
+  }
+
   private inScope(value: IdentityMapping) {
     const mapping = validateIdentityMapping(value);
     return (
