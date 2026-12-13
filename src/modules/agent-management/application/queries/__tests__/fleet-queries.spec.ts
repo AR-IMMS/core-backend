@@ -1,9 +1,5 @@
 import type { AssetId } from '@modules/asset-topology/contracts';
-import {
-  FleetInstallationQueries,
-  GetFleetInvitationUseCase,
-  bindingView,
-} from '../fleet-queries';
+import { FleetInstallationQueries, bindingView } from '../fleet-queries';
 import { operationView } from '../../operations/fleet-operation.use-cases';
 
 const AGENT_ID = '11111111-1111-4111-8111-111111111111';
@@ -57,36 +53,7 @@ describe('Fleet public vocabulary projections', () => {
     });
   });
 
-  it('projects invitation, binding, and unlink operation public fields', async () => {
-    const invitations = new GetFleetInvitationUseCase(
-      {
-        begin: jest.fn(),
-        recordInvitation: jest.fn(),
-        findByIdempotencyHash: jest.fn(),
-        findByInvitationId: jest.fn().mockResolvedValue({
-          operationId: 'op-1',
-          invitationId: 'inv-1',
-          nodeId: NODE_ID,
-          status: 'BOUND',
-          installationId: AGENT_ID,
-          expiresAt: new Date('2026-12-02T00:00:00.000Z'),
-        }),
-        markBound: jest.fn(),
-        markRevoked: jest.fn(),
-      },
-      { create: jest.fn(), getByOperation: jest.fn(), cancel: jest.fn() },
-    );
-
-    await expect(invitations.execute('inv-1', ACTOR)).resolves.toEqual({
-      invitation_id: 'inv-1',
-      operation_id: 'op-1',
-      node_id: NODE_ID,
-      status: 'BOUND',
-      agent_id: AGENT_ID,
-      asset_association_id: 'fleet:inv-1',
-      expires_at: '2026-12-02T00:00:00.000Z',
-    });
-
+  it('projects binding and restart operation public fields', () => {
     expect(
       bindingView({
         bindingId: 'fleet:inv-1',
@@ -112,21 +79,24 @@ describe('Fleet public vocabulary projections', () => {
 
     expect(
       operationView({
-        operationId: 'a'.repeat(64),
-        nodeId: NODE_ID,
-        bindingId: 'fleet:inv-1',
-        status: 'COMPLETED',
-        requestedAt: '2026-12-01T00:00:00.000Z',
-        completedAt: '2026-12-01T00:00:01.000Z',
-        failureCode: null,
+        operation_id: 'op-restart-1',
+        agent_id: AGENT_ID,
+        status: 'VERIFIED_HEALTHY',
+        previous_start_time_unix_nano: '100',
+        new_start_time_unix_nano: '200',
+        requested_at: '2026-12-01T00:00:00.000Z',
+        verified_at: '2026-12-01T00:00:04.000Z',
       }),
     ).toEqual({
-      operation_id: 'a'.repeat(64),
-      type: 'AGENT_UNLINK',
-      target: { type: 'ASSET_ASSOCIATION', id: 'fleet:inv-1' },
-      status: 'COMPLETED',
+      operation_id: 'op-restart-1',
+      type: 'COLLECTOR_RESTART',
+      agent_id: AGENT_ID,
+      target: { type: 'AGENT', id: AGENT_ID },
+      status: 'VERIFIED_HEALTHY',
+      previous_start_time: '100',
+      new_start_time: '200',
       requested_at: '2026-12-01T00:00:00.000Z',
-      completed_at: '2026-12-01T00:00:01.000Z',
+      completed_at: '2026-12-01T00:00:04.000Z',
       error: null,
     });
   });

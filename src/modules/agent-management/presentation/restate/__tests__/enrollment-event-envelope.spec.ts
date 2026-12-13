@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
 import { decodeEnrollmentEvent } from '../enrollment-event-envelope';
-import { signSubmission, verifySubmission } from '../operation-submission-auth';
 
 const agentId = '11111111-1111-4111-8111-111111111111';
 const enrollmentId = '22222222-2222-4222-8222-222222222222';
@@ -28,8 +27,19 @@ function signed(value: unknown) {
   };
 }
 describe('Authenticated enrollment event envelope', () => {
-  test('accepts the exact signed v2 event', () =>
-    expect(decodeEnrollmentEvent(signed(event), key)).toEqual(event));
+  test('accepts the exact signed v2 event (with or without operation_id)', () => {
+    expect(decodeEnrollmentEvent(signed(event), key)).toEqual(event);
+    const withoutOp = {
+      ...event,
+      data: {
+        invitation_id: 'invite-1',
+        installation_id: agentId,
+        node_id: 'node-1',
+        fleet_binding_id: enrollmentId,
+      },
+    };
+    expect(decodeEnrollmentEvent(signed(withoutOp), key)).toEqual(withoutOp);
+  });
   test('rejects missing, wrong or forged credentials', () => {
     expect(decodeEnrollmentEvent(signed(event))).toBeNull();
     expect(decodeEnrollmentEvent(signed(event), '00'.repeat(32))).toBeNull();
@@ -47,24 +57,5 @@ describe('Authenticated enrollment event envelope', () => {
       { ...event, occurred_at: 'invalid' },
     ])
       expect(decodeEnrollmentEvent(signed(value), key)).toBeNull();
-  });
-});
-describe('Authenticated operation submission', () => {
-  const id = 'a'.repeat(64);
-  const now = 1_800_000_000_000;
-  const message = { action: 'status' as const, operationId: id, issuedAt: now };
-  test('validates action, target and bounded replay window', () => {
-    const value = signSubmission(message, key);
-    expect(verifySubmission(value, key, id, 'status', now)).toEqual(message);
-    expect(verifySubmission(value, key, id, 'submit', now)).toBeNull();
-    expect(
-      verifySubmission(value, key, 'b'.repeat(64), 'status', now),
-    ).toBeNull();
-    expect(
-      verifySubmission(value, key, id, 'status', now + 300_001),
-    ).toBeNull();
-    expect(
-      verifySubmission(value, '00'.repeat(32), id, 'status', now),
-    ).toBeNull();
   });
 });

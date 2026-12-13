@@ -1,6 +1,5 @@
 import {
   EnrollmentOperationStatus,
-  GateState,
   TrustStatus,
   type AgentView,
 } from '@/generated/arimms/fleet/v1/fleet';
@@ -10,7 +9,6 @@ import type {
   FleetInvitationState,
 } from '../../application/ports/fleet/fleet.types';
 
-const MAX_SAFE_JS_BIGINT = 9007199254740991n;
 const SAFE_BOUNDED_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -52,17 +50,6 @@ export function assertValidDate(value: Date | undefined): Date {
   return value;
 }
 
-export function parseSafeGateVersion(raw: string): number {
-  if (!/^[1-9][0-9]*$/.test(raw)) {
-    throw new FleetProtocolError();
-  }
-  const parsed = BigInt(raw);
-  if (parsed <= 0n || parsed > MAX_SAFE_JS_BIGINT) {
-    throw new FleetProtocolError();
-  }
-  return Number(parsed);
-}
-
 export function mapOperationStatus(
   value: EnrollmentOperationStatus,
 ): FleetInvitationState {
@@ -90,17 +77,6 @@ export function mapTrustStatus(
       return 'REVOKED';
     case TrustStatus.TRUST_STATUS_UNKNOWN:
       return 'UNKNOWN';
-    default:
-      throw new FleetProtocolError();
-  }
-}
-
-export function mapGateState(value: GateState): 'OPEN' | 'CLOSED' {
-  switch (value) {
-    case GateState.GATE_STATE_OPEN:
-      return 'OPEN';
-    case GateState.GATE_STATE_CLOSED:
-      return 'CLOSED';
     default:
       throw new FleetProtocolError();
   }

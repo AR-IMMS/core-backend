@@ -6,15 +6,11 @@ import {
   type RestateDefinitionProvider,
 } from '@platform/orchestration';
 import {
-  SynchronizeFleetEnrollmentUseCase,
-  type EnrollmentEventSyncOutcome,
-} from '../../application/enrollment/synchronize-fleet-enrollment.use-case';
+  HandleEnrollmentCompletedUseCase,
+  type HandleEnrollmentCompletedOutcome,
+} from '../../application/enrollment/handle-enrollment-completed.use-case';
 import type { EnrollmentCompletedEvent } from '../../application/enrollment/enrollment-completed.event';
 import { FleetConflictError } from '../../application/ports/fleet/fleet-errors';
-import {
-  AGENT_UNLINK_WORKFLOW_NAME,
-  type AgentUnlinkWorkflowContract,
-} from './agent-unlink-workflow.types';
 import { decodeEnrollmentEvent } from './enrollment-event-envelope';
 
 const NAME = 'FleetEnrollmentEvents';
@@ -22,10 +18,7 @@ type EventContract = {
   onEnrollmentCompleted(
     ctx: restate.Context,
     event: EnrollmentCompletedEvent,
-  ): Promise<
-    | { outcome: 'BOUND' | 'HISTORICAL' }
-    | { outcome: 'SELF_HEAL_UNLINK_TRIGGERED'; operationId: string }
-  >;
+  ): Promise<HandleEnrollmentCompletedOutcome>;
 };
 
 /** Private event consumer: business reads and writes are durable steps. */
@@ -33,7 +26,7 @@ type EventContract = {
 @Injectable()
 export class EnrollmentEventHandler implements RestateDefinitionProvider {
   constructor(
-    private readonly synchronize: SynchronizeFleetEnrollmentUseCase,
+    private readonly handleEnrollment: HandleEnrollmentCompletedUseCase,
   ) {}
 
   getDefinition() {
@@ -41,33 +34,13 @@ export class EnrollmentEventHandler implements RestateDefinitionProvider {
       name: NAME,
       options: { ingressPrivate: true },
       handlers: {
-        onEnrollmentCompleted: async (
+        onEnrollmentCompleted: (
           ctx: restate.Context,
           event: EnrollmentCompletedEvent,
-        ) => {
-          const result: EnrollmentEventSyncOutcome = await ctx.run(
-            'synchronize-enrollment-generation',
-            () => synchronizeEnrollmentEvent(this.synchronize, event),
-          );
-          if (result.outcome === 'SELF_HEAL_UNLINK_REQUIRED') {
-            ctx
-              .workflowSendClient<AgentUnlinkWorkflowContract>(
-                { name: AGENT_UNLINK_WORKFLOW_NAME },
-                result.operationId,
-              )
-              .run({
-                bindingId: result.bindingId,
-                nodeId: result.nodeId,
-                actorId: 'system:enrollment-self-heal',
-                requestId: event.event_id,
-              });
-            return {
-              outcome: 'SELF_HEAL_UNLINK_TRIGGERED' as const,
-              operationId: result.operationId,
-            };
-          }
-          return result;
-        },
+        ) =>
+          ctx.run('handle-enrollment-completed', () =>
+            handleEnrollmentEvent(this.handleEnrollment, event),
+          ),
       },
     });
   }
@@ -112,12 +85,12 @@ export class EnrollmentEventIngress implements RestateDefinitionProvider {
 }
 
 /** Only authoritative immutable identity mismatches are terminal. */
-export async function synchronizeEnrollmentEvent(
-  synchronize: Pick<SynchronizeFleetEnrollmentUseCase, 'executeEvent'>,
+export async function handleEnrollmentEvent(
+  useCase: Pick<HandleEnrollmentCompletedUseCase, 'executeEvent'>,
   event: EnrollmentCompletedEvent,
 ) {
   try {
-    return await synchronize.executeEvent(event);
+    return await useCase.executeEvent(event);
   } catch (error) {
     if (
       error instanceof FleetConflictError &&

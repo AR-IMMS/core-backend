@@ -1,10 +1,10 @@
 import {
   Body,
-  Get,
   BadGatewayException,
   BadRequestException,
   ConflictException,
   Controller,
+  Delete,
   HttpCode,
   HttpStatus,
   NotFoundException,
@@ -22,6 +22,7 @@ import {
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOperation,
   ApiParam,
@@ -35,15 +36,14 @@ import {
   FleetProtocolError,
   FleetUnavailableError,
 } from '../../application/ports/fleet/fleet-errors';
-import { FleetOperationPendingError } from '../../application/enrollment/errors/fleet-operation-pending.error';
-import { GetFleetInvitationUseCase } from '../../application/queries/fleet-queries';
-import { InvitationParamsDto } from './fleet-query.dto';
-import { fleetResponse } from './fleet-api-errors';
+import { CancelFleetInvitationUseCase } from '../../application/enrollment/cancel-fleet-invitation.use-case';
 import { RequestFleetInvitationUseCase } from '../../application/enrollment/request-fleet-invitation.use-case';
 import {
   AgentNodeNotEligibleError,
   AgentNodeNotFoundError,
 } from '../../application/enrollment/errors/node-eligibility.errors';
+import { InvitationParamsDto } from './fleet-query.dto';
+import { fleetResponse } from './fleet-api-errors';
 
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -67,27 +67,8 @@ export class NodeParamsDto extends createZodDto(nodeParamsSchema) {}
 export class FleetInvitationController {
   constructor(
     private readonly requestInvitation: RequestFleetInvitationUseCase,
-    private readonly getInvitation: GetFleetInvitationUseCase,
+    private readonly cancelInvitation: CancelFleetInvitationUseCase,
   ) {}
-
-  @Get(':invitationId')
-  @RequirePermissions('fleet:read')
-  @ApiOperation({
-    summary: 'Read enrollment progress without mutating the binding',
-  })
-  @ApiParam({ name: 'invitationId' })
-  getById(
-    @Param() params: InvitationParamsDto,
-    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
-    @Req() request: { id?: unknown },
-  ) {
-    return fleetResponse(() =>
-      this.getInvitation.execute(params.invitationId, {
-        actorId: principal.userId,
-        requestId: getRequestId(request),
-      }),
-    );
-  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -105,7 +86,7 @@ export class FleetInvitationController {
       pattern: '^[A-Za-z0-9._:-]+$',
     },
   })
-  @ApiCreatedResponse({ description: 'Fleet invitation operation accepted.' })
+  @ApiCreatedResponse({ description: 'Fleet invitation created.' })
   @ApiNotFoundResponse({ description: 'Node does not exist.' })
   async create(
     @Body() params: NodeParamsDto,
@@ -128,9 +109,8 @@ export class FleetInvitationController {
         actor: { actorId: principal.userId, requestId: getRequestId(request) },
       });
       return {
-        operation_id: result.operationId,
-        ...(result.invitationId ? { invitation_id: result.invitationId } : {}),
-        ...(result.nodeId ? { node_id: result.nodeId } : {}),
+        invitation_id: result.invitationId,
+        node_id: result.nodeId,
         status: result.status,
         ...(result.expiresAt
           ? { expires_at: result.expiresAt.toISOString() }
@@ -138,7 +118,6 @@ export class FleetInvitationController {
         ...(result.invitationToken
           ? { invitation_token: result.invitationToken }
           : {}),
-        ...(result.installationId ? { agent_id: result.installationId } : {}),
       };
     } catch (error) {
       if (error instanceof AgentNodeNotFoundError)
@@ -149,13 +128,6 @@ export class FleetInvitationController {
       if (error instanceof FleetConflictError) {
         throw new ConflictException({ code: error.code });
       }
-      if (error instanceof FleetOperationPendingError) {
-        throw new ServiceUnavailableException({
-          code: 'FLEET_OPERATION_PENDING',
-          operation_id: error.operationId,
-          stage: error.stage,
-        });
-      }
       if (error instanceof FleetUnavailableError) {
         throw new ServiceUnavailableException({ code: 'FLEET_UNAVAILABLE' });
       }
@@ -164,6 +136,26 @@ export class FleetInvitationController {
       }
       throw error;
     }
+  }
+
+  @Delete(':invitationId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions('fleet:rollout:execute')
+  @ApiOperation({ summary: 'Cancel a pending Fleet enrollment invitation' })
+  @ApiParam({ name: 'invitationId' })
+  @ApiNoContentResponse({ description: 'Invitation cancelled.' })
+  @ApiNotFoundResponse({ description: 'Invitation does not exist.' })
+  async cancel(
+    @Param() params: InvitationParamsDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ): Promise<void> {
+    await fleetResponse(() =>
+      this.cancelInvitation.execute({
+        invitationId: params.invitationId,
+        actor: { actorId: principal.userId, requestId: getRequestId(request) },
+      }),
+    );
   }
 }
 

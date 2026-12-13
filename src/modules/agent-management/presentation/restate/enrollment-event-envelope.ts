@@ -23,7 +23,7 @@ const schema = z
     occurred_at: z.iso.datetime({ offset: true }),
     data: z
       .object({
-        operation_id: id,
+        operation_id: id.optional(),
         invitation_id: id,
         installation_id: canonicalUuid,
         node_id: id,

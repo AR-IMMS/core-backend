@@ -1,7 +1,6 @@
 import { Metadata, status, type ServiceError } from '@grpc/grpc-js';
 import {
   EnrollmentOperationStatus,
-  GateState,
   TrustStatus,
 } from '@/generated/arimms/fleet/v1/fleet';
 import {
@@ -15,7 +14,7 @@ import {
 } from '../fleet-grpc-client';
 import { FleetInstallationGrpcAdapter } from '../fleet-installation.grpc-adapter';
 import { FleetInvitationGrpcAdapter } from '../fleet-invitation.grpc-adapter';
-import { FleetNodeEnrollmentGateGrpcAdapter } from '../fleet-node-enrollment-gate.grpc-adapter';
+import { FleetRevocationGrpcAdapter } from '../fleet-revocation.grpc-adapter';
 
 const actor = { actorId: 'actor-1', requestId: 'req-1' };
 const agentId = '11111111-1111-4111-8111-111111111111';
@@ -41,12 +40,10 @@ function makeStub(
   return {
     createInvitation: unsupported,
     cancelInvitation: unsupported,
-    getEnrollmentOperation: unsupported,
     getAgent: unsupported,
     listAgents: unsupported,
     getActiveAgentByNode: unsupported,
-    closeEnrollmentGate: unsupported,
-    completeEnrollmentGate: unsupported,
+    revokeAgent: unsupported,
     close: jest.fn(),
     ...overrides,
   };
@@ -71,16 +68,14 @@ function makeClient(
 }
 
 describe('Fleet gRPC adapters', () => {
-  test('maps invitation create, getByOperation (EXCHANGED -> REDEEMED), NOT_FOUND, and cancel', async () => {
+  test('maps invitation create and cancel without operationId', async () => {
     const expiresAt = new Date('2026-12-08T00:00:00.000Z');
     const stub = makeStub({
       createInvitation: (req, _md, _opts, cb) => {
-        expect(req.operationId).toBe('op-1');
         expect(req.nodeId).toBe('node-1');
         expect(req.idempotencyKey).toBe('idem-1');
         expect(req.targetAgentId).toBe(agentId);
         cb(null, {
-          operationId: 'op-1',
           invitationId: 'inv-1',
           nodeId: 'node-1',
           status: EnrollmentOperationStatus.ENROLLMENT_OPERATION_STATUS_PENDING,
@@ -89,33 +84,9 @@ describe('Fleet gRPC adapters', () => {
         });
         return {} as never;
       },
-      getEnrollmentOperation: (req, _md, _opts, cb) => {
-        if (req.operationId === 'missing-op') {
-          cb(makeServiceError(status.NOT_FOUND, 'missing'), {});
-          return {} as never;
-        }
-        cb(null, {
-          operation: {
-            operationId: 'op-1',
-            invitationId: 'inv-1',
-            nodeId: 'node-1',
-            status:
-              EnrollmentOperationStatus.ENROLLMENT_OPERATION_STATUS_EXCHANGED,
-            agentId,
-            enrollmentId,
-          },
-        });
-        return {} as never;
-      },
       cancelInvitation: (req, _md, _opts, cb) => {
-        expect(req.operationId).toBe('op-1');
-        cb(null, {
-          operationId: 'op-1',
-          invitationId: 'inv-1',
-          nodeId: 'node-1',
-          status:
-            EnrollmentOperationStatus.ENROLLMENT_OPERATION_STATUS_CANCELLED,
-        });
+        expect(req.invitationId).toBe('inv-1');
+        cb(null, {});
         return {} as never;
       },
     });
@@ -123,7 +94,6 @@ describe('Fleet gRPC adapters', () => {
 
     const created = await adapter.create({
       nodeId: 'node-1',
-      operationId: 'op-1',
       idempotencyKey: 'idem-1',
       requestedTtlSeconds: 600,
       targetAgentId: agentId,
@@ -131,33 +101,14 @@ describe('Fleet gRPC adapters', () => {
     });
     expect(created).toEqual({
       invitationId: 'inv-1',
-      operationId: 'op-1',
       nodeId: 'node-1',
       status: 'PENDING',
       expiresAt,
       invitationToken: 'token-secret',
     });
 
-    const fetched = await adapter.getByOperation({
-      operationId: 'op-1',
-      actor,
-    });
-    expect(fetched).toEqual({
-      invitationId: 'inv-1',
-      operationId: 'op-1',
-      nodeId: 'node-1',
-      status: 'REDEEMED',
-      installationId: agentId,
-      fleetBindingId: enrollmentId,
-    });
-
-    await expect(
-      adapter.getByOperation({ operationId: 'missing-op', actor }),
-    ).resolves.toBeNull();
-
     await adapter.cancel({
       invitationId: 'inv-1',
-      operationId: 'op-1',
       actor,
     });
   });
@@ -257,70 +208,54 @@ describe('Fleet gRPC adapters', () => {
     });
   });
 
-  test('maps closeEnrollmentGate and completeEnrollmentGate and rejects JS-unsafe gateVersion', async () => {
+  test('maps revokeAgent for both enrolled agent and pending-only node', async () => {
+    const calls: Array<{
+      agentId: string;
+      enrollmentId: string;
+      nodeId: string;
+      reason: string;
+    }> = [];
     const stub = makeStub({
-      closeEnrollmentGate: (_req, _md, _opts, cb) => {
-        cb(null, {
-          nodeId: 'node-1',
-          operationId: 'op-gate',
-          gateVersion: '4',
-          previousState: GateState.GATE_STATE_OPEN,
-          activeEnrollment: { agentId, enrollmentId },
+      revokeAgent: (req, _md, _opts, cb) => {
+        calls.push({
+          agentId: req.agentId,
+          enrollmentId: req.enrollmentId,
+          nodeId: req.nodeId,
+          reason: req.reason,
         });
-        return {} as never;
-      },
-      completeEnrollmentGate: (req, _md, _opts, cb) => {
-        expect(req.gateVersion).toBe('4');
-        expect(req.state).toBe(GateState.GATE_STATE_CLOSED);
-        cb(null, {
-          nodeId: 'node-1',
-          operationId: 'op-gate',
-          gateVersion: '5',
-          state: GateState.GATE_STATE_CLOSED,
-        });
+        cb(null, {});
         return {} as never;
       },
     });
-    const adapter = new FleetNodeEnrollmentGateGrpcAdapter(makeClient(stub));
-    const gate = await adapter.closeEnrollmentGate({
+    const adapter = new FleetRevocationGrpcAdapter(makeClient(stub));
+
+    await adapter.revokeAgent({
+      agentId,
+      enrollmentId,
       nodeId: 'node-1',
-      operationId: 'op-gate',
+      reason: 'MANUAL_UNLINK',
       actor,
     });
-    expect(gate).toEqual({
-      nodeId: 'node-1',
-      operationId: 'op-gate',
-      version: 4,
-      previousState: 'OPEN',
-      activeBinding: {
-        installationId: agentId,
-        bindingId: enrollmentId,
-      },
+    await adapter.revokeAgent({
+      nodeId: 'node-pending',
+      reason: 'ASSET_RETIRED',
+      actor,
     });
-    await expect(
-      adapter.completeEnrollmentGate({ gate, state: 'CLOSED', actor }),
-    ).resolves.toBeUndefined();
 
-    const overflowStub = makeStub({
-      closeEnrollmentGate: (_req, _md, _opts, cb) => {
-        cb(null, {
-          nodeId: 'node-1',
-          operationId: 'op-gate',
-          gateVersion: '9007199254740992',
-          previousState: GateState.GATE_STATE_OPEN,
-        });
-        return {} as never;
-      },
-    });
-    await expect(
-      new FleetNodeEnrollmentGateGrpcAdapter(
-        makeClient(overflowStub),
-      ).closeEnrollmentGate({
+    expect(calls).toEqual([
+      {
+        agentId,
+        enrollmentId,
         nodeId: 'node-1',
-        operationId: 'op-gate',
-        actor,
-      }),
-    ).rejects.toBeInstanceOf(FleetProtocolError);
+        reason: 'MANUAL_UNLINK',
+      },
+      {
+        agentId: '',
+        enrollmentId: '',
+        nodeId: 'node-pending',
+        reason: 'ASSET_RETIRED',
+      },
+    ]);
   });
 
   test('maps gRPC errors, does not retry PERMISSION_DENIED/UNAUTHENTICATED, and retries bounded UNAVAILABLE', async () => {
@@ -336,7 +271,6 @@ describe('Fleet gRPC adapters', () => {
     await expect(
       new FleetInvitationGrpcAdapter(makeClient(conflictStub)).create({
         nodeId: 'node-1',
-        operationId: 'op-1',
         idempotencyKey: 'idem-1',
         requestedTtlSeconds: 600,
         actor,
@@ -352,7 +286,6 @@ describe('Fleet gRPC adapters', () => {
     await expect(
       new FleetInvitationGrpcAdapter(makeClient(invalidStub)).cancel({
         invitationId: 'inv-1',
-        operationId: 'op-1',
         actor,
       }),
     ).rejects.toBeInstanceOf(FleetProtocolError);

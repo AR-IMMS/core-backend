@@ -54,12 +54,11 @@ describe('FleetGrpcClient mTLS integration', () => {
     const handlers: FleetServiceServer = {
       createInvitation: (_call, cb) => cb(null, {} as never),
       cancelInvitation: (_call, cb) => cb(null, {}),
-      getEnrollmentOperation: (_call, cb) => cb(null, {}),
       getAgent,
       listAgents: (_call, cb) => cb(null, { items: [] }),
       getActiveAgentByNode: (_call, cb) => cb(null, {}),
-      closeEnrollmentGate: (_call, cb) => cb(null, {} as never),
-      completeEnrollmentGate: (_call, cb) => cb(null, {}),
+      revokeAgent: (_call, cb) => cb(null, {}),
+      getInventorySummary: (_call, cb) => cb(null, {} as never),
     };
     grpcServer.addService(FleetServiceService, handlers);
 

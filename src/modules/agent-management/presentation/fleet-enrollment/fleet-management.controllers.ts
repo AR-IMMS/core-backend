@@ -5,12 +5,15 @@ import {
   Param,
   Query,
   Req,
-  Res,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
-import type { Response } from 'express';
+import {
+  ApiBearerAuth,
+  ApiNoContentResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { PaginatedResult } from '@platform/http/api/pagination/paginated-result';
 import {
   CurrentHumanPrincipal,
@@ -23,8 +26,8 @@ import {
   FleetBindingQueries,
 } from '../../application/queries/fleet-queries';
 import { GetFleetInventorySummaryUseCase } from '../../application/queries/fleet-inventory-summary.query';
+import { UnlinkAgentBindingUseCase } from '../../application/unlink/unlink-agent-binding.use-case';
 import {
-  RequestAgentUnlinkUseCase,
   GetFleetOperationUseCase,
   operationView,
 } from '../../application/operations/fleet-operation.use-cases';
@@ -111,7 +114,7 @@ export class FleetInstallationController {
 export class FleetBindingController {
   constructor(
     private readonly queries: FleetBindingQueries,
-    private readonly unlinkUseCase: RequestAgentUnlinkUseCase,
+    private readonly unlinkUseCase: UnlinkAgentBindingUseCase,
   ) {}
   @Get()
   @RequirePermissions('fleet:read')
@@ -143,30 +146,21 @@ export class FleetBindingController {
     return fleetResponse(() => this.queries.get(params.associationId));
   }
   @Post(':associationId/unlink')
-  @HttpCode(HttpStatus.ACCEPTED)
+  @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions('fleet:ops:execute')
-  @ApiOperation({ summary: 'Submit an idempotent Agent unlink operation' })
-  unlink(
+  @ApiOperation({ summary: 'Revoke an active Agent asset association' })
+  @ApiNoContentResponse({ description: 'Agent unlinked.' })
+  async unlink(
     @Param() params: BindingParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: { id?: unknown },
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    return fleetResponse(async () => {
-      const result = await this.unlinkUseCase.execute(
+  ): Promise<void> {
+    await fleetResponse(() =>
+      this.unlinkUseCase.executeByBindingId(
         params.associationId,
         actor(principal, request),
-      );
-      response.setHeader(
-        'Location',
-        `/api/v1/fleet/operations/${result.operationId}`,
-      );
-      return {
-        operation_id: result.operationId,
-        asset_association_id: result.bindingId,
-        status: result.status,
-      };
-    });
+      ),
+    );
   }
 }
 
@@ -178,7 +172,7 @@ export class FleetOperationController {
   @Get(':operationId')
   @RequirePermissions('fleet:read')
   @ApiOperation({
-    summary: 'Read an unlink or collector restart operation status',
+    summary: 'Read a collector restart operation status',
   })
   get(
     @Param() params: OperationParamsDto,

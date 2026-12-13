@@ -7,8 +7,6 @@ import type {
   FleetInstallationView,
 } from '../ports/fleet/fleet.types';
 import type { FleetInstallationPort } from '../ports/fleet/fleet-installation.port';
-import type { FleetInvitationPort } from '../ports/fleet/fleet-invitation.port';
-import type { EnrollmentOperationPort } from '../enrollment/enrollment-operation.port';
 import type { AgentBinding } from '../binding/binding.types';
 import type {
   BindingQuery,
@@ -16,57 +14,7 @@ import type {
   FleetBindingReadPort,
   FleetInstallationListPort,
 } from './fleet-read.port';
-import {
-  FleetNotFoundError,
-  FleetProtocolError,
-  FleetUnavailableError,
-} from '../ports/fleet/fleet-errors';
-
-/** Read invitation progress without performing synchronization or returning tokens. */
-export class GetFleetInvitationUseCase {
-  constructor(
-    private readonly operations: EnrollmentOperationPort,
-    private readonly invitations: FleetInvitationPort,
-  ) {}
-  async execute(invitationId: string, actor: FleetActorContext) {
-    const op = await this.operations.findByInvitationId(invitationId);
-    if (!op) throw new FleetNotFoundError();
-    let status: string = op.status;
-    let installationId = op.installationId;
-    if (!['BOUND', 'REVOKED', 'CANCELLED', 'EXPIRED'].includes(op.status)) {
-      const remote = await this.invitations.getByOperation({
-        operationId: op.operationId,
-        actor,
-      });
-      if (!remote) throw new FleetUnavailableError(false);
-      if (
-        remote.invitationId !== invitationId ||
-        remote.nodeId !== op.nodeId ||
-        remote.operationId !== op.operationId
-      )
-        throw new FleetProtocolError();
-      status =
-        remote.status === 'REDEEMED'
-          ? 'SYNC_PENDING'
-          : remote.status === 'PENDING'
-            ? 'INVITATION_ISSUED'
-            : remote.status;
-      installationId = remote.installationId ?? installationId;
-    }
-    return {
-      invitation_id: invitationId,
-      operation_id: op.operationId,
-      node_id: op.nodeId,
-      status,
-      agent_id: installationId ?? null,
-      asset_association_id:
-        op.status === 'BOUND' || op.status === 'REVOKED'
-          ? `fleet:${invitationId}`
-          : null,
-      expires_at: op.expiresAt?.toISOString() ?? null,
-    };
-  }
-}
+import { FleetNotFoundError } from '../ports/fleet/fleet-errors';
 
 /** Project business binding history without exposing technical generation IDs. */
 export function bindingView(binding: AgentBinding) {
@@ -81,6 +29,7 @@ export function bindingView(binding: AgentBinding) {
     revocation_operation_id: binding.revocationOperationId ?? null,
   };
 }
+
 export class FleetBindingQueries {
   constructor(private readonly bindings: FleetBindingReadPort) {}
   async get(bindingId: string) {
