@@ -2,44 +2,1921 @@ openapi: 3.1.0
 info:
   title: AR-IMMS Fleet Management API
   version: 1.0.0
-  description: Human-facing Fleet APIs. Enrollment synchronizes asynchronously via NATS JetStream (FLEET_EVENTS), and unlink/cancel execute transactionally.
-    Endpoints enforce fine-grained permissions (fleet:read, fleet:rollout:execute, fleet:ops:execute, fleet:config:write, fleet:policy:write).
+  description: >-
+    Human-facing Fleet APIs and public Agent bootstrap endpoints. Enrollment synchronizes
+    asynchronously via NATS JetStream (FLEET_EVENTS), and unlink/cancel execute transactionally.
+    Authenticated endpoints enforce fine-grained permissions (fleet:read, fleet:rollout:execute,
+    fleet:ops:execute, fleet:config:write, fleet:policy:write).
 servers:
-- url: https://core.example.com
-  description: Example Core deployment; use the configured trusted origin
+  - url: https://core.example.com
+    description: Example Core deployment; use the configured trusted origin
+security:
+  - HumanAccessToken: []
+paths:
+  /api/v1/fleet/bootstrap/ca/fleet.crt:
+    get:
+      operationId: getFleetCaCertificate
+      summary: Download public Fleet Root CA certificate (PEM)
+      security: []
+      responses:
+        '200':
+          description: Public X.509 Fleet Root CA certificate.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/x-pem-file:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/bootstrap/ca/ingress.crt:
+    get:
+      operationId: getIngressCaCertificate
+      summary: Download public OTLP Ingress Root CA certificate (PEM)
+      security: []
+      responses:
+        '200':
+          description: Public X.509 OTLP Ingress Root CA certificate.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/x-pem-file:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/bootstrap/install.ps1:
+    get:
+      operationId: getWindowsBootstrapInstaller
+      summary: Render Windows PowerShell one-liner bootstrap installer
+      security: []
+      responses:
+        '200':
+          description: PowerShell installation & enrollment script.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            text/plain:
+              schema: { type: string }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/bootstrap/install.sh:
+    get:
+      operationId: getLinuxBootstrapInstaller
+      summary: Render Linux Bash one-liner bootstrap installer
+      security: []
+      responses:
+        '200':
+          description: Bash installation & enrollment script.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            text/x-shellscript:
+              schema: { type: string }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/invitations:
+    post:
+      operationId: requestFleetInvitation
+      summary: Create or replay an enrollment invitation
+      x-required-permissions: [fleet:rollout:execute]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+            pattern: ^[A-Za-z0-9._:-]+$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [node_id]
+              properties:
+                node_id:
+                  type: string
+                  format: uuid
+                target_agent_id:
+                  type: string
+                  pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                  description: >-
+                    Optional canonical lowercase UUID of an existing revoked Agent on the same Node
+                    for targeted re-enrollment.
+      responses:
+        '201':
+          description: Successful operation
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [invitation_id, node_id, status]
+                    properties:
+                      invitation_id: { type: string }
+                      node_id: { type: string, format: uuid }
+                      status:
+                        type: string
+                        enum: [PENDING, REDEEMED, CANCELLED, EXPIRED, UNKNOWN]
+                      expires_at: { type: string, format: date-time }
+                      invitation_token:
+                        type: string
+                        description: Present only while the invitation is pending and unexpired.
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/invitations/{invitationId}:
+    delete:
+      operationId: cancelFleetInvitation
+      summary: Cancel a pending Fleet enrollment invitation
+      x-required-permissions: [fleet:rollout:execute]
+      parameters:
+        - name: invitationId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[A-Za-z0-9._:-]+$
+      responses:
+        '204':
+          description: Invitation cancelled; no response body.
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents:
+    get:
+      operationId: listFleetAgents
+      summary: List Fleet Agents
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/NodeIdQuery'
+        - name: cursor
+          in: query
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+        - $ref: '#/components/parameters/EnrollmentLimitQuery'
+        - name: trust_status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, REVOKED]
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/FleetAgentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  pagination: { $ref: '#/components/schemas/CursorPagination' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/summary:
+    get:
+      operationId: getFleetInventorySummary
+      summary: Get Fleet-managed Agent inventory summary
+      description: >-
+        Returns an on-demand summary of Fleet-managed Agents (excluding legacy bindings),
+        including trust status, connectivity, 24h staleness, recent enrollment, and rollout config state counts.
+      x-required-permissions: [fleet:read]
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - generated_at
+                      - total_agents
+                      - active_nodes
+                      - online_active_agents
+                      - offline_active_agents
+                      - unknown_connectivity_active_agents
+                      - active_online_rate
+                      - stale_agents_24h
+                      - recently_enrolled_24h
+                      - by_status
+                      - by_config_state
+                    properties:
+                      generated_at: { type: string, format: date-time }
+                      total_agents: { type: integer, minimum: 0 }
+                      active_nodes: { type: integer, minimum: 0 }
+                      online_active_agents: { type: integer, minimum: 0 }
+                      offline_active_agents: { type: integer, minimum: 0 }
+                      unknown_connectivity_active_agents: { type: integer, minimum: 0 }
+                      active_online_rate: { type: number, minimum: 0, maximum: 1 }
+                      stale_agents_24h: { type: integer, minimum: 0 }
+                      recently_enrolled_24h: { type: integer, minimum: 0 }
+                      by_status:
+                        type: object
+                        required: [ACTIVE, REVOKED, UNKNOWN]
+                        properties:
+                          ACTIVE: { type: integer, minimum: 0 }
+                          REVOKED: { type: integer, minimum: 0 }
+                          UNKNOWN: { type: integer, minimum: 0 }
+                      by_config_state:
+                        type: object
+                        required: [EFFECTIVE, IN_PROGRESS, FAILED, DRIFT_OR_CONFLICT, UNASSIGNED]
+                        properties:
+                          EFFECTIVE: { type: integer, minimum: 0 }
+                          IN_PROGRESS: { type: integer, minimum: 0 }
+                          FAILED: { type: integer, minimum: 0 }
+                          DRIFT_OR_CONFLICT: { type: integer, minimum: 0 }
+                          UNASSIGNED: { type: integer, minimum: 0 }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}:
+    get:
+      operationId: getFleetAgent
+      summary: Get Fleet Agent with Core asset context
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/FleetAgentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/asset-associations:
+    get:
+      operationId: listFleetAssetAssociations
+      summary: List Asset Associations including revoked history
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/NodeIdQuery'
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[A-Za-z0-9._:-]+$
+        - $ref: '#/components/parameters/EnrollmentLimitQuery'
+        - name: association_status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, REVOKED]
+        - name: agent_id
+          in: query
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AssetAssociation' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  pagination: { $ref: '#/components/schemas/CursorPagination' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/asset-associations/{associationId}:
+    get:
+      operationId: getFleetAssetAssociation
+      summary: Get Asset Association
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/AssociationIdPath'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AssetAssociation' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/asset-associations/{associationId}/unlink:
+    post:
+      operationId: requestFleetUnlink
+      summary: Revoke an active Agent asset association
+      x-required-permissions: [fleet:ops:execute]
+      parameters:
+        - $ref: '#/components/parameters/AssociationIdPath'
+      responses:
+        '204':
+          description: Agent unlinked; no response body.
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/operations/{operationId}:
+    get:
+      operationId: getFleetOperation
+      summary: Read a collector restart operation status
+      x-required-permissions: [fleet:read]
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^(?:[a-f0-9]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - operation_id
+                      - type
+                      - agent_id
+                      - target
+                      - status
+                      - previous_start_time
+                      - new_start_time
+                      - requested_at
+                      - completed_at
+                      - error
+                    properties:
+                      operation_id: { type: string }
+                      type: { type: string, const: COLLECTOR_RESTART }
+                      agent_id: { type: string }
+                      target:
+                        type: object
+                        required: [type, id]
+                        properties:
+                          type: { type: string, const: AGENT }
+                          id: { type: string }
+                      status: { type: string }
+                      previous_start_time: { type: string }
+                      new_start_time: { type: string }
+                      requested_at: { type: string, format: date-time }
+                      completed_at: { type: [string, 'null'], format: date-time }
+                      error:
+                        oneOf:
+                          - type: object
+                            required: [message]
+                            properties:
+                              message: { type: string }
+                          - type: 'null'
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/revisions:
+    post:
+      operationId: createFleetRevision
+      summary: Create an immutable validated Config Revision
+      x-required-permissions: [fleet:config:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [raw_yaml]
+              properties:
+                raw_yaml: { type: string, minLength: 1, maxLength: 524288 }
+                description: { type: string, maxLength: 1024 }
+      responses:
+        '201':
+          description: Config Revision created or deduplicated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/RevisionView'
+                      - type: object
+                        required: [deduplicated]
+                        properties:
+                          deduplicated: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    get:
+      operationId: listFleetRevisions
+      summary: List immutable Config Revisions
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/ManagementCursorQuery'
+        - $ref: '#/components/parameters/ManagementLimitQuery'
+        - name: source
+          in: query
+          schema:
+            type: string
+            enum: [RAW_YAML, COMPOSER]
+      responses:
+        '200':
+          description: Cursor-paginated Config Revisions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/RevisionView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  pagination: { $ref: '#/components/schemas/CursorPagination' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/revisions/validate:
+    post:
+      operationId: validateFleetConfig
+      summary: Dry-run Secret Guard and otelcol validate
+      x-required-permissions: [fleet:config:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [raw_yaml]
+              properties:
+                raw_yaml: { type: string, minLength: 1, maxLength: 524288 }
+      responses:
+        '200':
+          description: Configuration validation result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [valid, required_components, diagnostics]
+                    properties:
+                      valid: { type: boolean }
+                      required_components:
+                        type: array
+                        items: { $ref: '#/components/schemas/ComponentRef' }
+                      diagnostics:
+                        type: array
+                        items: { type: string }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/revisions/{revisionId}:
+    get:
+      operationId: getFleetRevision
+      summary: Read a single Config Revision
+      x-required-permissions: [fleet:read]
+      parameters:
+        - name: revisionId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+      responses:
+        '200':
+          description: Config Revision details.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/RevisionView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/catalog/components:
+    get:
+      operationId: listFleetCatalogComponents
+      summary: List curated ar-imms-otelcol component catalog
+      x-required-permissions: [fleet:read]
+      parameters:
+        - name: kind
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: Curated component catalog.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [catalog_version, items]
+                    properties:
+                      catalog_version: { type: string }
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - kind
+                            - type
+                            - display_name
+                            - description
+                            - supported_signals
+                            - json_schema
+                            - supervisor_managed
+                          properties:
+                            kind: { type: string }
+                            type: { type: string }
+                            display_name: { type: string }
+                            description: { type: string }
+                            supported_signals:
+                              type: array
+                              items: { type: string }
+                            json_schema: {}
+                            supervisor_managed: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/templates:
+    get:
+      operationId: listFleetTemplates
+      summary: List Copy-on-Create Integration Templates
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/ManagementCursorQuery'
+        - $ref: '#/components/parameters/ManagementLimitQuery'
+      responses:
+        '200':
+          description: Cursor-paginated Integration Templates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, pagination]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [template_id, name, description, params_schema, required_components]
+                      properties:
+                        template_id: { type: string }
+                        name: { type: string }
+                        description: { type: string }
+                        params_schema: {}
+                        required_components:
+                          type: array
+                          items: { $ref: '#/components/schemas/ComponentRef' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  pagination: { $ref: '#/components/schemas/CursorPagination' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/templates/{templateId}/instantiate:
+    post:
+      operationId: instantiateFleetTemplate
+      summary: Instantiate an independent template draft
+      x-required-permissions: [fleet:config:write]
+      parameters:
+        - name: templateId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                params:
+                  type: object
+                  additionalProperties: true
+                  default: {}
+                inherit_live: { type: boolean }
+      responses:
+        '200':
+          description: Instantiated template draft.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [draft_json, raw_yaml_preview, required_components]
+                    properties:
+                      draft_json: {}
+                      raw_yaml_preview: { type: string }
+                      required_components:
+                        type: array
+                        items: { $ref: '#/components/schemas/ComponentRef' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/composer/compile:
+    post:
+      operationId: composeFleetRevision
+      summary: Compile Composer JSON (1-way) to Native OTel YAML / Revision
+      x-required-permissions: [fleet:config:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [composer_json]
+              properties:
+                composer_json:
+                  oneOf:
+                    - type: string
+                      minLength: 2
+                    - type: object
+                      additionalProperties: true
+                dry_run: { type: boolean, default: false }
+                description: { type: string, maxLength: 1024 }
+                two_way_sync: { type: boolean }
+      responses:
+        '200':
+          description: Dry-run compile result (when dry_run is true).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [valid, raw_yaml, required_components, diagnostics]
+                    properties:
+                      valid: { type: boolean }
+                      raw_yaml: { type: string }
+                      required_components:
+                        type: array
+                        items: { $ref: '#/components/schemas/ComponentRef' }
+                      diagnostics:
+                        type: array
+                        items: { type: string }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '201':
+          description: Compiled Config Revision created (when dry_run is false).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/RevisionView'
+                      - type: object
+                        required: [valid, diagnostics, deduplicated]
+                        properties:
+                          valid: { type: boolean }
+                          diagnostics:
+                            type: array
+                            items: { type: string }
+                          deduplicated: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/assignment:
+    get:
+      operationId: getFleetAgentAssignment
+      summary: Get active assignment and convergence hashes
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+      responses:
+        '200':
+          description: Active assignment and convergence hashes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AssignmentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: assignFleetAgent
+      summary: Assign a Revision to an Agent (MANUAL lock)
+      x-required-permissions: [fleet:rollout:execute]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+        - $ref: '#/components/parameters/UuidOrUlidIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision_id]
+              properties:
+                revision_id: { $ref: '#/components/schemas/CanonicalUuid' }
+      responses:
+        '202':
+          description: Assignment accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AssignmentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/assignment/rollback:
+    post:
+      operationId: rollbackFleetAgent
+      summary: Rollback single Agent to previous revision
+      x-required-permissions: [fleet:rollout:execute]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+        - $ref: '#/components/parameters/UuidOrUlidIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                target_revision_id: { $ref: '#/components/schemas/CanonicalUuid' }
+      responses:
+        '202':
+          description: Agent rollback accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AssignmentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/assignment/manual-lock:
+    delete:
+      operationId: releaseFleetAgentManualLock
+      summary: Release MANUAL ownership lock on an Agent
+      x-required-permissions: [fleet:rollout:execute]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+      responses:
+        '200':
+          description: MANUAL ownership lock released.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AssignmentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/deployments:
+    post:
+      operationId: createFleetDeployment
+      summary: Create a Bulk Deployment snapshot
+      x-required-permissions: [fleet:rollout:execute]
+      parameters:
+        - $ref: '#/components/parameters/UuidOrUlidIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision_id]
+              properties:
+                revision_id: { $ref: '#/components/schemas/CanonicalUuid' }
+                target_agent_ids:
+                  type: array
+                  maxItems: 1000
+                  default: []
+                  items: { $ref: '#/components/schemas/CanonicalUuid' }
+                force_override: { type: boolean }
+                target_query: { type: string }
+                canary_percent: { type: integer, minimum: 0, maximum: 100 }
+                strategy: { type: string, maxLength: 64 }
+                scheduled_at: { type: string, format: date-time }
+      responses:
+        '202':
+          description: Bulk Deployment created and queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/DeploymentView'
+                      - type: object
+                        required: [total_targets, deduplicated]
+                        properties:
+                          total_targets: { type: integer, minimum: 0 }
+                          deduplicated: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    get:
+      operationId: listFleetDeployments
+      summary: List Bulk Deployments
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/ManagementCursorQuery'
+        - $ref: '#/components/parameters/ManagementLimitQuery'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [IN_PROGRESS, COMPLETED, COMPLETED_WITH_FAILURES]
+      responses:
+        '200':
+          description: Cursor-paginated Bulk Deployments.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/DeploymentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  pagination: { $ref: '#/components/schemas/CursorPagination' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/deployments/{deploymentId}:
+    get:
+      operationId: getFleetDeployment
+      summary: Read one Bulk Deployment and target statuses
+      x-required-permissions: [fleet:read]
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+      responses:
+        '200':
+          description: Bulk Deployment and target statuses.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/DeploymentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/deployments/{deploymentId}/targets/{agentId}/rollback:
+    post:
+      operationId: rollbackFleetDeploymentTarget
+      summary: Rollback a single target within a Deployment
+      x-required-permissions: [fleet:rollout:execute]
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+        - $ref: '#/components/parameters/AgentIdPath'
+        - $ref: '#/components/parameters/UuidOrUlidIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                atomic_all: { type: boolean }
+      responses:
+        '202':
+          description: Deployment target rollback accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [deployment_id, agent_id, target_state]
+                    properties:
+                      deployment_id: { type: string }
+                      agent_id: { type: string }
+                      target_state:
+                        type: string
+                        enum: [QUEUED, DISPATCHED, SKIPPED, UNSPECIFIED]
+                      assignment: { $ref: '#/components/schemas/AssignmentView' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/policies:
+    post:
+      operationId: createFleetPolicy
+      summary: Create an exact-match Fleet Policy
+      x-required-permissions: [fleet:policy:write]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, desired_revision_id]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 128 }
+                selector:
+                  type: object
+                  additionalProperties: { type: string }
+                  default: {}
+                desired_revision_id: { $ref: '#/components/schemas/CanonicalUuid' }
+                enabled: { type: boolean, default: true }
+                selector_cel: { type: string }
+                priority: { type: integer }
+                remediation_script: { type: string }
+      responses:
+        '201':
+          description: Fleet Policy created and evaluated against matching Agents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/PolicyView'
+                      - type: object
+                        required: [matched_agents, overridden_warnings, overridden_manual_agents]
+                        properties:
+                          matched_agents:
+                            type: array
+                            items: { type: string }
+                          overridden_warnings:
+                            type: array
+                            items: { $ref: '#/components/schemas/PolicyOverrideWarning' }
+                          overridden_manual_agents:
+                            type: array
+                            items: { type: string }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    get:
+      operationId: listFleetPolicies
+      summary: List Fleet Policies with live counts
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/ManagementCursorQuery'
+        - $ref: '#/components/parameters/ManagementLimitQuery'
+        - name: enabled
+          in: query
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: Cursor-paginated Fleet Policies.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, pagination]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - policy
+                        - matched_count
+                        - overridden_warning_count
+                        - overridden_manual_count
+                      properties:
+                        policy: { $ref: '#/components/schemas/PolicyView' }
+                        matched_count: { type: integer, minimum: 0 }
+                        overridden_warning_count: { type: integer, minimum: 0 }
+                        overridden_manual_count: { type: integer, minimum: 0 }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  pagination: { $ref: '#/components/schemas/CursorPagination' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/policies/{policyId}:
+    get:
+      operationId: getFleetPolicy
+      summary: Read one Policy and matched/override breakdown
+      x-required-permissions: [fleet:read]
+      parameters:
+        - name: policyId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+      responses:
+        '200':
+          description: Fleet Policy and matched/overridden breakdown.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/PolicyView'
+                      - type: object
+                        required: [matched_agents, overridden_warnings, overridden_manual_agents]
+                        properties:
+                          matched_agents:
+                            type: array
+                            items: { type: string }
+                          overridden_warnings:
+                            type: array
+                            items: { $ref: '#/components/schemas/PolicyOverrideWarning' }
+                          overridden_manual_agents:
+                            type: array
+                            items: { type: string }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    patch:
+      operationId: updateFleetPolicy
+      summary: Update Policy selector, revision, or state
+      x-required-permissions: [fleet:policy:write]
+      parameters:
+        - name: policyId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 128 }
+                selector:
+                  type: object
+                  additionalProperties: { type: string }
+                clear_selector: { type: boolean }
+                desired_revision_id: { $ref: '#/components/schemas/CanonicalUuid' }
+                enabled: { type: boolean }
+                selector_cel: { type: string }
+                priority: { type: integer }
+                remediation_script: { type: string }
+      responses:
+        '200':
+          description: Fleet Policy updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [policy, matched_agents, overridden_warnings, overridden_manual_agents]
+                    properties:
+                      policy: { $ref: '#/components/schemas/PolicyView' }
+                      matched_agents:
+                        type: array
+                        items: { type: string }
+                      overridden_warnings:
+                        type: array
+                        items: { $ref: '#/components/schemas/PolicyOverrideWarning' }
+                      overridden_manual_agents:
+                        type: array
+                        items: { type: string }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteFleetPolicy
+      summary: Delete a Policy without mutating running configs
+      x-required-permissions: [fleet:policy:write]
+      parameters:
+        - name: policyId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/CanonicalUuid' }
+      responses:
+        '204':
+          description: Policy deleted; no response body.
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/snapshots:
+    post:
+      operationId: captureFleetSnapshot
+      summary: Capture bounded live telemetry snapshot items
+      x-required-permissions: [fleet:ops:execute]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                pipeline: { type: string, minLength: 1, maxLength: 64, default: traces }
+                max_items: { type: integer, minimum: 1, maximum: 100 }
+                timeout_ms: { type: integer, minimum: 100, maximum: 30000 }
+                continuous_stream: { type: boolean }
+                persist_samples: { type: boolean }
+      responses:
+        '200':
+          description: Bounded telemetry snapshot captured.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [snapshot_id, signal, items, truncated, captured_at]
+                    properties:
+                      snapshot_id: { type: string }
+                      signal: { type: string }
+                      items:
+                        type: array
+                        items: {}
+                      truncated: { type: boolean }
+                      captured_at: { type: string, format: date-time }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/preview:
+    post:
+      operationId: previewFleetProcessor
+      summary: Run isolated draft processor preview on snapshot
+      x-required-permissions: [fleet:ops:execute]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [snapshot_items, draft_processor_yaml]
+              properties:
+                signal: { type: string, minLength: 1, maxLength: 32 }
+                snapshot_items:
+                  type: array
+                  maxItems: 20
+                  items: {}
+                draft_processor_yaml: { type: string, minLength: 1, maxLength: 131072 }
+                multi_batch: { type: boolean }
+      responses:
+        '200':
+          description: Draft processor preview result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [before, after, warnings]
+                    properties:
+                      before:
+                        type: array
+                        items: {}
+                      after:
+                        type: array
+                        items: {}
+                      warnings:
+                        type: array
+                        items: { type: string }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/diagnostics:
+    get:
+      operationId: getFleetAgentDiagnostics
+      summary: Get component health and redacted bounded logs
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+        - name: max_log_lines
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: timeout_ms
+          in: query
+          schema: { type: integer, minimum: 100, maximum: 30000 }
+        - name: follow_stream
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: include_pprof
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: remote_shell
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: Component health and redacted bounded error logs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - agent_id
+                      - overall_healthy
+                      - start_time_unix_nano
+                      - components_health
+                      - error_logs
+                      - truncated
+                      - redacted
+                      - captured_at
+                    properties:
+                      agent_id: { type: string }
+                      overall_healthy: { type: boolean }
+                      start_time_unix_nano: { type: string }
+                      components_health:
+                        type: array
+                        items:
+                          type: object
+                          required: [component_id, kind, pipeline, status, healthy, status_time_unix_nano]
+                          properties:
+                            component_id: { type: string }
+                            kind: { type: string }
+                            pipeline: { type: string }
+                            status: { type: string }
+                            healthy: { type: boolean }
+                            last_error: { type: string }
+                            status_time_unix_nano: { type: string }
+                      error_logs:
+                        type: array
+                        items: { type: string }
+                      truncated: { type: boolean }
+                      redacted: { type: boolean }
+                      captured_at: { type: string, format: date-time }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/restart:
+    post:
+      operationId: restartFleetCollector
+      summary: Trigger verified native OpAMP Collector restart
+      x-required-permissions: [fleet:ops:execute]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+        - $ref: '#/components/parameters/UuidOrUlidIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                host_reboot: { type: boolean }
+                upgrade_binary: { type: boolean }
+                target_version: { type: string, maxLength: 64 }
+      responses:
+        '202':
+          description: Collector restart operation accepted.
+          headers:
+            Location:
+              schema: { type: string }
+              description: Path to poll restart operation status (/api/v1/fleet/operations/{operationId}).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - operation_id
+                      - agent_id
+                      - status
+                      - previous_start_time_unix_nano
+                      - new_start_time_unix_nano
+                      - requested_at
+                    properties:
+                      operation_id: { type: string }
+                      agent_id: { type: string }
+                      status: { type: string }
+                      previous_start_time_unix_nano: { type: string }
+                      new_start_time_unix_nano: { type: string }
+                      requested_at: { type: string, format: date-time }
+                      verified_at: { type: string, format: date-time }
+                      last_error: { type: string }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '501': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/runtime:
+    get:
+      operationId: getFleetAgentRuntime
+      summary: Read live Agent capabilities and AvailableComponents
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+      responses:
+        '200':
+          description: Live Agent runtime capabilities and available components.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - agent_id
+                      - live
+                      - host_tags
+                      - advertised_capabilities
+                      - available_components
+                    properties:
+                      agent_id: { type: string }
+                      live: { type: boolean }
+                      os: { type: string }
+                      env: { type: string }
+                      service_name: { type: string }
+                      service_version: { type: string }
+                      host_tags:
+                        type: object
+                        additionalProperties: { type: string }
+                      advertised_capabilities:
+                        type: array
+                        items: { type: string }
+                      available_components:
+                        type: object
+                        required: [complete, items]
+                        properties:
+                          hash: { type: string }
+                          complete: { type: boolean }
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/ComponentRef' }
+                          reported_at: { type: string, format: date-time }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /api/v1/fleet/agents/{agentId}/compatibility-check:
+    post:
+      operationId: checkFleetAgentCompatibility
+      summary: Check live Agent compatibility against a Revision or components
+      x-required-permissions: [fleet:read]
+      parameters:
+        - $ref: '#/components/parameters/AgentIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revision_id: { $ref: '#/components/schemas/CanonicalUuid' }
+                required_components:
+                  type: array
+                  maxItems: 256
+                  items: { $ref: '#/components/schemas/ComponentRefInput' }
+      responses:
+        '200':
+          description: Agent compatibility check result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [compatible, reason, missing]
+                    properties:
+                      compatible: { type: boolean }
+                      reason: { type: string }
+                      missing:
+                        type: array
+                        items: { $ref: '#/components/schemas/ComponentRef' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
 components:
   securitySchemes:
     HumanAccessToken:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Human IAM authentication; actual browser-cookie transport may also be supported by
-        Core.
+      description: Human IAM authentication; actual browser-cookie transport may also be supported by Core.
+  parameters:
+    AgentIdPath:
+      name: agentId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/CanonicalUuid' }
+    AssociationIdPath:
+      name: associationId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^fleet:[A-Za-z0-9._:-]+$
+    NodeIdQuery:
+      name: node_id
+      in: query
+      schema: { type: string, format: uuid }
+    EnrollmentLimitQuery:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    ManagementCursorQuery:
+      name: cursor
+      in: query
+      schema: { type: string, minLength: 1, maxLength: 256 }
+    ManagementLimitQuery:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100 }
+    UuidOrUlidIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUIDv4 or 26-character ULID idempotency key.
+      schema:
+        type: string
+        pattern: ^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26})$
   schemas:
+    CanonicalUuid:
+      type: string
+      pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    Meta:
+      type: object
+      required: [request_id]
+      properties:
+        request_id: { type: string }
+    CursorPagination:
+      type: object
+      required: [type, next_cursor]
+      properties:
+        type: { type: string, const: cursor }
+        next_cursor: { type: [string, 'null'] }
+    FleetAgentView:
+      type: object
+      required: [node, agent_id, trust_status, asset_association]
+      properties:
+        node:
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string }
+                name: { type: [string, 'null'] }
+            - type: 'null'
+        agent_id: { type: string }
+        trust_status:
+          type: string
+          enum: [ACTIVE, REVOKED, UNKNOWN]
+        asset_association:
+          oneOf:
+            - type: object
+              required: [asset_association_id, association_status]
+              properties:
+                asset_association_id: { type: string }
+                association_status:
+                  type: string
+                  enum: [ACTIVE, REVOKED]
+            - type: 'null'
+    AssetAssociation:
+      type: object
+      required:
+        - asset_association_id
+        - invitation_id
+        - agent_id
+        - node_id
+        - association_status
+        - created_at
+        - revoked_at
+      properties:
+        asset_association_id: { type: string }
+        invitation_id: { type: string }
+        agent_id: { type: string }
+        node_id: { type: string }
+        association_status:
+          type: string
+          enum: [ACTIVE, REVOKED]
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        revocation_operation_id:
+          type: [string, 'null']
+          deprecated: true
+          description: Legacy pre-V2 revocation operation reference; null for V2 outbox-driven unlinks.
+    ComponentRef:
+      type: object
+      required: [kind, type]
+      properties:
+        kind: { type: string }
+        type: { type: string }
+    ComponentRefInput:
+      type: object
+      additionalProperties: false
+      required: [kind, type]
+      properties:
+        kind:
+          type: string
+          enum: [receiver, processor, exporter, extension, connector]
+        type: { type: string, minLength: 1, maxLength: 128 }
+    RevisionView:
+      type: object
+      required: [revision_id, sha256, required_components, source, status, created_by, created_at]
+      properties:
+        revision_id: { type: string }
+        sha256: { type: string }
+        raw_yaml: { type: string }
+        required_components:
+          type: array
+          items: { $ref: '#/components/schemas/ComponentRef' }
+        source:
+          type: string
+          enum: [RAW_YAML, COMPOSER, UNSPECIFIED]
+        status:
+          type: string
+          enum: [VALIDATED, UNSPECIFIED]
+        description: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+    AssignmentView:
+      type: object
+      required:
+        - agent_id
+        - enrollment_id
+        - managed_by
+        - owner_id
+        - desired_revision_id
+        - desired_hash
+        - state
+        - updated_by
+        - updated_at
+      properties:
+        agent_id: { type: string }
+        enrollment_id: { type: string }
+        managed_by:
+          type: string
+          enum: [MANUAL, POLICY, UNSPECIFIED]
+        owner_id: { type: string }
+        desired_revision_id: { type: string }
+        desired_hash: { type: string }
+        previous_revision_id: { type: string }
+        reported_hash: { type: string }
+        effective_hash: { type: string }
+        state:
+          type: string
+          enum: [PENDING, CONVERGED, ERROR, UNSPECIFIED]
+        last_error: { type: string }
+        updated_by: { type: string }
+        updated_at: { type: string, format: date-time }
+        effective_at: { type: string, format: date-time }
+    DeploymentSummaryView:
+      type: object
+      required: [total, queued, dispatched, skipped, pending, converged, error]
+      properties:
+        total: { type: integer, minimum: 0 }
+        queued: { type: integer, minimum: 0 }
+        dispatched: { type: integer, minimum: 0 }
+        skipped: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+        converged: { type: integer, minimum: 0 }
+        error: { type: integer, minimum: 0 }
+    DeploymentTargetView:
+      type: object
+      required: [agent_id, managed_by, state, updated_at]
+      properties:
+        agent_id: { type: string }
+        managed_by:
+          type: string
+          enum: [MANUAL, POLICY, UNSPECIFIED]
+        state:
+          type: string
+          enum: [QUEUED, DISPATCHED, SKIPPED, UNSPECIFIED]
+        assignment_state:
+          type: string
+          enum: [PENDING, CONVERGED, ERROR]
+        skip_reason: { type: string }
+        previous_revision_id: { type: string }
+        last_error: { type: string }
+        updated_at: { type: string, format: date-time }
+    DeploymentView:
+      type: object
+      required:
+        - deployment_id
+        - revision_id
+        - revision_hash
+        - force_override
+        - status
+        - summary
+        - created_by
+        - created_at
+        - updated_at
+      properties:
+        deployment_id: { type: string }
+        revision_id: { type: string }
+        revision_hash: { type: string }
+        force_override: { type: boolean }
+        status:
+          type: string
+          enum: [IN_PROGRESS, COMPLETED, COMPLETED_WITH_FAILURES, UNSPECIFIED]
+        summary: { $ref: '#/components/schemas/DeploymentSummaryView' }
+        targets:
+          type: array
+          items: { $ref: '#/components/schemas/DeploymentTargetView' }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PolicyView:
+      type: object
+      required: [policy_id, name, selector, desired_revision_id, enabled, created_by, created_at, updated_at]
+      properties:
+        policy_id: { type: string }
+        name: { type: string }
+        selector:
+          type: object
+          additionalProperties: { type: string }
+        desired_revision_id: { type: string }
+        enabled: { type: boolean }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PolicyOverrideWarning:
+      type: object
+      required: [agent_id, winning_policy_id, winning_policy_name]
+      properties:
+        agent_id: { type: string }
+        winning_policy_id: { type: string }
+        winning_policy_name: { type: string }
     ProblemDetails:
       type: object
       description: Core Problem Details (RFC 9457) with a stable application error code.
-      required:
-      - type
-      - title
-      - status
-      - code
+      required: [type, title, status, code]
       properties:
-        type:
-          type: string
-          format: uri-reference
-        title:
-          type: string
-        status:
-          type: integer
-        detail:
-          type: string
-        instance:
-          type: string
-        code:
-          type: string
-        request_id:
-          type: string
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }
+        request_id: { type: string }
   responses:
     Problem:
       description: Failure described by the response status and application code
@@ -54,609 +1931,3 @@ components:
             code: FLEET_UNAVAILABLE
             detail: Fleet could not complete the requested operation.
             request_id: req_01JEXAMPLE
-    RateLimitedProblem:
-      description: 'Optional response from a deployment edge when it applies rate limits.
-
-        Core does not implement rate limiting for these operations. Callers
-
-        should respect Retry-After when present.
-
-        '
-      headers:
-        Retry-After:
-          schema:
-            type: string
-          description: Number of seconds or HTTP-date
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/ProblemDetails'
-security:
-- HumanAccessToken: []
-paths:
-  /api/v1/fleet/invitations:
-    post:
-      operationId: requestFleetInvitation
-      summary: Create or replay an enrollment invitation
-      responses:
-        '201':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    required:
-                    - invitation_id
-                    - node_id
-                    - status
-                    properties:
-                      invitation_id:
-                        type: string
-                      node_id:
-                        type: string
-                        format: uuid
-                      status:
-                        type: string
-                        enum:
-                        - PENDING
-                        - REDEEMED
-                        - CANCELLED
-                        - EXPIRED
-                        - REVOKED
-                        - UNKNOWN
-                      expires_at:
-                        type: string
-                        format: date-time
-                      invitation_token:
-                        type: string
-                        description: Present only while the invitation is pending and unexpired.
-                  meta: &id003
-                    type: object
-                    properties:
-                      request_id: &id001
-                        type: string
-                    required:
-                    - request_id
-                required:
-                - data
-                - meta
-          headers:
-            Cache-Control:
-              schema: *id001
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          minLength: 16
-          maxLength: 128
-          pattern: ^[A-Za-z0-9._:-]+$
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                node_id:
-                  type: string
-                  format: uuid
-                target_agent_id:
-                  type: string
-                  pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
-                  description: Optional canonical lowercase UUID of an existing revoked Agent on the same
-                    Node for targeted re-enrollment.
-              required:
-              - node_id
-  /api/v1/fleet/invitations/{invitationId}:
-    delete:
-      operationId: cancelFleetInvitation
-      summary: Cancel a pending Fleet enrollment invitation
-      x-required-permissions: [fleet:rollout:execute]
-      responses:
-        '204':
-          description: Invitation cancelled; no response body.
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: invitationId
-        in: path
-        required: true
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 128
-          pattern: ^[A-Za-z0-9._:-]+$
-  /api/v1/fleet/agents:
-    get:
-      operationId: listFleetAgents
-      summary: List Fleet Agents
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items: &id004
-                      type: object
-                      properties:
-                        node:
-                          oneOf:
-                          - type: object
-                            properties:
-                              id: *id001
-                              name: &id002
-                                type:
-                                - string
-                                - 'null'
-                            required:
-                            - id
-                            - name
-                          - type: 'null'
-                        agent_id: *id001
-                        trust_status:
-                          type: string
-                          enum:
-                          - ACTIVE
-                          - REVOKED
-                          - UNKNOWN
-                        asset_association:
-                          oneOf:
-                          - type: object
-                            properties:
-                              asset_association_id:
-                                type: string
-                              association_status:
-                                type: string
-                                enum:
-                                - ACTIVE
-                                - REVOKED
-                            required:
-                            - asset_association_id
-                            - association_status
-                          - type: 'null'
-                      required:
-                      - node
-                      - agent_id
-                      - trust_status
-                      - asset_association
-                  meta: *id003
-                  pagination: &id006
-                    type: object
-                    properties:
-                      type:
-                        const: cursor
-                      next_cursor: *id002
-                    required:
-                    - type
-                    - next_cursor
-                required:
-                - data
-                - meta
-                - pagination
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - &id007
-        name: node_id
-        in: query
-        schema:
-          type: string
-          format: uuid
-      - name: cursor
-        in: query
-        schema:
-          type: string
-          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
-      - &id008
-        name: limit
-        in: query
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 50
-          default: 20
-      - name: trust_status
-        in: query
-        schema:
-          type: string
-          enum:
-          - ACTIVE
-          - REVOKED
-  /api/v1/fleet/agents/summary:
-    get:
-      operationId: getFleetInventorySummary
-      summary: Get Fleet-managed Agent inventory summary
-      description: Returns an on-demand summary of Fleet-managed Agents (excluding legacy bindings), including trust status, connectivity, 24h staleness, recent enrollment, and rollout config state counts.
-      x-required-permissions: [fleet:read]
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data, meta]
-                properties:
-                  data:
-                    type: object
-                    required:
-                    - generated_at
-                    - total_agents
-                    - active_nodes
-                    - online_active_agents
-                    - offline_active_agents
-                    - unknown_connectivity_active_agents
-                    - active_online_rate
-                    - stale_agents_24h
-                    - recently_enrolled_24h
-                    - by_status
-                    - by_config_state
-                    properties:
-                      generated_at:
-                        type: string
-                        format: date-time
-                      total_agents:
-                        type: integer
-                        minimum: 0
-                      active_nodes:
-                        type: integer
-                        minimum: 0
-                      online_active_agents:
-                        type: integer
-                        minimum: 0
-                      offline_active_agents:
-                        type: integer
-                        minimum: 0
-                      unknown_connectivity_active_agents:
-                        type: integer
-                        minimum: 0
-                      active_online_rate:
-                        type: number
-                        minimum: 0
-                        maximum: 1
-                      stale_agents_24h:
-                        type: integer
-                        minimum: 0
-                      recently_enrolled_24h:
-                        type: integer
-                        minimum: 0
-                      by_status:
-                        type: object
-                        required: [ACTIVE, REVOKED, UNKNOWN]
-                        properties:
-                          ACTIVE: { type: integer, minimum: 0 }
-                          REVOKED: { type: integer, minimum: 0 }
-                          UNKNOWN: { type: integer, minimum: 0 }
-                      by_config_state:
-                        type: object
-                        required:
-                        - EFFECTIVE
-                        - IN_PROGRESS
-                        - FAILED
-                        - DRIFT_OR_CONFLICT
-                        - UNASSIGNED
-                        properties:
-                          EFFECTIVE: { type: integer, minimum: 0 }
-                          IN_PROGRESS: { type: integer, minimum: 0 }
-                          FAILED: { type: integer, minimum: 0 }
-                          DRIFT_OR_CONFLICT: { type: integer, minimum: 0 }
-                          UNASSIGNED: { type: integer, minimum: 0 }
-                  meta: *id003
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-  /api/v1/fleet/agents/{agentId}:
-    get:
-      operationId: getFleetAgent
-      summary: Get Fleet Agent with Core asset context
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data: *id004
-                  meta: *id003
-                required:
-                - data
-                - meta
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: agentId
-        in: path
-        required: true
-        schema:
-          type: string
-          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
-  /api/v1/fleet/asset-associations:
-    get:
-      operationId: listFleetAssetAssociations
-      summary: List Asset Associations including revoked history
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items: &id009
-                      type: object
-                      properties:
-                        invitation_id: *id001
-                        node_id: *id001
-                        created_at: &id012
-                          type: string
-                          format: date-time
-                        revoked_at: &id005
-                          type:
-                          - string
-                          - 'null'
-                          format: date-time
-                        revocation_operation_id: *id002
-                        asset_association_id: *id001
-                        agent_id: *id001
-                        association_status:
-                          type: string
-                          enum:
-                          - ACTIVE
-                          - REVOKED
-                      required:
-                      - invitation_id
-                      - node_id
-                      - created_at
-                      - revoked_at
-                      - revocation_operation_id
-                      - asset_association_id
-                      - agent_id
-                      - association_status
-                  meta: *id003
-                  pagination: *id006
-                required:
-                - data
-                - meta
-                - pagination
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - *id007
-      - name: cursor
-        in: query
-        schema: *id001
-      - *id008
-      - name: association_status
-        in: query
-        schema:
-          type: string
-          enum:
-          - ACTIVE
-          - REVOKED
-      - name: agent_id
-        in: query
-        schema:
-          type: string
-          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
-  /api/v1/fleet/asset-associations/{associationId}:
-    get:
-      operationId: getFleetAssetAssociation
-      summary: Get Asset Association
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data: *id009
-                  meta: *id003
-                required:
-                - data
-                - meta
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: associationId
-        in: path
-        required: true
-        schema:
-          type: string
-          pattern: ^fleet:[A-Za-z0-9._:-]+$
-  /api/v1/fleet/asset-associations/{associationId}/unlink:
-    post:
-      operationId: requestFleetUnlink
-      summary: Revoke an active Agent asset association
-      responses:
-        '204':
-          description: Agent unlinked; no response body.
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: associationId
-        in: path
-        required: true
-        schema:
-          type: string
-          pattern: ^fleet:[A-Za-z0-9._:-]+$
-  /api/v1/fleet/operations/{operationId}:
-    get:
-      operationId: getFleetOperation
-      summary: Read a collector restart operation status
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      operation_id: *id001
-                      type:
-                        const: COLLECTOR_RESTART
-                      agent_id: *id001
-                      target:
-                        type: object
-                        properties:
-                          type:
-                            const: AGENT
-                          id: *id001
-                        required:
-                        - type
-                        - id
-                      status: *id001
-                      previous_start_time: *id001
-                      new_start_time: *id001
-                      requested_at: *id012
-                      completed_at: *id005
-                      error:
-                        oneOf:
-                        - type: object
-                          properties:
-                            message: *id001
-                          required:
-                          - message
-                        - type: 'null'
-                    required:
-                    - operation_id
-                    - type
-                    - agent_id
-                    - target
-                    - status
-                    - previous_start_time
-                    - new_start_time
-                    - requested_at
-                    - completed_at
-                    - error
-                  meta: *id003
-                required:
-                - data
-                - meta
-        '400':
-          $ref: '#/components/responses/Problem'
-        '401':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '409':
-          $ref: '#/components/responses/Problem'
-        '502':
-          $ref: '#/components/responses/Problem'
-        '503':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: operationId
-        in: path
-        required: true
-        schema:
-          type: string
-          pattern: ^(?:[a-f0-9]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$

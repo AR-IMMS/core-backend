@@ -21,6 +21,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -72,6 +73,8 @@ export class AssetWriteController {
   @ApiOperation({ summary: 'Register a physical Asset' })
   @ApiCreatedResponse({ description: 'Asset registered.' })
   @ApiBadRequestResponse({ description: 'The Asset request is invalid.' })
+  @ApiNotFoundResponse({ description: 'Asset model was not found.' })
+  @ApiConflictResponse({ description: 'Manufacturer serial number conflict.' })
   create(
     @Req() request: AssetHttpRequest,
     @Body() rawBody: RegisterAssetRequestDto,
@@ -99,6 +102,7 @@ export class AssetWriteController {
   @Patch(':asset_id')
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Update Asset descriptive information' })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiOkResponse({ description: 'Asset updated.' })
   @ApiBadRequestResponse({ description: 'The Asset request is invalid.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
@@ -144,6 +148,7 @@ export class AssetWriteController {
     summary:
       'Retire an unassigned Asset and revoke any active Fleet Agent binding',
   })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiNoContentResponse({ description: 'Asset retired or already retired.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
   @ApiConflictResponse({
@@ -168,6 +173,7 @@ export class AssetWriteController {
   @HttpCode(204)
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Restore a retired Asset to ACTIVE' })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiNoContentResponse({
     description: 'Asset restored.',
   })
@@ -198,6 +204,7 @@ export class AssetWriteController {
     summary:
       'Permanently delete an unplaced Asset and revoke any active Fleet Agent binding',
   })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiNoContentResponse({ description: 'Asset permanently deleted.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
   @ApiConflictResponse({

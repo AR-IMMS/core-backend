@@ -11,7 +11,15 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiAcceptedResponse,
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import {
   CurrentHumanPrincipal,
@@ -43,6 +51,8 @@ export class FleetOperationsController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('fleet:ops:execute')
   @ApiOperation({ summary: 'Capture bounded live telemetry snapshot items' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiOkResponse({ description: 'Bounded telemetry snapshot captured.' })
   captureSnapshot(
     @Param() params: AgentIdParamsDto,
     @Body() body: CaptureSnapshotBodyDto,
@@ -69,6 +79,7 @@ export class FleetOperationsController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('fleet:ops:execute')
   @ApiOperation({ summary: 'Run isolated draft processor preview on snapshot' })
+  @ApiOkResponse({ description: 'Draft processor preview result.' })
   previewProcessor(
     @Body() body: PreviewProcessorBodyDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -91,6 +102,10 @@ export class FleetOperationsController {
   @Get('agents/:agentId/diagnostics')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Get component health and redacted bounded logs' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiOkResponse({
+    description: 'Component health and redacted bounded error logs.',
+  })
   getDiagnostics(
     @Param() params: AgentIdParamsDto,
     @Query() query: GetDiagnosticsQueryDto,
@@ -116,6 +131,21 @@ export class FleetOperationsController {
   @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions('fleet:ops:execute')
   @ApiOperation({ summary: 'Trigger verified native OpAMP Collector restart' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUIDv4 or ULID idempotency key.',
+  })
+  @ApiAcceptedResponse({
+    description: 'Collector restart operation accepted.',
+    headers: {
+      Location: {
+        description: 'Relative path to poll the restart operation status.',
+        schema: { type: 'string' },
+      },
+    },
+  })
   restartCollector(
     @Param() params: AgentIdParamsDto,
     @Body() body: RestartCollectorBodyDto,

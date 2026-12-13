@@ -15,6 +15,7 @@ import {
   ApiBody,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -52,6 +53,7 @@ export class LabelExportController {
   @ApiOperation({ summary: 'Export selected Rack and Node QR labels' })
   @ApiParam({ name: 'format', enum: ['pdf', 'svg'] })
   @ApiBody({ type: LabelExportRequestDto })
+  @ApiOkResponse({ description: 'Printable label document (PDF or SVG).' })
   @ApiBadRequestResponse({
     description: 'Format or target selection is invalid.',
   })

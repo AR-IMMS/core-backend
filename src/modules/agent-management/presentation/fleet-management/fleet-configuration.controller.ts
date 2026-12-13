@@ -10,7 +10,15 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import { PaginatedResult } from '@platform/http/api/pagination/paginated-result';
 import {
@@ -47,6 +55,9 @@ export class FleetConfigurationController {
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('fleet:config:write')
   @ApiOperation({ summary: 'Create an immutable validated Config Revision' })
+  @ApiCreatedResponse({
+    description: 'Immutable Config Revision created (or deduplicated).',
+  })
   createRevision(
     @Body() body: CreateRevisionBodyDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -69,6 +80,7 @@ export class FleetConfigurationController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('fleet:config:write')
   @ApiOperation({ summary: 'Dry-run Secret Guard and otelcol validate' })
+  @ApiOkResponse({ description: 'Configuration validation result.' })
   validateConfig(
     @Body() body: ValidateConfigBodyDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -86,6 +98,7 @@ export class FleetConfigurationController {
   @Get('revisions')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List immutable Config Revisions' })
+  @ApiOkResponse({ description: 'Cursor-paginated Config Revisions.' })
   listRevisions(
     @Query() query: ListRevisionsQueryDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -107,6 +120,9 @@ export class FleetConfigurationController {
   @Get('revisions/:revisionId')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Read a single Config Revision' })
+  @ApiParam({ name: 'revisionId', required: true, type: String })
+  @ApiOkResponse({ description: 'Config Revision details.' })
+  @ApiNotFoundResponse({ description: 'Config Revision was not found.' })
   getRevision(
     @Param() params: RevisionIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -123,6 +139,7 @@ export class FleetConfigurationController {
   @Get('catalog/components')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List curated ar-imms-otelcol component catalog' })
+  @ApiOkResponse({ description: 'Curated component catalog.' })
   listCatalogComponents(
     @Query() query: ListCatalogQueryDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -139,6 +156,7 @@ export class FleetConfigurationController {
   @Get('templates')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List Copy-on-Create Integration Templates' })
+  @ApiOkResponse({ description: 'Cursor-paginated Integration Templates.' })
   listTemplates(
     @Query() query: ListTemplatesQueryDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -160,6 +178,9 @@ export class FleetConfigurationController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('fleet:config:write')
   @ApiOperation({ summary: 'Instantiate an independent template draft' })
+  @ApiParam({ name: 'templateId', required: true, type: String })
+  @ApiOkResponse({ description: 'Instantiated template draft.' })
+  @ApiNotFoundResponse({ description: 'Template was not found.' })
   instantiateTemplate(
     @Param() params: TemplateIdParamsDto,
     @Body() body: InstantiateTemplateBodyDto,
@@ -183,6 +204,12 @@ export class FleetConfigurationController {
   @RequirePermissions('fleet:config:write')
   @ApiOperation({
     summary: 'Compile Composer JSON (1-way) to Native OTel YAML / Revision',
+  })
+  @ApiCreatedResponse({
+    description: 'Compiled Config Revision created (when dry_run is false).',
+  })
+  @ApiOkResponse({
+    description: 'Dry-run Composer compile result (when dry_run is true).',
   })
   composeRevision(
     @Body() body: ComposeRevisionBodyDto,

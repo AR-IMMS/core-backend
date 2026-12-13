@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -73,13 +74,21 @@ export class QrMappingController {
   @ApiOperation({ summary: 'Generate or replace an Asset QR mapping' })
   @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiOkResponse({ description: 'New opaque QR mapping generated.' })
+  @ApiNotFoundResponse({ description: 'Asset was not found.' })
+  @ApiConflictResponse({ description: 'Asset QR assignment conflict.' })
   assignAsset(@Req() request: Request, @Param() params: AssetQrParamsDto) {
     return this.mutate(request, 'asset', params.asset_id, false);
   }
 
   @Delete('assets/:asset_id/qr')
   @RequirePermissions('asset:manage')
+  @ApiOperation({ summary: 'Deactivate the active Asset QR mapping' })
   @ApiParam({ name: 'asset_id', required: true, type: String })
+  @ApiOkResponse({ description: 'Active Asset QR mapping deactivated.' })
+  @ApiNotFoundResponse({
+    description: 'Asset or active QR mapping was not found.',
+  })
+  @ApiConflictResponse({ description: 'Asset QR deactivation conflict.' })
   deactivateAsset(@Req() request: Request, @Param() params: AssetQrParamsDto) {
     return this.mutate(request, 'asset', params.asset_id, true);
   }
@@ -100,13 +109,21 @@ export class QrMappingController {
   @ApiOperation({ summary: 'Generate or replace a Rack QR mapping' })
   @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiOkResponse({ description: 'New opaque QR mapping generated.' })
+  @ApiNotFoundResponse({ description: 'Rack was not found.' })
+  @ApiConflictResponse({ description: 'Rack QR assignment conflict.' })
   assignRack(@Req() request: Request, @Param() params: RackQrParamsDto) {
     return this.mutate(request, 'rack', params.rack_id, false);
   }
 
   @Delete('racks/:rack_id/qr')
   @RequirePermissions('asset:manage')
+  @ApiOperation({ summary: 'Deactivate the active Rack QR mapping' })
   @ApiParam({ name: 'rack_id', required: true, type: String })
+  @ApiOkResponse({ description: 'Active Rack QR mapping deactivated.' })
+  @ApiNotFoundResponse({
+    description: 'Rack or active QR mapping was not found.',
+  })
+  @ApiConflictResponse({ description: 'Rack QR deactivation conflict.' })
   deactivateRack(@Req() request: Request, @Param() params: RackQrParamsDto) {
     return this.mutate(request, 'rack', params.rack_id, true);
   }

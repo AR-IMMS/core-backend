@@ -29,6 +29,7 @@ import {
   ApiNoContentResponse,
   ApiOperation,
   ApiHeader,
+  ApiParam,
   ApiQuery,
   ApiResponse,
   ApiTags,
@@ -121,6 +122,7 @@ export class RackController {
   @Get('rooms/:room_id/map')
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'Retrieve a Room map and confirmed Rack cells' })
+  @ApiParam({ name: 'room_id', required: true, type: String })
   @ApiOkResponse({
     description: 'Room grid and active Rack cells.',
     headers: {
@@ -182,6 +184,7 @@ export class RackController {
   @Post('rooms/:room_id/racks')
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Create a Rack with its initial Room-map cell' })
+  @ApiParam({ name: 'room_id', required: true, type: String })
   @ApiCreatedResponse({
     description: 'Rack and initial location created atomically.',
   })
@@ -255,6 +258,7 @@ export class RackController {
   @Get('racks/:rack_id')
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'Retrieve a Rack and its confirmed location' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiOkResponse({
     description: 'Canonical Rack reference and current location.',
   })
@@ -275,7 +279,9 @@ export class RackController {
   @Patch('racks/:rack_id')
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Update Rack name or capacity' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiOkResponse({ description: 'Rack updated.' })
+  @ApiNotFoundResponse({ description: 'Rack was not found.' })
   update(
     @Req() request: RackRequest,
     @Param() paramsValue: RackIdParamsDto,
@@ -310,6 +316,7 @@ export class RackController {
   @RequirePermissions('asset:manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Retire an unplaced Rack with no placed Assets' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiNoContentResponse({ description: 'Rack retired or already retired.' })
   @ApiNotFoundResponse({ description: 'Rack was not found.' })
   @ApiConflictResponse({
@@ -333,6 +340,7 @@ export class RackController {
   @ApiOperation({
     summary: 'Permanently delete an unplaced Rack with no Assets',
   })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiNoContentResponse({ description: 'Rack permanently deleted.' })
   @ApiNotFoundResponse({ description: 'Rack was not found.' })
   @ApiConflictResponse({
@@ -353,6 +361,7 @@ export class RackController {
   @RequirePermissions('asset:manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Restore a retired Rack to ACTIVE' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiNoContentResponse({ description: 'Rack restored in the unplaced state.' })
   @ApiNotFoundResponse({ description: 'Rack was not found.' })
   @ApiConflictResponse({
@@ -373,6 +382,7 @@ export class RackController {
   @Patch('racks/:rack_id/location')
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Move or rotate a Rack within the Room map' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiOkResponse({
     description: 'Confirmed Rack location, or existing location for a no-op.',
   })
@@ -473,6 +483,7 @@ export class RackController {
   @Delete('racks/:rack_id/location')
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Remove a Rack from its current Room' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiOkResponse({
     description:
       'Rack remains registered and its location is cleared; repeating an unplace is a no-op.',
@@ -534,7 +545,9 @@ export class RackController {
   @Get('racks/:rack_id/locations')
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'Retrieve Rack Room-map location history' })
+  @ApiParam({ name: 'rack_id', required: true, type: String })
   @ApiOkResponse({ description: 'Time-bounded Rack location history.' })
+  @ApiNotFoundResponse({ description: 'Rack was not found.' })
   getLocationHistory(@Param() paramsValue: RackIdParamsDto) {
     return this.execute(async () => {
       const params = parseTopologyRequest(

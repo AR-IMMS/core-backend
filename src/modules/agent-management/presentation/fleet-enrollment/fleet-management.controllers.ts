@@ -11,7 +11,10 @@ import {
 import {
   ApiBearerAuth,
   ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
 import { PaginatedResult } from '@platform/http/api/pagination/paginated-result';
@@ -62,6 +65,7 @@ export class FleetInstallationController {
   @Get()
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List canonical Fleet Agents' })
+  @ApiOkResponse({ description: 'Cursor-paginated Fleet Agents.' })
   list(
     @Query() query: InstallationListDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -86,6 +90,7 @@ export class FleetInstallationController {
   @Get('summary')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Get Fleet-managed Agent inventory summary' })
+  @ApiOkResponse({ description: 'Fleet-managed Agent inventory summary.' })
   summary(
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: { id?: unknown },
@@ -97,6 +102,9 @@ export class FleetInstallationController {
   @Get(':agentId')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Read an Agent with Core asset context' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiOkResponse({ description: 'Fleet Agent with Core asset context.' })
+  @ApiNotFoundResponse({ description: 'Agent was not found.' })
   get(
     @Param() params: InstallationParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -119,6 +127,7 @@ export class FleetBindingController {
   @Get()
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List active and historical asset associations' })
+  @ApiOkResponse({ description: 'Cursor-paginated Asset Associations.' })
   list(@Query() query: BindingListDto) {
     return fleetResponse(async () => {
       const page = await this.queries.list({
@@ -142,6 +151,9 @@ export class FleetBindingController {
   @Get(':associationId')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Read an exact asset association' })
+  @ApiParam({ name: 'associationId', required: true, type: String })
+  @ApiOkResponse({ description: 'Asset Association details.' })
+  @ApiNotFoundResponse({ description: 'Asset Association was not found.' })
   get(@Param() params: BindingParamsDto) {
     return fleetResponse(() => this.queries.get(params.associationId));
   }
@@ -149,7 +161,9 @@ export class FleetBindingController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions('fleet:ops:execute')
   @ApiOperation({ summary: 'Revoke an active Agent asset association' })
+  @ApiParam({ name: 'associationId', required: true, type: String })
   @ApiNoContentResponse({ description: 'Agent unlinked.' })
+  @ApiNotFoundResponse({ description: 'Asset Association was not found.' })
   async unlink(
     @Param() params: BindingParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -174,6 +188,11 @@ export class FleetOperationController {
   @ApiOperation({
     summary: 'Read a collector restart operation status',
   })
+  @ApiParam({ name: 'operationId', required: true, type: String })
+  @ApiOkResponse({
+    description: 'Collector restart operation status (COLLECTOR_RESTART).',
+  })
+  @ApiNotFoundResponse({ description: 'Operation was not found.' })
   get(
     @Param() params: OperationParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,

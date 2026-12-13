@@ -7,6 +7,9 @@ info:
     This REST/OpenAPI surface is separate from the Asset & Topology application
     contracts used by backend modules. Flow 1 provides no Data Center create or
     update operation. Parent references are chosen at creation and are immutable.
+servers:
+  - url: https://core.example.com
+    description: Example Core deployment; use the configured trusted origin
 
 paths:
   /api/v1/asset-topology/asset-models:
@@ -21,7 +24,7 @@ paths:
           in: query
           required: false
           description: Filter Models by Asset Type. Omission lists all Models.
-          schema: { type: string, enum: [NODE] }
+          schema: { type: string, enum: [NODE, PDU, COOLING] }
       responses:
         '200':
           description: Asset Model catalog entries in stable ID order.
@@ -53,7 +56,7 @@ paths:
         - name: asset_type
           in: query
           required: false
-          schema: { type: string, enum: [NODE] }
+          schema: { type: string, enum: [NODE, PDU, COOLING] }
         - name: lifecycle_state
           in: query
           required: false
@@ -620,12 +623,12 @@ paths:
           description: Room is retired.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '412':
           description: If-Match does not match the current Room layout revision.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '428': { $ref: ../baseline.yaml#/components/responses/Problem }
         '422': { $ref: ../baseline.yaml#/components/responses/Problem }
     delete:
@@ -649,7 +652,7 @@ paths:
           description: Room has a placed Rack or a concurrent layout change prevented retirement.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
 
   /api/v1/asset-topology/rooms/{room_id}/unretire:
     parameters:
@@ -752,12 +755,12 @@ paths:
           description: The Room is retired.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '412':
           description: If-Match does not match the current Room layout revision.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '428': { $ref: ../baseline.yaml#/components/responses/Problem }
         '422': { $ref: ../baseline.yaml#/components/responses/Problem }
 
@@ -948,17 +951,17 @@ paths:
           description: The destination Room is retired.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '412':
           description: If-Match or If-Match-Source does not match the corresponding current Room layout revision.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '428':
           description: Destination If-Match is required; If-Match-Source is additionally required for a cross-Room move of an already placed Rack.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '422': { $ref: ../baseline.yaml#/components/responses/Problem }
     delete:
       operationId: unplaceRack
@@ -993,7 +996,7 @@ paths:
           description: If-Match does not match the current Room layout revision.
           content:
             application/problem+json:
-              schema: { $ref: ../baseline.yaml#/components/schemas/Problem }
+              schema: { $ref: ../baseline.yaml#/components/schemas/ErrorResponse }
         '428': { $ref: ../baseline.yaml#/components/responses/Problem }
 
   /api/v1/asset-topology/racks/{rack_id}/locations:
@@ -1174,6 +1177,110 @@ paths:
         '403': { $ref: ../baseline.yaml#/components/responses/Problem }
         '404': { $ref: ../baseline.yaml#/components/responses/Problem }
 
+  /api/v1/asset-graph:
+    get:
+      operationId: getAssetGraph
+      summary: Export full Asset Graph snapshot (nodes, edges, graph_version)
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:read]
+      parameters:
+        - name: site_id
+          in: query
+          required: false
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200':
+          description: Deterministic Asset Graph snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetGraphSnapshotEnvelope' }
+        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+
+  /api/v1/asset-graph/assets/{asset_ref}/blast-radius:
+    parameters:
+      - name: asset_ref
+        in: path
+        required: true
+        description: Node reference (e.g. asset:pdu-rack-a1)
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 256
+          pattern: '^(site|room|rack|asset|workload):[A-Za-z0-9._:-]+$'
+    get:
+      operationId: getAssetGraphBlastRadius
+      summary: Compute downstream blast radius for a graph node
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:read]
+      parameters:
+        - name: depth
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 6, default: 2 }
+      responses:
+        '200':
+          description: Impacted nodes within BFS depth.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BlastRadiusEnvelope' }
+        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+
+  /api/v1/asset-graph/relations:
+    post:
+      operationId: createAssetGraphRelation
+      summary: Create an explicit dependency edge in the Asset Graph
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:manage]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional idempotency key for relation creation
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateGraphRelationRequest' }
+      responses:
+        '201':
+          description: Explicit relation created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GraphRelationEnvelope' }
+        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
+
+  /api/v1/asset-graph/relations/{relation_id}:
+    parameters:
+      - name: relation_id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    delete:
+      operationId: deleteAssetGraphRelation
+      summary: Delete an explicit dependency edge from the Asset Graph
+      security: [{ HumanAccessToken: [] }]
+      x-required-permissions: [asset:manage]
+      responses:
+        '200':
+          description: Explicit relation deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeleteGraphRelationEnvelope' }
+        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+
 components:
   securitySchemes:
     HumanAccessToken:
@@ -1205,6 +1312,7 @@ components:
         type: string
         minLength: 1
         maxLength: 128
+  schemas:
     Asset:
       type: object
       required:
@@ -1221,7 +1329,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        asset_type: { type: string, enum: [NODE] }
+        asset_type: { type: string, enum: [NODE, PDU, COOLING] }
         model_id: { type: [string, 'null'] }
         manufacturer_serial_number: { type: [string, 'null'] }
         lifecycle_state: { type: string, enum: [ACTIVE, MAINTENANCE, RETIRED] }
@@ -1236,7 +1344,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        asset_type: { type: string, enum: [NODE] }
+        asset_type: { type: string, enum: [NODE, PDU, COOLING] }
         lifecycle_state: { type: string, enum: [ACTIVE, MAINTENANCE, RETIRED] }
         agent_id: { type: [string, 'null'], format: uuid }
         current_placement:
@@ -1249,7 +1357,7 @@ components:
       required: [name, asset_type]
       properties:
         name: { type: string, minLength: 1, maxLength: 128 }
-        asset_type: { type: string, enum: [NODE] }
+        asset_type: { type: string, enum: [NODE, PDU, COOLING] }
         model_id: { type: string, minLength: 1, maxLength: 128 }
         manufacturer_serial_number:
           {
@@ -1263,21 +1371,19 @@ components:
       minProperties: 1
       properties:
         name: { type: string, minLength: 1, maxLength: 128 }
-        model_id: { type: string, minLength: 1, maxLength: 128, nullable: true }
+        model_id: { type: [string, 'null'], minLength: 1, maxLength: 128 }
         manufacturer_serial_number:
           {
-            type: string,
+            type: [string, 'null'],
             maxLength: 128,
-            nullable: true,
             description: Blank values clear the serial number.,
           }
-  schemas:
     AssetModel:
       type: object
       required: [id, asset_type, name]
       properties:
         id: { type: string }
-        asset_type: { type: string, enum: [NODE] }
+        asset_type: { type: string, enum: [NODE, PDU, COOLING] }
         name: { type: string }
     CurrentAssetPlacement:
       type: object
@@ -1728,3 +1834,118 @@ components:
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 128 }
       description: At least one target ID is required and the combined total cannot exceed 100.
+    AssetGraphNode:
+      type: object
+      required: [ref, kind, id, name, status, asset_type, labels]
+      properties:
+        ref: { type: string }
+        kind: { type: string, enum: [site, room, rack, asset, workload] }
+        id: { type: string }
+        name: { type: string }
+        status: { type: string }
+        asset_type: { type: [string, 'null'] }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+    AssetGraphEdge:
+      type: object
+      required: [id, kind, src_ref, dst_ref, weight, source]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [contains, runs_on, depends_on, powered_by, cooled_by] }
+        src_ref: { type: string }
+        dst_ref: { type: string }
+        weight: { type: number }
+        source: { type: string, enum: [derived, explicit] }
+    AssetGraphSnapshot:
+      type: object
+      required: [graph_version, generated_at, node_count, edge_count, nodes, edges]
+      properties:
+        graph_version: { type: string }
+        generated_at: { type: string, format: date-time }
+        node_count: { type: integer, minimum: 0 }
+        edge_count: { type: integer, minimum: 0 }
+        nodes:
+          type: array
+          items: { $ref: '#/components/schemas/AssetGraphNode' }
+        edges:
+          type: array
+          items: { $ref: '#/components/schemas/AssetGraphEdge' }
+    AssetGraphSnapshotEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/SingleResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/AssetGraphSnapshot' }
+    BlastRadiusImpact:
+      type: object
+      required: [asset_ref, kind, name, distance, path_edge_kinds]
+      properties:
+        asset_ref: { type: string }
+        kind: { type: string, enum: [site, room, rack, asset, workload] }
+        name: { type: string }
+        distance: { type: integer, minimum: 1 }
+        path_edge_kinds:
+          type: array
+          items: { type: string, enum: [contains, runs_on, depends_on, powered_by, cooled_by] }
+    BlastRadiusResult:
+      type: object
+      required: [root_asset_ref, graph_version, max_depth, impacted]
+      properties:
+        root_asset_ref: { type: string }
+        graph_version: { type: string }
+        max_depth: { type: integer, minimum: 1, maximum: 6 }
+        impacted:
+          type: array
+          items: { $ref: '#/components/schemas/BlastRadiusImpact' }
+    BlastRadiusEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/SingleResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/BlastRadiusResult' }
+    CreateGraphRelationRequest:
+      type: object
+      additionalProperties: false
+      required: [src_asset_ref, dst_asset_ref, kind]
+      properties:
+        src_asset_ref:
+          type: string
+          minLength: 3
+          maxLength: 256
+          pattern: '^(site|room|rack|asset|workload):[A-Za-z0-9._:-]+$'
+        dst_asset_ref:
+          type: string
+          minLength: 3
+          maxLength: 256
+          pattern: '^(site|room|rack|asset|workload):[A-Za-z0-9._:-]+$'
+        kind: { type: string, enum: [depends_on, powered_by, cooled_by] }
+        weight: { type: number, minimum: 0.01, maximum: 100, default: 1.0 }
+    GraphRelation:
+      type: object
+      required: [id, src_asset_ref, dst_asset_ref, kind, weight, created_at]
+      properties:
+        id: { type: string }
+        src_asset_ref: { type: string }
+        dst_asset_ref: { type: string }
+        kind: { type: string, enum: [depends_on, powered_by, cooled_by] }
+        weight: { type: number }
+        created_at: { type: string, format: date-time }
+    GraphRelationEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/SingleResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/GraphRelation' }
+    DeleteGraphRelationResult:
+      type: object
+      required: [deleted, id]
+      properties:
+        deleted: { type: boolean, const: true }
+        id: { type: string }
+    DeleteGraphRelationEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/SingleResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/DeleteGraphRelationResult' }

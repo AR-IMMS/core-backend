@@ -1,8 +1,40 @@
 # Core Backend ↔ Fleet Manager Integration Design
 
-**Status:** Core invitation/sync baseline and Core lifecycle gate orchestration are implemented. Core now matches the proposed Fleet registration v1 routes and status DTO. Live three-service compatibility remains unverified; the shared wire contract remains proposed.
-**Scope:** Core side of Fleet Manager integration for the B+ architecture.  
-**Contract baseline:** The preceding version references `docs/shared/contracts/fleet-management/`; that submodule is unavailable in this worktree, so the C01/C04 statements were not independently revalidated for this revision. Treat them as prior-document citations and review drafts, not wire contracts.
+> **V2 Current Implementation Alignment (Supersedes V1 HTTP/Gate/Synchronize/Restate Proposals Below):**
+> The current trunk implements **Fleet Integration V2**, which supersedes the
+> historical V1 HTTP callback, `POST .../synchronize`, `EnrollmentGate`,
+> `/asset-topology/node-lifecycle-operations*`, `identity_enrollment_outbox`,
+> and Restate `:9081` designs documented in Sections 1–9 below:
+>
+> - **Transport:** Core communicates with `fleet-manager` via mTLS **gRPC**
+>   (`FleetInvitationGrpcAdapter`, `FleetInstallationGrpcAdapter`,
+>   `FleetInventorySummaryGrpcAdapter`, `FleetRevocationGrpcAdapter`,
+>   `FleetConfigurationGrpcAdapter`, `FleetRolloutGrpcAdapter`,
+>   `FleetOperationsGrpcAdapter`, `FleetRuntimeGrpcAdapter`) and **NATS JetStream**
+>   (`FLEET_EVENTS` stream: `FleetEnrollmentNatsConsumer` for
+>   `fleet.enrollment.completed`, and `platform_outbox` for `FleetAgentRevokedFact`).
+> - **Removed V1 Routes & Constructs:** `POST /api/v1/fleet/invitations/:invitationId/synchronize`,
+>   `GET/POST /api/v1/asset-topology/node-lifecycle-operations*`, internal
+>   Restate/enrollment HTTP callbacks, `EnrollmentGate`, `operation_id` on
+>   `POST /api/v1/fleet/invitations`, and `revocation_operation_id` on unlink
+>   (unlink is now synchronous transactional `204 No Content`).
+> - **Current Public Endpoints & Statuses:** See [`api/v1/agent-enrollment.yaml`](../../../api/v1/agent-enrollment.yaml)
+>   and [`api/v1/asset-topology.yaml`](../../../api/v1/asset-topology.yaml).
+>   - `DELETE /api/v1/fleet/invitations/:invitationId` -> `204 No Content` (`fleet:rollout:execute`).
+>   - `POST /api/v1/fleet/asset-associations/:associationId/unlink` -> `204 No Content` (`fleet:ops:execute`).
+>   - `POST /api/v1/asset-topology/assets/:asset_id/retire`, `DELETE /api/v1/asset-topology/assets/:asset_id/placement`,
+>     `DELETE /api/v1/asset-topology/assets/:asset_id/purge` -> `204 No Content` (`asset:manage`).
+>   - `GET /api/v1/fleet/operations/:operationId` -> `COLLECTOR_RESTART` only (`fleet:read`).
+> - **V2 Rollout & Policy Enums:**
+>   - Assignment state: `PENDING | CONVERGED | ERROR`
+>   - Ownership: `MANUAL | POLICY`
+>   - Deployment status: `IN_PROGRESS | COMPLETED | COMPLETED_WITH_FAILURES`
+>   - Deployment target state: `QUEUED | DISPATCHED | SKIPPED` + `assignment_state`
+>   - Policy evaluation: `matched_agents[]`, `overridden_warnings[]`, `overridden_manual_agents[]`
+>
+> ---
+>
+> **Historical Design Record (Superseded):** Sections below are retained for architectural history only.
 
 ### Current proposal-level adapter mapping
 

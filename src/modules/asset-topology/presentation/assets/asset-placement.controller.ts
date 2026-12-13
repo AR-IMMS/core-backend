@@ -21,6 +21,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -51,6 +52,7 @@ export class AssetPlacementController {
   @Post()
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Place an unassigned Asset in a Rack U' })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiCreatedResponse({ description: 'Asset placement created.' })
   @ApiBadRequestResponse({ description: 'Placement request violates a rule.' })
   @ApiConflictResponse({ description: 'The Rack U was claimed concurrently.' })
@@ -84,6 +86,7 @@ export class AssetPlacementController {
   @Patch()
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Move a placed Asset to another Rack U' })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiOkResponse({ description: 'Asset placement moved.' })
   @ApiBadRequestResponse({ description: 'Placement request violates a rule.' })
   @ApiConflictResponse({ description: 'The Rack U was claimed concurrently.' })
@@ -123,6 +126,7 @@ export class AssetPlacementController {
     summary:
       'Unmap an Asset while retaining placement history and revoking any active Fleet Agent binding',
   })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiNoContentResponse({ description: 'Asset unmapped.' })
   @ApiNotFoundResponse({
     description: 'Asset or active placement was not found.',
