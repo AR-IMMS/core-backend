@@ -1,6 +1,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { OUTBOX_WRITER_PORT, UNIT_OF_WORK_PORT } from '@platform/events';
 import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
+import { NatsJetStreamService } from '@platform/nats';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import {
   ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
@@ -84,10 +85,7 @@ import { GetFleetOperationUseCase } from './application/operations/fleet-operati
 import { MongoFleetBindingReadStore } from './infrastructure/mongodb/mongo-fleet-binding-read.store';
 import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-adapter.module';
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
-import {
-  EnrollmentEventHandler,
-  EnrollmentEventIngress,
-} from './presentation/restate/enrollment-event.handler';
+import { FleetEnrollmentNatsConsumer } from './infrastructure/nats/fleet-enrollment-nats.consumer';
 
 @Module({
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
@@ -103,8 +101,7 @@ import {
     FleetBootstrapController,
   ],
   providers: [
-    EnrollmentEventHandler,
-    EnrollmentEventIngress,
+    FleetEnrollmentNatsConsumer,
     MongoFleetBindingReadStore,
     {
       provide: FLEET_BINDING_READ_PORT,
@@ -280,9 +277,14 @@ import {
     },
     {
       provide: FleetRevocationOutboxConsumer,
-      useFactory: (revocations: FleetRevocationPort) =>
-        new FleetRevocationOutboxConsumer(revocations),
-      inject: [FLEET_REVOCATION_PORT],
+      useFactory: (
+        revocations: FleetRevocationPort,
+        nats?: NatsJetStreamService,
+      ) => new FleetRevocationOutboxConsumer(revocations, nats),
+      inject: [
+        FLEET_REVOCATION_PORT,
+        { token: NatsJetStreamService, optional: true },
+      ],
     },
     {
       provide: AGENT_BINDING_QUERIES_PORT,
@@ -312,8 +314,6 @@ import {
     },
   ],
   exports: [
-    EnrollmentEventHandler,
-    EnrollmentEventIngress,
     FleetRevocationOutboxConsumer,
     AGENT_BINDING_QUERIES_PORT,
     AGENT_BINDING_COMMANDS_PORT,

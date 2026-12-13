@@ -14,10 +14,6 @@ import { IncidentInvestigationIngressService } from '@modules/incidents/presenta
 import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
 import { FleetRevocationOutboxConsumer } from '@modules/agent-management/application/revocation/fleet-revocation-outbox.consumer';
-import {
-  EnrollmentEventHandler,
-  EnrollmentEventIngress,
-} from '@modules/agent-management/presentation/restate/enrollment-event.handler';
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';
 import { IamModule } from '@modules/iam/iam.module';
 import { PlatformConfigModule } from '@platform/config';
@@ -25,6 +21,7 @@ import { DatabaseModule } from '@platform/database';
 import { PlatformEventsModule } from '@platform/events';
 import { HealthModule } from '@platform/health';
 import { HttpModule } from '@platform/http';
+import { PlatformNatsModule } from '@platform/nats';
 import { LoggingModule } from '@platform/observability/logging';
 import { OutboxRelayScheduler } from './outbox-relay.scheduler';
 import { PlatformOrchestrationModule } from '@platform/orchestration';
@@ -47,6 +44,7 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     AgentManagementModule,
     HttpModule,
     DatabaseModule,
+    PlatformNatsModule,
     PlatformEventsModule.register({
       imports: [AuditModule, IamModule, IncidentsModule, AgentManagementModule],
       consumers: [
@@ -58,10 +56,8 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
       optionalConsumers: [TicketIdentitySyncConsumer],
     }),
     PlatformOrchestrationModule.register({
-      imports: [AgentManagementModule, IncidentsModule],
+      imports: [IncidentsModule],
       handlers: [
-        EnrollmentEventHandler,
-        EnrollmentEventIngress,
         IncidentInvestigationIngressService,
         IncidentInvestigationWorkflow,
       ],

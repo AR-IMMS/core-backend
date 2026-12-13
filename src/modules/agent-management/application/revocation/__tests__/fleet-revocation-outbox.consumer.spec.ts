@@ -75,4 +75,62 @@ describe('FleetRevocationOutboxConsumer', () => {
       FleetUnavailableError,
     );
   });
+
+  test('publishes FleetAgentRevoked to NATS JetStream with event_id MsgID when enabled', async () => {
+    const publishEvent = jest.fn().mockResolvedValue(undefined);
+    const natsConsumer = new FleetRevocationOutboxConsumer(
+      { revokeAgent },
+      { isEnabled: () => true, publishEvent },
+    );
+
+    await natsConsumer.handle(makeFact());
+    expect(publishEvent).toHaveBeenCalledWith(
+      'fleet.agent.revoked',
+      {
+        event_id: 'evt-rev-1',
+        event_type: FLEET_AGENT_REVOKED_EVENT_TYPE,
+        event_version: FLEET_AGENT_REVOKED_EVENT_VERSION,
+        occurred_at: '2026-12-13T00:00:00.000Z',
+        payload: {
+          binding_id: 'fleet:inv-1',
+          agent_id: '11111111-1111-4111-8111-111111111111',
+          enrollment_id: '22222222-2222-4222-8222-222222222222',
+          node_id: 'node-1',
+          reason: 'MANUAL_UNLINK',
+          revoked_by: 'admin-1',
+        },
+      },
+      'evt-rev-1',
+    );
+    expect(revokeAgent).not.toHaveBeenCalled();
+
+    publishEvent.mockClear();
+    await natsConsumer.handle(
+      makeFact({
+        binding_id: null,
+        agent_id: null,
+        enrollment_id: null,
+        reason: 'ASSET_RETIRED',
+      }),
+    );
+    expect(publishEvent).toHaveBeenCalledWith(
+      'fleet.agent.revoked',
+      {
+        event_id: 'evt-rev-1',
+        event_type: FLEET_AGENT_REVOKED_EVENT_TYPE,
+        event_version: FLEET_AGENT_REVOKED_EVENT_VERSION,
+        occurred_at: '2026-12-13T00:00:00.000Z',
+        payload: {
+          binding_id: null,
+          agent_id: null,
+          enrollment_id: null,
+          node_id: 'node-1',
+          reason: 'ASSET_RETIRED',
+          revoked_by: 'admin-1',
+        },
+      },
+      'evt-rev-1',
+    );
+    expect(revokeAgent).not.toHaveBeenCalled();
+  });
 });

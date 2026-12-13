@@ -1,4 +1,5 @@
 import type { BusinessFactEnvelope, EventConsumerPort } from '@platform/events';
+import { FLEET_SUBJECT_AGENT_REVOKED } from '@platform/nats';
 import {
   FLEET_AGENT_REVOKED_EVENT_TYPE,
   FLEET_AGENT_REVOKED_EVENT_VERSION,
@@ -9,7 +10,12 @@ import {
 import { FleetNotFoundError } from '../ports/fleet/fleet-errors';
 import type { FleetRevocationPort } from '../ports/fleet/fleet-revocation.port';
 
-/** Dispatches local agent revocation outbox facts to FleetService.RevokeAgent. */
+export interface FleetRevocationNatsPublisher {
+  isEnabled(): boolean;
+  publishEvent(subject: string, payload: unknown, msgID: string): Promise<void>;
+}
+
+/** Dispatches local agent revocation outbox facts to NATS JetStream or gRPC fallback. */
 export class FleetRevocationOutboxConsumer implements EventConsumerPort {
   readonly consumerId = 'fleet-revocation';
   readonly subscriptions = [
@@ -19,7 +25,10 @@ export class FleetRevocationOutboxConsumer implements EventConsumerPort {
     },
   ] as const;
 
-  constructor(private readonly revocations: FleetRevocationPort) {}
+  constructor(
+    private readonly revocations: FleetRevocationPort,
+    private readonly nats?: FleetRevocationNatsPublisher,
+  ) {}
 
   async handle(fact: BusinessFactEnvelope): Promise<void> {
     if (
@@ -32,6 +41,21 @@ export class FleetRevocationOutboxConsumer implements EventConsumerPort {
     }
 
     const payload = parseRevokedPayload(fact.payload);
+    if (this.nats?.isEnabled()) {
+      await this.nats.publishEvent(
+        FLEET_SUBJECT_AGENT_REVOKED,
+        {
+          event_id: fact.event_id,
+          event_type: fact.event_type,
+          event_version: fact.event_version,
+          occurred_at: fact.occurred_at,
+          payload,
+        },
+        fact.event_id,
+      );
+      return;
+    }
+
     try {
       await this.revocations.revokeAgent({
         ...(payload.agent_id !== null && payload.enrollment_id !== null
