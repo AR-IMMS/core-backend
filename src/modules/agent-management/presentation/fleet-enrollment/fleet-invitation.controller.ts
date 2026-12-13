@@ -19,13 +19,16 @@ import type { ServerResponse } from 'node:http';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiHeader,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOperation,
   ApiParam,
+  ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentHumanPrincipal, RequirePermissions } from '@modules/iam';
@@ -87,7 +90,14 @@ export class FleetInvitationController {
     },
   })
   @ApiCreatedResponse({ description: 'Fleet invitation created.' })
+  @ApiBadRequestResponse({
+    description: 'Missing or malformed Idempotency-Key or request body.',
+  })
   @ApiNotFoundResponse({ description: 'Node does not exist.' })
+  @ApiConflictResponse({
+    description: 'Node is not eligible or Fleet invitation conflict.',
+  })
+  @ApiServiceUnavailableResponse({ description: 'Fleet is unavailable.' })
   async create(
     @Body() params: NodeParamsDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
@@ -145,6 +155,8 @@ export class FleetInvitationController {
   @ApiParam({ name: 'invitationId' })
   @ApiNoContentResponse({ description: 'Invitation cancelled.' })
   @ApiNotFoundResponse({ description: 'Invitation does not exist.' })
+  @ApiConflictResponse({ description: 'Invitation cannot be cancelled.' })
+  @ApiServiceUnavailableResponse({ description: 'Fleet is unavailable.' })
   async cancel(
     @Param() params: InvitationParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,

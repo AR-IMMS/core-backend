@@ -8,7 +8,13 @@ import {
   Post,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   CurrentHumanPrincipal,
   RequirePermissions,
@@ -33,6 +39,10 @@ export class FleetRuntimeController {
   @ApiOperation({
     summary: 'Read live Agent capabilities and AvailableComponents',
   })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiOkResponse({
+    description: 'Live Agent runtime capabilities and available components.',
+  })
   getRuntime(
     @Param() params: AgentIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -52,6 +62,8 @@ export class FleetRuntimeController {
   @ApiOperation({
     summary: 'Check live Agent compatibility against a Revision or components',
   })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiOkResponse({ description: 'Compatibility check result.' })
   checkCompatibility(
     @Param() params: AgentIdParamsDto,
     @Body() body: CheckCompatibilityBodyDto,

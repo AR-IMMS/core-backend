@@ -13,7 +13,17 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiAcceptedResponse,
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import { PaginatedResult } from '@platform/http/api/pagination/paginated-result';
 import {
   CurrentHumanPrincipal,
@@ -51,6 +61,8 @@ export class FleetRolloutController {
   @Get('agents/:agentId/assignment')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Get active assignment and convergence hashes' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiOkResponse({ description: 'Active assignment and convergence hashes.' })
   getAssignment(
     @Param() params: AgentIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -68,6 +80,13 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Assign a Revision to an Agent (MANUAL lock)' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUIDv4 or ULID idempotency key.',
+  })
+  @ApiAcceptedResponse({ description: 'Agent assignment accepted.' })
   assignAgent(
     @Param() params: AgentIdParamsDto,
     @Body() body: AssignAgentBodyDto,
@@ -93,6 +112,13 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Rollback single Agent to previous revision' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUIDv4 or ULID idempotency key.',
+  })
+  @ApiAcceptedResponse({ description: 'Agent rollback accepted.' })
   rollbackAgent(
     @Param() params: AgentIdParamsDto,
     @Body() body: RollbackAgentBodyDto,
@@ -118,6 +144,8 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Release MANUAL ownership lock on an Agent' })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiOkResponse({ description: 'MANUAL ownership lock released.' })
   releaseManualOwnership(
     @Param() params: AgentIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -135,6 +163,12 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Create a Bulk Deployment snapshot' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUIDv4 or ULID idempotency key.',
+  })
+  @ApiAcceptedResponse({ description: 'Bulk Deployment created and queued.' })
   createDeployment(
     @Body() body: CreateDeploymentBodyDto,
     @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
@@ -170,6 +204,7 @@ export class FleetRolloutController {
   @Get('deployments')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List Bulk Deployments' })
+  @ApiOkResponse({ description: 'Cursor-paginated Bulk Deployments.' })
   listDeployments(
     @Query() query: ListDeploymentsQueryDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -190,6 +225,8 @@ export class FleetRolloutController {
   @Get('deployments/:deploymentId')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Read one Bulk Deployment and target statuses' })
+  @ApiParam({ name: 'deploymentId', required: true, type: String })
+  @ApiOkResponse({ description: 'Bulk Deployment and target statuses.' })
   getDeployment(
     @Param() params: DeploymentIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -207,6 +244,14 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.ACCEPTED)
   @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Rollback a single target within a Deployment' })
+  @ApiParam({ name: 'deploymentId', required: true, type: String })
+  @ApiParam({ name: 'agentId', required: true, type: String })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUIDv4 or ULID idempotency key.',
+  })
+  @ApiAcceptedResponse({ description: 'Deployment target rollback accepted.' })
   rollbackDeploymentTarget(
     @Param() params: DeploymentTargetParamsDto,
     @Body() body: RollbackDeploymentTargetBodyDto,
@@ -233,6 +278,14 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('fleet:policy:write')
   @ApiOperation({ summary: 'Create an exact-match Fleet Policy' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'Optional idempotency key.',
+  })
+  @ApiCreatedResponse({
+    description: 'Fleet Policy created and evaluated against matching Agents.',
+  })
   createPolicy(
     @Body() body: CreatePolicyBodyDto,
     @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
@@ -266,6 +319,7 @@ export class FleetRolloutController {
   @Get('policies')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List Fleet Policies with live counts' })
+  @ApiOkResponse({ description: 'Cursor-paginated Fleet Policies.' })
   listPolicies(
     @Query() query: ListPoliciesQueryDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -286,6 +340,10 @@ export class FleetRolloutController {
   @Get('policies/:policyId')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Read one Policy and matched/override breakdown' })
+  @ApiParam({ name: 'policyId', required: true, type: String })
+  @ApiOkResponse({
+    description: 'Fleet Policy and matched/overridden breakdown.',
+  })
   getPolicy(
     @Param() params: PolicyIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -309,6 +367,8 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('fleet:policy:write')
   @ApiOperation({ summary: 'Update Policy selector, revision, or state' })
+  @ApiParam({ name: 'policyId', required: true, type: String })
+  @ApiOkResponse({ description: 'Fleet Policy updated.' })
   updatePolicy(
     @Param() params: PolicyIdParamsDto,
     @Body() body: UpdatePolicyBodyDto,
@@ -338,6 +398,8 @@ export class FleetRolloutController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions('fleet:policy:write')
   @ApiOperation({ summary: 'Delete a Policy without mutating running configs' })
+  @ApiParam({ name: 'policyId', required: true, type: String })
+  @ApiNoContentResponse({ description: 'Fleet Policy deleted.' })
   deletePolicy(
     @Param() params: PolicyIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,

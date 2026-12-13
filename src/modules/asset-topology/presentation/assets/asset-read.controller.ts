@@ -12,6 +12,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -127,6 +128,7 @@ export class AssetReadController {
   @Get(':asset_id')
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'Retrieve an Asset by canonical ID' })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiOkResponse({
     description: 'Canonical Asset reference and current placement.',
   })
@@ -158,6 +160,7 @@ export class AssetReadController {
   @Get(':asset_id/placement-history')
   @RequirePermissions('asset:read')
   @ApiOperation({ summary: 'List historical Asset placements' })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiOkResponse({ description: 'Time-bounded Asset Location history.' })
   async placementHistory(@Param() rawParams: AssetParamsDto) {
     const params = parseAssetRequest(
