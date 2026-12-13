@@ -43,7 +43,6 @@ import {
 } from './application/assets/asset-query.use-case';
 import {
   ASSET_GRAPH_QUERIES_PORT,
-  ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
   ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
   ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
@@ -101,11 +100,6 @@ import { AgentManagementModule } from '@modules/agent-management/agent-managemen
 import { RetireAssetUseCase } from './application/assets/retire-asset.use-case';
 import { UnretireAssetUseCase } from './application/assets/unretire-asset.use-case';
 import { PurgeAssetUseCase } from './application/assets/purge-asset.use-case';
-import { NODE_LIFECYCLE_OPERATION_PORT } from './application/lifecycle/node-lifecycle-operation.port';
-import { MongoNodeLifecycleOperationStore } from './infrastructure/mongodb/mongo-node-lifecycle-operation.store';
-import { NodeLifecycleOrchestrator } from './application/lifecycle/node-lifecycle-orchestrator';
-import { AssetLifecycleCascadeExecutor } from './application/lifecycle/asset-lifecycle-cascade-executor';
-import { NodeLifecycleOperationController } from './presentation/assets/node-lifecycle-operation.controller';
 
 /** Asset & Topology's Dashboard API and owned persistence adapters. */
 @Module({
@@ -145,7 +139,6 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     AssetModelReadController,
     AssetWriteController,
     AssetPlacementController,
-    NodeLifecycleOperationController,
     QrMappingController,
     LabelExportController,
     AssetGraphController,
@@ -164,17 +157,6 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     MongoQrMappingStore,
     { provide: QR_MAPPING_STORE, useExisting: MongoQrMappingStore },
     MongoAssetPlacementStore,
-    MongoNodeLifecycleOperationStore,
-    {
-      provide: NODE_LIFECYCLE_OPERATION_PORT,
-      useExisting: MongoNodeLifecycleOperationStore,
-    },
-    NodeLifecycleOrchestrator,
-    AssetLifecycleCascadeExecutor,
-    {
-      provide: ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
-      useExisting: AssetLifecycleCascadeExecutor,
-    },
     { provide: ASSET_PLACEMENT_STORE, useExisting: MongoAssetPlacementStore },
     { provide: ASSET_STORE, useExisting: MongoAssetStore },
     { provide: ASSET_CATALOG_STORE, useExisting: MongoAssetStore },
@@ -226,7 +208,6 @@ import { NodeLifecycleOperationController } from './presentation/assets/node-lif
     ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
     ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
     ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
-    ASSET_LIFECYCLE_CASCADE_EXECUTOR_PORT,
     ASSET_GRAPH_QUERIES_PORT,
   ],
 })

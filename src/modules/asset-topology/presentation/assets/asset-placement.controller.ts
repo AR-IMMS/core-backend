@@ -5,17 +5,13 @@ import {
   Controller,
   Delete,
   ForbiddenException,
-  Headers,
   HttpCode,
   NotFoundException,
   Param,
   Patch,
   Post,
   Req,
-  Res,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import type { Response } from 'express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -43,19 +39,7 @@ import {
   assetPlacementRequestSchema,
   parseAssetPlacementRequest,
 } from './asset-placement.schemas';
-import {
-  parseIdempotencyKey,
-  requireAssetAdmin,
-  type AssetHttpRequest,
-} from './asset-http-support';
-import {
-  FleetCascadeUnlinkDisabledError,
-  NodeLifecycleCascadeAcceptedError,
-  NodeLifecycleConflictError,
-  NodeLifecycleIdempotencyConflictError,
-  NodeLifecycleRejectedError,
-} from '../../application/lifecycle/node-lifecycle.errors';
-import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
+import { requireAssetAdmin, type AssetHttpRequest } from './asset-http-support';
 
 @ApiTags('Asset Placement')
 @ApiBearerAuth('HumanAccessToken')
@@ -137,7 +121,7 @@ export class AssetPlacementController {
   @HttpCode(204)
   @ApiOperation({
     summary:
-      'Unmap an Asset while retaining placement history and cascading active Fleet Agent unlink if linked',
+      'Unmap an Asset while retaining placement history and revoking any active Fleet Agent binding',
   })
   @ApiNoContentResponse({ description: 'Asset unmapped.' })
   @ApiNotFoundResponse({
@@ -146,38 +130,14 @@ export class AssetPlacementController {
   async unmap(
     @Req() request: AssetHttpRequest,
     @Param() rawParams: AssetPlacementParamsDto,
-    @Headers('idempotency-key') idempotencyHeader?: string,
-    @Res({ passthrough: true }) response?: Response,
-  ): Promise<void | {
-    operation_id: string;
-    stage: string;
-    retry_url: string;
-  }> {
+  ): Promise<void> {
     return this.execute(async () => {
       const params = parseAssetPlacementRequest(
         assetPlacementParamsSchema,
         rawParams,
         'Invalid Asset ID',
       );
-      try {
-        await this.placements.unmap(
-          params.asset_id,
-          requireAssetAdmin(request),
-          {
-            idempotencyKey: parseIdempotencyKey(idempotencyHeader),
-          },
-        );
-      } catch (error) {
-        if (error instanceof NodeLifecycleCascadeAcceptedError) {
-          response?.status(202);
-          return {
-            operation_id: error.operationId,
-            stage: error.stage,
-            retry_url: `/api/v1/asset-topology/node-lifecycle-operations/${error.operationId}/retry`,
-          };
-        }
-        throw error;
-      }
+      await this.placements.unmap(params.asset_id, requireAssetAdmin(request));
     });
   }
 
@@ -191,31 +151,6 @@ export class AssetPlacementController {
         throw new NotFoundException(error.message);
       if (error instanceof AssetPlacementConflictError)
         throw new ConflictException(error.message);
-      if (
-        error instanceof NodeLifecycleConflictError ||
-        error instanceof NodeLifecycleIdempotencyConflictError ||
-        error instanceof NodeLifecycleRejectedError
-      ) {
-        throw new ConflictException({
-          code: error.code,
-          ...(error instanceof NodeLifecycleConflictError
-            ? { operation_id: error.operationId }
-            : {}),
-        });
-      }
-      if (error instanceof FleetCascadeUnlinkDisabledError) {
-        throw new ServiceUnavailableException({
-          code: error.code,
-          message: error.message,
-        });
-      }
-      if (error instanceof NodeLifecyclePendingError) {
-        throw new ServiceUnavailableException({
-          code: 'NODE_LIFECYCLE_PENDING',
-          operation_id: error.operationId,
-          stage: error.stage,
-        });
-      }
       if (error instanceof DomainError && error.code === 'RACK_RETIRED') {
         throw new ConflictException({
           code: error.code,

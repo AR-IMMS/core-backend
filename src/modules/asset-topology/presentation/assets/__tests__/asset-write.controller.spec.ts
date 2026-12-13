@@ -155,14 +155,10 @@ describe('AssetWriteController', () => {
         { asset_id: assetId },
       ),
     ).resolves.toBeUndefined();
-    expect(retire.execute).toHaveBeenCalledWith(
-      assetId,
-      {
-        type: 'user',
-        id: 'admin-1',
-      },
-      { idempotencyKey: undefined },
-    );
+    expect(retire.execute).toHaveBeenCalledWith(assetId, {
+      type: 'user',
+      id: 'admin-1',
+    });
   });
 
   it('requires an IT Admin and dispatches Asset restoration by ID', async () => {
@@ -183,10 +179,9 @@ describe('AssetWriteController', () => {
         { asset_id: assetId },
       ),
     ).resolves.toBeUndefined();
-    expect(unretire.execute).toHaveBeenCalledWith(
-      assetId,
-      { type: 'user', id: 'admin-1' },
-      { idempotencyKey: undefined },
-    );
+    expect(unretire.execute).toHaveBeenCalledWith(assetId, {
+      type: 'user',
+      id: 'admin-1',
+    });
   });
 });

@@ -5,17 +5,13 @@ import {
   Controller,
   Delete,
   ForbiddenException,
-  Headers,
   HttpCode,
   NotFoundException,
   Param,
   Patch,
   Post,
   Req,
-  Res,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import type { Response } from 'express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -48,22 +44,10 @@ import {
   registerAssetSchema,
   updateAssetSchema,
 } from './asset-registry.schemas';
-import {
-  parseIdempotencyKey,
-  requireAssetAdmin,
-  type AssetHttpRequest,
-} from './asset-http-support';
+import { requireAssetAdmin, type AssetHttpRequest } from './asset-http-support';
 import { QrMappingConflictError } from '../../application/qr/qr-mapping.errors';
 import { serializeAsset } from './asset-serializer';
 import { assetTypeIdFromCode } from './asset-type-code';
-import {
-  FleetCascadeUnlinkDisabledError,
-  NodeLifecycleCascadeAcceptedError,
-  NodeLifecycleConflictError,
-  NodeLifecycleIdempotencyConflictError,
-  NodeLifecycleRejectedError,
-} from '../../application/lifecycle/node-lifecycle.errors';
-import { NodeLifecyclePendingError } from '../../application/lifecycle/node-lifecycle-orchestrator';
 import {
   PurgeAssetUseCase,
   AssetPurgeConflictError,
@@ -158,24 +142,17 @@ export class AssetWriteController {
   @RequirePermissions('asset:manage')
   @ApiOperation({
     summary:
-      'Retire an unassigned Asset, cascading active Fleet Agent unlink if linked',
+      'Retire an unassigned Asset and revoke any active Fleet Agent binding',
   })
   @ApiNoContentResponse({ description: 'Asset retired or already retired.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
   @ApiConflictResponse({
-    description:
-      'Asset is in maintenance, assigned to a Rack, or has a legacy active Agent binding.',
+    description: 'Asset is in maintenance or assigned to a Rack.',
   })
   async retire(
     @Req() request: AssetHttpRequest,
     @Param() rawParams: AssetParamsDto,
-    @Headers('idempotency-key') idempotencyHeader?: string,
-    @Res({ passthrough: true }) response?: Response,
-  ): Promise<void | {
-    operation_id: string;
-    stage: string;
-    retry_url: string;
-  }> {
+  ): Promise<void> {
     return this.execute(async () => {
       const actor = requireAssetAdmin(request);
       const params = parseAssetRequest(
@@ -183,21 +160,7 @@ export class AssetWriteController {
         rawParams,
         'Invalid Asset ID',
       );
-      try {
-        await this.retireAsset.execute(params.asset_id, actor, {
-          idempotencyKey: parseIdempotencyKey(idempotencyHeader),
-        });
-      } catch (error) {
-        if (error instanceof NodeLifecycleCascadeAcceptedError) {
-          response?.status(202);
-          return {
-            operation_id: error.operationId,
-            stage: error.stage,
-            retry_url: `/api/v1/asset-topology/node-lifecycle-operations/${error.operationId}/retry`,
-          };
-        }
-        throw error;
-      }
+      await this.retireAsset.execute(params.asset_id, actor);
     });
   }
 
@@ -206,7 +169,7 @@ export class AssetWriteController {
   @RequirePermissions('asset:manage')
   @ApiOperation({ summary: 'Restore a retired Asset to ACTIVE' })
   @ApiNoContentResponse({
-    description: 'Asset restored; its Agent enrollment gate remains closed.',
+    description: 'Asset restored.',
   })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
   @ApiConflictResponse({
@@ -216,7 +179,6 @@ export class AssetWriteController {
   async unretire(
     @Req() request: AssetHttpRequest,
     @Param() rawParams: AssetParamsDto,
-    @Headers('idempotency-key') idempotencyHeader?: string,
   ): Promise<void> {
     return this.execute(async () => {
       const actor = requireAssetAdmin(request);
@@ -225,9 +187,7 @@ export class AssetWriteController {
         rawParams,
         'Invalid Asset ID',
       );
-      await this.unretireAsset.execute(params.asset_id, actor, {
-        idempotencyKey: parseIdempotencyKey(idempotencyHeader),
-      });
+      await this.unretireAsset.execute(params.asset_id, actor);
     });
   }
 
@@ -236,7 +196,7 @@ export class AssetWriteController {
   @RequirePermissions('asset:manage')
   @ApiOperation({
     summary:
-      'Permanently delete an unplaced Asset, cascading active Fleet Agent unlink if linked',
+      'Permanently delete an unplaced Asset and revoke any active Fleet Agent binding',
   })
   @ApiNoContentResponse({ description: 'Asset permanently deleted.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
@@ -246,13 +206,7 @@ export class AssetWriteController {
   async purge(
     @Req() request: AssetHttpRequest,
     @Param() rawParams: AssetParamsDto,
-    @Headers('idempotency-key') idempotencyHeader?: string,
-    @Res({ passthrough: true }) response?: Response,
-  ): Promise<void | {
-    operation_id: string;
-    stage: string;
-    retry_url: string;
-  }> {
+  ): Promise<void> {
     return this.execute(async () => {
       const actor = requireAssetAdmin(request);
       const params = parseAssetRequest(
@@ -260,21 +214,7 @@ export class AssetWriteController {
         rawParams,
         'Invalid Asset ID',
       );
-      try {
-        await this.purgeAsset.execute(params.asset_id, actor, {
-          idempotencyKey: parseIdempotencyKey(idempotencyHeader),
-        });
-      } catch (error) {
-        if (error instanceof NodeLifecycleCascadeAcceptedError) {
-          response?.status(202);
-          return {
-            operation_id: error.operationId,
-            stage: error.stage,
-            retry_url: `/api/v1/asset-topology/node-lifecycle-operations/${error.operationId}/retry`,
-          };
-        }
-        throw error;
-      }
+      await this.purgeAsset.execute(params.asset_id, actor);
     });
   }
 
@@ -291,31 +231,6 @@ export class AssetWriteController {
           code: error.code,
           message: error.message,
         });
-      if (
-        error instanceof NodeLifecycleConflictError ||
-        error instanceof NodeLifecycleIdempotencyConflictError ||
-        error instanceof NodeLifecycleRejectedError
-      ) {
-        throw new ConflictException({
-          code: error.code,
-          ...(error instanceof NodeLifecycleConflictError
-            ? { operation_id: error.operationId }
-            : {}),
-        });
-      }
-      if (error instanceof FleetCascadeUnlinkDisabledError) {
-        throw new ServiceUnavailableException({
-          code: error.code,
-          message: error.message,
-        });
-      }
-      if (error instanceof NodeLifecyclePendingError) {
-        throw new ServiceUnavailableException({
-          code: 'NODE_LIFECYCLE_PENDING',
-          operation_id: error.operationId,
-          stage: error.stage,
-        });
-      }
       if (
         error instanceof DomainError &&
         error.code === 'ASSET_INVALID_RETIREMENT'
