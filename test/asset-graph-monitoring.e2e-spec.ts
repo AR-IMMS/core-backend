@@ -25,7 +25,6 @@ describe('Asset Graph & Monitoring E2E with IAM JWT and MongoDB', () => {
           MONITORING_GRAFANA_WEBHOOK_TOKEN:
             'slice1-e2e-grafana-webhook-token-01',
           RESTATE_HOST_ENABLED: 'false',
-          FLEET_UNLINK_API_ENABLED: 'false',
           TICKET_API_ENABLED: 'false',
           TS_NODE_TRANSPILE_ONLY: 'true',
           TS_NODE_COMPILER_OPTIONS:

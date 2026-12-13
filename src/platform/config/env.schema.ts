@@ -246,19 +246,19 @@ export const envSchema = z
       z.string().trim().url().optional(),
     ),
 
-    FLEET_UNLINK_API_ENABLED: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((value) => value === 'true'),
-    CASCADE_SYNC_WAIT_MS: z.coerce.number().int().positive().default(10_000),
-    FLEET_OPERATION_SUBMISSION_KEY: z
-      .string()
-      .regex(/^[0-9a-fA-F]{64}$/)
-      .optional(),
-    FLEET_ENROLLMENT_EVENT_KEY: z
-      .string()
-      .regex(/^[0-9a-fA-F]{64}$/)
-      .optional(),
+    // NATS JetStream configuration (Fleet async events)
+    NATS_URL: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z
+        .string()
+        .trim()
+        .refine(
+          (value) => /^((?:nats|tls):\/\/)[^\s]+$/.test(value),
+          'NATS_URL must start with nats:// or tls://',
+        )
+        .optional(),
+    ),
 
     // Restate orchestration configuration
     RESTATE_INGRESS_URL: z
@@ -340,29 +340,6 @@ export const envSchema = z
         code: 'custom',
         path: ['IAM_SETUP_TOKEN_ENCRYPTION_KEY'],
         message: 'Email setup delivery requires IAM_SETUP_TOKEN_ENCRYPTION_KEY',
-      });
-    }
-    if (
-      env.FLEET_UNLINK_API_ENABLED &&
-      (!env.FLEET_OPERATION_SUBMISSION_KEY ||
-        !env.RESTATE_HOST_ENABLED ||
-        env.RESTATE_ALLOW_UNSIGNED_REQUESTS)
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['FLEET_UNLINK_API_ENABLED'],
-        message:
-          'Unlink API requires authenticated submission and a signed Restate host',
-      });
-    }
-    if (
-      env.FLEET_ENROLLMENT_EVENT_KEY &&
-      (!env.RESTATE_HOST_ENABLED || env.RESTATE_ALLOW_UNSIGNED_REQUESTS)
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['FLEET_ENROLLMENT_EVENT_KEY'],
-        message: 'Enrollment events require a signed Restate host',
       });
     }
     const inlineCertificate = Boolean(env.FLEET_CLIENT_CERTIFICATE);

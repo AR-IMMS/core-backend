@@ -30,7 +30,6 @@ function prepareTestEnv(): {
   const sreAgentToken =
     process.env.MONITORING_SRE_AGENT_TOKEN ?? 'phase2-e2e-sre-agent-token-01';
 
-  delete process.env.FLEET_ENROLLMENT_EVENT_KEY;
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = mongo.uri;
   process.env.MONGODB_DB_NAME = mongo.dbName;
@@ -43,7 +42,6 @@ function prepareTestEnv(): {
   process.env.MONITORING_GRAFANA_WEBHOOK_TOKEN = webhookToken;
   process.env.MONITORING_SRE_AGENT_TOKEN = sreAgentToken;
   process.env.RESTATE_HOST_ENABLED = 'false';
-  process.env.FLEET_UNLINK_API_ENABLED = 'false';
   process.env.TICKET_API_ENABLED = 'false';
 
   return { webhookToken, sreAgentToken };

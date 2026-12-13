@@ -31,7 +31,6 @@ describe('Incident Auto-Investigation Outbox, Workflow & Agent Callback E2E', ()
           INCIDENT_INVESTIGATION_SUBMISSION_KEY:
             'phase3-e2e-submission-hmac-key-0123456',
           RESTATE_HOST_ENABLED: 'false',
-          FLEET_UNLINK_API_ENABLED: 'false',
           TICKET_API_ENABLED: 'false',
           TS_NODE_TRANSPILE_ONLY: 'true',
           TS_NODE_COMPILER_OPTIONS:

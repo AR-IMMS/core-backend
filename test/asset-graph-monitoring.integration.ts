@@ -24,7 +24,6 @@ function prepareTestEnv(): string {
     process.env.MONITORING_GRAFANA_WEBHOOK_TOKEN ??
     'slice1-e2e-grafana-webhook-token-01';
 
-  delete process.env.FLEET_ENROLLMENT_EVENT_KEY;
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = mongo.uri;
   process.env.MONGODB_DB_NAME = mongo.dbName;
@@ -36,7 +35,6 @@ function prepareTestEnv(): string {
   process.env.IAM_BOOTSTRAP_PASSWORD = 'InitialPassword!2026';
   process.env.MONITORING_GRAFANA_WEBHOOK_TOKEN = webhookToken;
   process.env.RESTATE_HOST_ENABLED = 'false';
-  process.env.FLEET_UNLINK_API_ENABLED = 'false';
   process.env.TICKET_API_ENABLED = 'false';
 
   return webhookToken;
