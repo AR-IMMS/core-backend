@@ -21,15 +21,12 @@ import {
 } from '@modules/asset-topology/infrastructure/mongodb/asset.schema';
 import { MongoAssetStore } from '@modules/asset-topology/infrastructure/mongodb/mongo-asset.store';
 import { ASSET_AGENT_PROJECTION_MIGRATION } from '@modules/asset-topology/infrastructure/mongodb/migrations/asset-agent-projection.migration';
-import { NODE_LIFECYCLE_OPERATIONS_MIGRATION } from '@modules/asset-topology/infrastructure/mongodb/migrations/node-lifecycle-operations.migration';
-import { NODE_LIFECYCLE_CASCADE_STAGES_MIGRATION } from '@modules/asset-topology/infrastructure/mongodb/migrations/node-lifecycle-cascade-stages.migration';
-import { MongoNodeLifecycleOperationStore } from '@modules/asset-topology/infrastructure/mongodb/mongo-node-lifecycle-operation.store';
-import { NodeLifecycleConflictError } from '@modules/asset-topology/application/lifecycle/node-lifecycle.errors';
 import { FLEET_BINDING_PROJECTION_MIGRATION } from '@modules/agent-management/infrastructure/mongodb/migrations/fleet-binding-projection.migration';
 import { FLEET_BINDING_GENERATION_MIGRATION } from '@modules/agent-management/infrastructure/mongodb/migrations/fleet-binding-generation.migration';
 import { MongoFleetBindingProjectionStore } from '@modules/agent-management/infrastructure/mongodb/mongo-fleet-binding-projection.store';
 import { HandleEnrollmentCompletedUseCase } from '@modules/agent-management/application/enrollment/handle-enrollment-completed.use-case';
 import { UnlinkAgentBindingUseCase } from '@modules/agent-management/application/unlink/unlink-agent-binding.use-case';
+import { RetireAssetUseCase } from '@modules/asset-topology/application/assets/retire-asset.use-case';
 import { Asset } from '@modules/asset-topology/domain/asset/asset';
 import { reconcileAssetAgentProjection } from '@/app/commands/reconcile-asset-agent-projection';
 import { resolveMongoTestConfig } from './mongodb-test-config';
@@ -57,8 +54,6 @@ async function main(): Promise<void> {
     await FLEET_BINDING_PROJECTION_MIGRATION.up(connection);
     await FLEET_BINDING_GENERATION_MIGRATION.up(connection);
     await ASSET_AGENT_PROJECTION_MIGRATION.up(connection);
-    await NODE_LIFECYCLE_OPERATIONS_MIGRATION.up(connection);
-    await NODE_LIFECYCLE_CASCADE_STAGES_MIGRATION.up(connection);
 
     const unitOfWork = new MongoUnitOfWork(connection);
     const outbox = new MongoOutboxStore(outboxModel as MongoOutboxModel);
@@ -68,7 +63,6 @@ async function main(): Promise<void> {
       modelModel as never,
     );
     const bindings = new MongoFleetBindingProjectionStore(connection);
-    const lifecycleOps = new MongoNodeLifecycleOperationStore(connection);
     const actor = { actorId: 'admin-1', requestId: 'req-1' };
 
     const assetId = randomUUID();
@@ -171,44 +165,41 @@ async function main(): Promise<void> {
     assert.equal(applied.clearedOrphanedAssets, 1);
     assert.equal((await assetStore.findById(assetId))?.agentId, null);
 
-    // 4. Pending cascade unique index blocks concurrent PENDING_CASCADE / RECONCILE_HOLD
-    const cascadeOpId = randomUUID();
-    await lifecycleOps.begin({
-      operationId: cascadeOpId,
-      nodeId: assetId,
-      action: 'PURGE',
-      actor: { type: 'user', id: actor.actorId },
-      idempotencyHash: null,
-      fingerprint: 'fp-cascade',
-      initialStage: 'PENDING_CASCADE',
-      cascadeTarget: {
-        bindingId: `fleet:${inv1}`,
-        invitationId: inv1,
-        installationId: agentId,
-        fleetBindingId: gen2,
+    // 4. RetireAssetUseCase atomically clears asset.agentId and revokes active binding
+    const inv2 = randomUUID();
+    const gen3 = randomUUID();
+    await makeSync(outbox).executeEvent({
+      ...enrollmentEvent,
+      event_id: `enrollment:${inv2}`,
+      data: {
+        invitation_id: inv2,
+        installation_id: agentId,
+        node_id: assetId,
+        fleet_binding_id: gen3,
       },
-      now: new Date(),
     });
-    await lifecycleOps.markReconcileHold(
-      cascadeOpId,
-      'FLEET_UNLINK_UNCERTAIN',
-      new Date(),
+    assert.equal((await assetStore.findById(assetId))?.agentId, agentId);
+
+    const retire = new RetireAssetUseCase(
+      assetStore,
+      { findActiveByAsset: () => Promise.resolve(null) } as never,
+      unitOfWork,
+      outbox,
+      undefined,
+      undefined,
+      unlink,
     );
-    await assert.rejects(
-      lifecycleOps.begin({
-        operationId: randomUUID(),
-        nodeId: assetId,
-        action: 'RETIRE',
-        actor: { type: 'user', id: actor.actorId },
-        idempotencyHash: null,
-        fingerprint: 'fp-retire',
-        now: new Date(),
-      }),
-      NodeLifecycleConflictError,
-    );
+    await retire.execute(assetId, {
+      type: 'user',
+      id: actor.actorId,
+      context: { request_id: actor.requestId },
+    });
+    const afterRetire = await assetStore.findById(assetId);
+    assert.equal(afterRetire?.lifecycleState, 'RETIRED');
+    assert.equal(afterRetire?.agentId, null);
 
     console.log(
-      'PASS: Asset.agentId tx atomicity, compare-generation guard, reconciler, and cascade index',
+      'PASS: Asset.agentId tx atomicity, compare-generation guard, reconciler, and retire atomic clear',
     );
   } finally {
     await connection.dropDatabase();
