@@ -23,6 +23,7 @@ import {
 import {
   FLEET_EVENTS_DUPLICATE_WINDOW_MS,
   FLEET_EVENTS_MAX_AGE_MS,
+  FLEET_EVENTS_MAX_BYTES,
   FLEET_EVENTS_STREAM,
   FLEET_EVENTS_SUBJECTS,
 } from './nats.constants';
@@ -87,6 +88,8 @@ export class NatsJetStreamService implements OnModuleInit, OnModuleDestroy {
       storage: StorageType.File,
       discard: DiscardPolicy.Old,
       max_age: nanos(FLEET_EVENTS_MAX_AGE_MS),
+      max_bytes: FLEET_EVENTS_MAX_BYTES,
+      num_replicas: 1,
       duplicate_window: nanos(FLEET_EVENTS_DUPLICATE_WINDOW_MS),
     };
     try {
