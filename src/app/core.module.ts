@@ -13,10 +13,7 @@ import { InvestigationDispatchConsumer } from '@modules/incidents/application/in
 import { IncidentInvestigationIngressService } from '@modules/incidents/presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
-import { AgentUnlinkWorkflow } from '@modules/agent-management/presentation/restate/agent-unlink.workflow';
-import { AssetLifecycleCascadeWorkflow } from '@modules/agent-management/presentation/restate/asset-lifecycle-cascade.workflow';
-import { AssetLifecycleCascadeSubmissionService } from '@modules/agent-management/presentation/restate/asset-lifecycle-cascade-submission.service';
-import { FleetOperationSubmissionService } from '@modules/agent-management/presentation/restate/fleet-operation-submission.service';
+import { FleetRevocationOutboxConsumer } from '@modules/agent-management/application/revocation/fleet-revocation-outbox.consumer';
 import {
   EnrollmentEventHandler,
   EnrollmentEventIngress,
@@ -51,23 +48,20 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     HttpModule,
     DatabaseModule,
     PlatformEventsModule.register({
-      imports: [AuditModule, IamModule, IncidentsModule],
+      imports: [AuditModule, IamModule, IncidentsModule, AgentManagementModule],
       consumers: [
         AuditEventConsumer,
         UserSetupEmailConsumer,
         InvestigationDispatchConsumer,
+        FleetRevocationOutboxConsumer,
       ],
       optionalConsumers: [TicketIdentitySyncConsumer],
     }),
     PlatformOrchestrationModule.register({
       imports: [AgentManagementModule, IncidentsModule],
       handlers: [
-        AgentUnlinkWorkflow,
-        AssetLifecycleCascadeWorkflow,
-        AssetLifecycleCascadeSubmissionService,
         EnrollmentEventHandler,
         EnrollmentEventIngress,
-        FleetOperationSubmissionService,
         IncidentInvestigationIngressService,
         IncidentInvestigationWorkflow,
       ],

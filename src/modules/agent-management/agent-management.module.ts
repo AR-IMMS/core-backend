@@ -5,22 +5,31 @@ import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.modu
 import {
   ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
+  ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
   type AssetAgentProjectionCommands,
   type AssetId,
   type AssetTopologyAssetQueries,
+  type AssetTopologyBatchQueries,
 } from '@modules/asset-topology/contracts';
 import {
+  AGENT_BINDING_COMMANDS_PORT,
   AGENT_BINDING_QUERIES_PORT,
   AGENT_LIFECYCLE_CASCADE_PORT,
   AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
+  type AgentBindingQueries,
+  type AgentLifecycleCascadePort,
+  type AgentNodeLifecycleCoordination,
 } from './contracts';
-import type { AgentBindingQueries } from './contracts';
 import { NODE_ELIGIBILITY_PORT } from './application/ports/node-eligibility.port';
 import type { NodeEligibilityPort } from './application/ports/node-eligibility.port';
 import { FLEET_INVITATION_PORT } from './application/ports/fleet/fleet-invitation.port';
 import type { FleetInvitationPort } from './application/ports/fleet/fleet-invitation.port';
 import { FLEET_INSTALLATION_PORT } from './application/ports/fleet/fleet-installation.port';
 import type { FleetInstallationPort } from './application/ports/fleet/fleet-installation.port';
+import {
+  FLEET_REVOCATION_PORT,
+  type FleetRevocationPort,
+} from './application/ports/fleet/fleet-revocation.port';
 import {
   FLEET_CONFIGURATION_PORT,
   type FleetConfigurationPort,
@@ -50,15 +59,13 @@ import { FleetConfigurationController } from './presentation/fleet-management/fl
 import { FleetRolloutController } from './presentation/fleet-management/fleet-rollout.controller';
 import { FleetOperationsController } from './presentation/fleet-management/fleet-operations.controller';
 import { FleetRuntimeController } from './presentation/fleet-management/fleet-runtime.controller';
-import { ENROLLMENT_OPERATION_PORT } from './application/enrollment/enrollment-operation.port';
-import type { EnrollmentOperationPort } from './application/enrollment/enrollment-operation.port';
 import { BINDING_PROJECTION_PORT } from './application/binding/binding-projection.port';
 import type { BindingProjectionPort } from './application/binding/binding-projection.port';
 import { RequestFleetInvitationUseCase } from './application/enrollment/request-fleet-invitation.use-case';
-import { SynchronizeFleetEnrollmentUseCase } from './application/enrollment/synchronize-fleet-enrollment.use-case';
-import { PrepareAgentUnlinkUseCase } from './application/unlink/prepare-agent-unlink.use-case';
-import { FinalizeAgentUnlinkUseCase } from './application/unlink/finalize-agent-unlink.use-case';
-import { CoordinateNodeLifecycleUseCase } from './application/lifecycle/coordinate-node-lifecycle.use-case';
+import { CancelFleetInvitationUseCase } from './application/enrollment/cancel-fleet-invitation.use-case';
+import { HandleEnrollmentCompletedUseCase } from './application/enrollment/handle-enrollment-completed.use-case';
+import { UnlinkAgentBindingUseCase } from './application/unlink/unlink-agent-binding.use-case';
+import { FleetRevocationOutboxConsumer } from './application/revocation/fleet-revocation-outbox.consumer';
 import { FleetInvitationController } from './presentation/fleet-enrollment/fleet-invitation.controller';
 import { FleetBootstrapController } from './presentation/fleet-bootstrap/fleet-bootstrap.controller';
 import {
@@ -75,38 +82,16 @@ import {
 import {
   FleetBindingQueries,
   FleetInstallationQueries,
-  GetFleetInvitationUseCase,
 } from './application/queries/fleet-queries';
 import { GetFleetInventorySummaryUseCase } from './application/queries/fleet-inventory-summary.query';
-import {
-  FLEET_OPERATION_PORT,
-  type FleetOperationPort,
-} from './application/operations/fleet-operation.port';
-import {
-  RequestAgentUnlinkUseCase,
-  GetFleetOperationUseCase,
-} from './application/operations/fleet-operation.use-cases';
-import { RestateFleetOperationAdapter } from './infrastructure/restate/restate-fleet-operation.adapter';
+import { GetFleetOperationUseCase } from './application/operations/fleet-operation.use-cases';
 import { MongoFleetBindingReadStore } from './infrastructure/mongodb/mongo-fleet-binding-read.store';
-import { FleetOperationSubmissionService } from './presentation/restate/fleet-operation-submission.service';
-import {
-  ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
-  type AssetTopologyBatchQueries,
-} from '@modules/asset-topology/contracts';
 import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-adapter.module';
-import { MongoFleetEnrollmentOperationStore } from './infrastructure/mongodb/mongo-fleet-enrollment-operation.store';
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
-
-import { TERMINAL_UNLINK_OUTCOME_PORT } from './application/operations/terminal-unlink-outcome.port';
-import { MongoTerminalUnlinkOutcomeStore } from './infrastructure/mongodb/mongo-terminal-unlink-outcome.store';
-import { AgentUnlinkWorkflow } from './presentation/restate/agent-unlink.workflow';
 import {
   EnrollmentEventHandler,
   EnrollmentEventIngress,
 } from './presentation/restate/enrollment-event.handler';
-import { AssetLifecycleCascadeWorkflow } from './presentation/restate/asset-lifecycle-cascade.workflow';
-import { AssetLifecycleCascadeSubmissionService } from './presentation/restate/asset-lifecycle-cascade-submission.service';
-import { RestateLifecycleCascadeAdapter } from './infrastructure/restate/restate-lifecycle-cascade.adapter';
 
 @Module({
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
@@ -122,39 +107,17 @@ import { RestateLifecycleCascadeAdapter } from './infrastructure/restate/restate
     FleetBootstrapController,
   ],
   providers: [
-    MongoTerminalUnlinkOutcomeStore,
-    {
-      provide: TERMINAL_UNLINK_OUTCOME_PORT,
-      useExisting: MongoTerminalUnlinkOutcomeStore,
-    },
-    AgentUnlinkWorkflow,
-    AssetLifecycleCascadeWorkflow,
-    AssetLifecycleCascadeSubmissionService,
     EnrollmentEventHandler,
     EnrollmentEventIngress,
-    FleetOperationSubmissionService,
-    RestateLifecycleCascadeAdapter,
-    {
-      provide: AGENT_LIFECYCLE_CASCADE_PORT,
-      useExisting: RestateLifecycleCascadeAdapter,
-    },
     MongoFleetBindingReadStore,
     {
       provide: FLEET_BINDING_READ_PORT,
       useExisting: MongoFleetBindingReadStore,
     },
-    RestateFleetOperationAdapter,
+    MongoFleetBindingProjectionStore,
     {
-      provide: FLEET_OPERATION_PORT,
-      useExisting: RestateFleetOperationAdapter,
-    },
-    {
-      provide: GetFleetInvitationUseCase,
-      useFactory: (
-        ops: EnrollmentOperationPort,
-        invites: FleetInvitationPort,
-      ) => new GetFleetInvitationUseCase(ops, invites),
-      inject: [ENROLLMENT_OPERATION_PORT, FLEET_INVITATION_PORT],
+      provide: BINDING_PROJECTION_PORT,
+      useExisting: MongoFleetBindingProjectionStore,
     },
     {
       provide: FleetBindingQueries,
@@ -184,30 +147,10 @@ import { RestateLifecycleCascadeAdapter } from './infrastructure/restate/restate
       inject: [FLEET_INVENTORY_SUMMARY_PORT],
     },
     {
-      provide: RequestAgentUnlinkUseCase,
-      useFactory: (
-        bindings: FleetBindingReadPort,
-        prepare: PrepareAgentUnlinkUseCase,
-        operations: FleetOperationPort,
-      ) => new RequestAgentUnlinkUseCase(bindings, prepare, operations),
-      inject: [
-        FLEET_BINDING_READ_PORT,
-        PrepareAgentUnlinkUseCase,
-        FLEET_OPERATION_PORT,
-      ],
-    },
-    {
       provide: GetFleetOperationUseCase,
-      useFactory: (
-        operations: FleetOperationPort,
-        bindings: FleetBindingReadPort,
-        fleetOperations: FleetOperationsPort,
-      ) => new GetFleetOperationUseCase(operations, bindings, fleetOperations),
-      inject: [
-        FLEET_OPERATION_PORT,
-        FLEET_BINDING_READ_PORT,
-        FLEET_OPERATIONS_PORT,
-      ],
+      useFactory: (fleetOperations: FleetOperationsPort) =>
+        new GetFleetOperationUseCase(fleetOperations),
+      inject: [FLEET_OPERATIONS_PORT],
     },
     {
       provide: FleetAuditEmitter,
@@ -242,56 +185,108 @@ import { RestateLifecycleCascadeAdapter } from './infrastructure/restate/restate
       inject: [FLEET_RUNTIME_PORT, FLEET_CONFIGURATION_PORT],
     },
     {
-      provide: PrepareAgentUnlinkUseCase,
+      provide: NODE_ELIGIBILITY_PORT,
+      useFactory: (assets: AssetTopologyAssetQueries): NodeEligibilityPort => ({
+        getEligibility: (nodeId) =>
+          assets.getAgentEnrollmentNodeEligibility(nodeId as AssetId),
+      }),
+      inject: [ASSET_TOPOLOGY_ASSET_QUERIES_PORT],
+    },
+    {
+      provide: RequestFleetInvitationUseCase,
       useFactory: (
+        nodes: NodeEligibilityPort,
         bindings: BindingProjectionPort,
-        operations: EnrollmentOperationPort,
+        fleetInstallations: FleetInstallationPort,
+        fleetInvitations: FleetInvitationPort,
         unitOfWork: UnitOfWorkPort,
-      ) => new PrepareAgentUnlinkUseCase(bindings, operations, unitOfWork),
+        outbox: OutboxWriterPort,
+      ) =>
+        new RequestFleetInvitationUseCase(
+          nodes,
+          bindings,
+          fleetInstallations,
+          fleetInvitations,
+          unitOfWork,
+          outbox,
+        ),
       inject: [
+        NODE_ELIGIBILITY_PORT,
         BINDING_PROJECTION_PORT,
-        ENROLLMENT_OPERATION_PORT,
+        FLEET_INSTALLATION_PORT,
+        FLEET_INVITATION_PORT,
         UNIT_OF_WORK_PORT,
+        OUTBOX_WRITER_PORT,
       ],
     },
     {
-      provide: FinalizeAgentUnlinkUseCase,
+      provide: CancelFleetInvitationUseCase,
       useFactory: (
+        fleetInvitations: FleetInvitationPort,
+        unitOfWork: UnitOfWorkPort,
+        outbox: OutboxWriterPort,
+      ) =>
+        new CancelFleetInvitationUseCase(fleetInvitations, unitOfWork, outbox),
+      inject: [FLEET_INVITATION_PORT, UNIT_OF_WORK_PORT, OUTBOX_WRITER_PORT],
+    },
+    {
+      provide: HandleEnrollmentCompletedUseCase,
+      useFactory: (
+        nodes: NodeEligibilityPort,
         bindings: BindingProjectionPort,
-        operations: EnrollmentOperationPort,
         unitOfWork: UnitOfWorkPort,
         outbox: OutboxWriterPort,
         assetAgentProjection: AssetAgentProjectionCommands,
       ) =>
-        new FinalizeAgentUnlinkUseCase(
+        new HandleEnrollmentCompletedUseCase(
+          nodes,
           bindings,
-          operations,
           unitOfWork,
           outbox,
+          undefined,
+          undefined,
           assetAgentProjection,
         ),
       inject: [
+        NODE_ELIGIBILITY_PORT,
         BINDING_PROJECTION_PORT,
-        ENROLLMENT_OPERATION_PORT,
         UNIT_OF_WORK_PORT,
         OUTBOX_WRITER_PORT,
         ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
       ],
     },
-    CoordinateNodeLifecycleUseCase,
     {
-      provide: AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
-      useExisting: CoordinateNodeLifecycleUseCase,
+      provide: UnlinkAgentBindingUseCase,
+      useFactory: (
+        bindings: BindingProjectionPort,
+        unitOfWork: UnitOfWorkPort,
+        outbox: OutboxWriterPort,
+        assetAgentProjection: AssetAgentProjectionCommands,
+      ) =>
+        new UnlinkAgentBindingUseCase(
+          bindings,
+          unitOfWork,
+          outbox,
+          undefined,
+          undefined,
+          assetAgentProjection,
+        ),
+      inject: [
+        BINDING_PROJECTION_PORT,
+        UNIT_OF_WORK_PORT,
+        OUTBOX_WRITER_PORT,
+        ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+      ],
     },
-    MongoFleetEnrollmentOperationStore,
-    MongoFleetBindingProjectionStore,
     {
-      provide: BINDING_PROJECTION_PORT,
-      useExisting: MongoFleetBindingProjectionStore,
+      provide: AGENT_BINDING_COMMANDS_PORT,
+      useExisting: UnlinkAgentBindingUseCase,
     },
     {
-      provide: ENROLLMENT_OPERATION_PORT,
-      useExisting: MongoFleetEnrollmentOperationStore,
+      provide: FleetRevocationOutboxConsumer,
+      useFactory: (revocations: FleetRevocationPort) =>
+        new FleetRevocationOutboxConsumer(revocations),
+      inject: [FLEET_REVOCATION_PORT],
     },
     {
       provide: AGENT_BINDING_QUERIES_PORT,
@@ -319,88 +314,59 @@ import { RestateLifecycleCascadeAdapter } from './infrastructure/restate/restate
       }),
       inject: [BINDING_PROJECTION_PORT],
     },
+    /** Transitional Step 2->3 shim until Step 3 removes NodeLifecycleOrchestrator in asset-topology. */
     {
-      provide: NODE_ELIGIBILITY_PORT,
-      useFactory: (assets: AssetTopologyAssetQueries): NodeEligibilityPort => ({
-        getEligibility: (nodeId) =>
-          assets.getAgentEnrollmentNodeEligibility(nodeId as AssetId),
+      provide: AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
+      useValue: {
+        closeEnrollmentGate: (input) =>
+          Promise.resolve({
+            nodeId: input.nodeId,
+            operationId: input.operationId,
+            version: 1,
+            previousState: 'OPEN',
+            activeBinding: null,
+          }),
+        completeEnrollmentGate: () => Promise.resolve(),
+      } satisfies AgentNodeLifecycleCoordination,
+    },
+    /** Transitional Step 2->3 shim until Step 3 switches asset-topology directly to AGENT_BINDING_COMMANDS_PORT. */
+    {
+      provide: AGENT_LIFECYCLE_CASCADE_PORT,
+      useFactory: (
+        unlink: UnlinkAgentBindingUseCase,
+        unitOfWork: UnitOfWorkPort,
+      ): AgentLifecycleCascadePort => ({
+        isCascadeUnlinkAvailable: () => true,
+        executeCascade: async (input) => {
+          const reason =
+            input.action === 'UNMAP'
+              ? 'ASSET_UNMAPPED'
+              : input.action === 'RETIRE'
+                ? 'ASSET_RETIRED'
+                : 'ASSET_PURGED';
+          await unitOfWork.run((ctx) =>
+            unlink.revokeNodeAgentInTx(
+              {
+                nodeId: input.nodeId,
+                reason,
+                actorId: input.actor.actorId,
+                requestId: input.actor.requestId,
+              },
+              ctx,
+            ),
+          );
+          return { status: 'COMPLETED' };
+        },
       }),
-      inject: [ASSET_TOPOLOGY_ASSET_QUERIES_PORT],
-    },
-    {
-      provide: RequestFleetInvitationUseCase,
-      useFactory: (
-        nodes: NodeEligibilityPort,
-        bindings: BindingProjectionPort,
-        fleetInstallations: FleetInstallationPort,
-        fleetInvitations: FleetInvitationPort,
-        operations: EnrollmentOperationPort,
-        unitOfWork: UnitOfWorkPort,
-        outbox: OutboxWriterPort,
-      ) =>
-        new RequestFleetInvitationUseCase(
-          nodes,
-          bindings,
-          fleetInstallations,
-          fleetInvitations,
-          operations,
-          unitOfWork,
-          outbox,
-        ),
-      inject: [
-        NODE_ELIGIBILITY_PORT,
-        BINDING_PROJECTION_PORT,
-        FLEET_INSTALLATION_PORT,
-        FLEET_INVITATION_PORT,
-        ENROLLMENT_OPERATION_PORT,
-        UNIT_OF_WORK_PORT,
-        OUTBOX_WRITER_PORT,
-      ],
-    },
-    {
-      provide: SynchronizeFleetEnrollmentUseCase,
-      useFactory: (
-        operations: EnrollmentOperationPort,
-        invitations: FleetInvitationPort,
-        installations: FleetInstallationPort,
-        nodes: NodeEligibilityPort,
-        bindings: BindingProjectionPort,
-        unitOfWork: UnitOfWorkPort,
-        outbox: OutboxWriterPort,
-        assetAgentProjection: AssetAgentProjectionCommands,
-      ) =>
-        new SynchronizeFleetEnrollmentUseCase(
-          operations,
-          invitations,
-          installations,
-          nodes,
-          bindings,
-          unitOfWork,
-          outbox,
-          undefined,
-          undefined,
-          assetAgentProjection,
-        ),
-      inject: [
-        ENROLLMENT_OPERATION_PORT,
-        FLEET_INVITATION_PORT,
-        FLEET_INSTALLATION_PORT,
-        NODE_ELIGIBILITY_PORT,
-        BINDING_PROJECTION_PORT,
-        UNIT_OF_WORK_PORT,
-        OUTBOX_WRITER_PORT,
-        ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
-      ],
+      inject: [UnlinkAgentBindingUseCase, UNIT_OF_WORK_PORT],
     },
   ],
   exports: [
-    AgentUnlinkWorkflow,
-    AssetLifecycleCascadeWorkflow,
-    AssetLifecycleCascadeSubmissionService,
     EnrollmentEventHandler,
     EnrollmentEventIngress,
-    FleetOperationSubmissionService,
+    FleetRevocationOutboxConsumer,
     AGENT_BINDING_QUERIES_PORT,
+    AGENT_BINDING_COMMANDS_PORT,
     AGENT_NODE_LIFECYCLE_COORDINATION_PORT,
     AGENT_LIFECYCLE_CASCADE_PORT,
   ],

@@ -372,11 +372,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         },
         {
           provide: GetFleetOperationUseCase,
-          useValue: new GetFleetOperationUseCase(
-            { getStatus: () => Promise.resolve(null) } as never,
-            { get: () => Promise.resolve(null) } as never,
-            opsPort,
-          ),
+          useValue: new GetFleetOperationUseCase(opsPort),
         },
         {
           provide: ListAuditEventsUseCase,

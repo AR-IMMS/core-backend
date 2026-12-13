@@ -25,14 +25,11 @@ import { NODE_LIFECYCLE_OPERATIONS_MIGRATION } from '@modules/asset-topology/inf
 import { NODE_LIFECYCLE_CASCADE_STAGES_MIGRATION } from '@modules/asset-topology/infrastructure/mongodb/migrations/node-lifecycle-cascade-stages.migration';
 import { MongoNodeLifecycleOperationStore } from '@modules/asset-topology/infrastructure/mongodb/mongo-node-lifecycle-operation.store';
 import { NodeLifecycleConflictError } from '@modules/asset-topology/application/lifecycle/node-lifecycle.errors';
-import { FLEET_ENROLLMENT_OPERATION_MIGRATION } from '@modules/agent-management/infrastructure/mongodb/migrations/fleet-enrollment-operation.migration';
 import { FLEET_BINDING_PROJECTION_MIGRATION } from '@modules/agent-management/infrastructure/mongodb/migrations/fleet-binding-projection.migration';
 import { FLEET_BINDING_GENERATION_MIGRATION } from '@modules/agent-management/infrastructure/mongodb/migrations/fleet-binding-generation.migration';
 import { MongoFleetBindingProjectionStore } from '@modules/agent-management/infrastructure/mongodb/mongo-fleet-binding-projection.store';
-import { MongoFleetEnrollmentOperationStore } from '@modules/agent-management/infrastructure/mongodb/mongo-fleet-enrollment-operation.store';
-import { SynchronizeFleetEnrollmentUseCase } from '@modules/agent-management/application/enrollment/synchronize-fleet-enrollment.use-case';
-import { FinalizeAgentUnlinkUseCase } from '@modules/agent-management/application/unlink/finalize-agent-unlink.use-case';
-import { PrepareAgentUnlinkUseCase } from '@modules/agent-management/application/unlink/prepare-agent-unlink.use-case';
+import { HandleEnrollmentCompletedUseCase } from '@modules/agent-management/application/enrollment/handle-enrollment-completed.use-case';
+import { UnlinkAgentBindingUseCase } from '@modules/agent-management/application/unlink/unlink-agent-binding.use-case';
 import { Asset } from '@modules/asset-topology/domain/asset/asset';
 import { reconcileAssetAgentProjection } from '@/app/commands/reconcile-asset-agent-projection';
 import { resolveMongoTestConfig } from './mongodb-test-config';
@@ -57,7 +54,6 @@ async function main(): Promise<void> {
       outboxModel.init(),
     ]);
 
-    await FLEET_ENROLLMENT_OPERATION_MIGRATION.up(connection);
     await FLEET_BINDING_PROJECTION_MIGRATION.up(connection);
     await FLEET_BINDING_GENERATION_MIGRATION.up(connection);
     await ASSET_AGENT_PROJECTION_MIGRATION.up(connection);
@@ -72,7 +68,6 @@ async function main(): Promise<void> {
       modelModel as never,
     );
     const bindings = new MongoFleetBindingProjectionStore(connection);
-    const enrollmentOps = new MongoFleetEnrollmentOperationStore(connection);
     const lifecycleOps = new MongoNodeLifecycleOperationStore(connection);
     const actor = { actorId: 'admin-1', requestId: 'req-1' };
 
@@ -90,59 +85,11 @@ async function main(): Promise<void> {
 
     // 1. Atomic enrollment sync rollback when outbox fails
     const inv1 = randomUUID();
-    const op1 = randomUUID();
     const agentId = randomUUID();
     const gen1 = randomUUID();
-    await enrollmentOps.begin({
-      operationId: op1,
-      idempotencyHash: `hash-${op1}`,
-      fingerprint: 'fp-1',
-      actorId: actor.actorId,
-      nodeId: assetId,
-      createdAt: new Date(),
-    });
-    await unitOfWork.run((context) =>
-      enrollmentOps.recordInvitation(
-        {
-          operationId: op1,
-          invitationId: inv1,
-          status: 'PENDING',
-          updatedAt: new Date(),
-        },
-        context,
-      ),
-    );
 
-    const makeSync = (
-      writer: OutboxWriterPort,
-      currentGen: string,
-      inv: string,
-    ) =>
-      new SynchronizeFleetEnrollmentUseCase(
-        enrollmentOps,
-        {
-          create: () => Promise.reject(new Error('unused')),
-          cancel: () => Promise.reject(new Error('unused')),
-          getByOperation: () =>
-            Promise.resolve({
-              invitationId: inv,
-              operationId: op1,
-              nodeId: assetId,
-              installationId: agentId,
-              fleetBindingId: currentGen,
-              status: 'REDEEMED',
-            }),
-        },
-        {
-          findActiveByNode: () => Promise.resolve(null),
-          findById: () =>
-            Promise.resolve({
-              installationId: agentId,
-              nodeId: assetId,
-              status: 'ACTIVE',
-              fleetBindingId: currentGen,
-            }),
-        },
+    const makeSync = (writer: OutboxWriterPort) =>
+      new HandleEnrollmentCompletedUseCase(
         {
           getEligibility: () =>
             Promise.resolve({
@@ -160,45 +107,41 @@ async function main(): Promise<void> {
         assetStore,
       );
 
+    const enrollmentEvent = {
+      event_id: `enrollment:${inv1}`,
+      event_type: 'fleet.enrollment.completed' as const,
+      schema_version: 2 as const,
+      occurred_at: new Date().toISOString(),
+      data: {
+        invitation_id: inv1,
+        installation_id: agentId,
+        node_id: assetId,
+        fleet_binding_id: gen1,
+      },
+    };
+
     await assert.rejects(
-      makeSync(
-        {
-          append: () => Promise.reject(new Error('forced outbox rollback')),
-        },
-        gen1,
-        inv1,
-      ).execute({ invitationId: inv1, actor }),
+      makeSync({
+        append: () => Promise.reject(new Error('forced outbox rollback')),
+      }).executeEvent(enrollmentEvent),
     );
     const afterRollback = await assetStore.findById(assetId);
     assert.equal(afterRollback?.agentId, null);
 
     // 2. Commit Gen-1 and compare-generation re-enrollment guard
-    await makeSync(outbox, gen1, inv1).execute({ invitationId: inv1, actor });
+    await makeSync(outbox).executeEvent(enrollmentEvent);
     const afterGen1 = await assetStore.findById(assetId);
     assert.equal(afterGen1?.agentId, agentId);
 
-    const prepare = new PrepareAgentUnlinkUseCase(
+    const unlink = new UnlinkAgentBindingUseCase(
       bindings,
-      enrollmentOps,
-      unitOfWork,
-    );
-    const finalize = new FinalizeAgentUnlinkUseCase(
-      bindings,
-      enrollmentOps,
       unitOfWork,
       outbox,
+      undefined,
+      undefined,
       assetStore,
     );
-    const preparedGen1 = await prepare.execute({
-      bindingId: `fleet:${inv1}`,
-      nodeId: assetId,
-      operationId: randomUUID(),
-    });
-    await finalize.execute({
-      prepared: preparedGen1,
-      actor,
-      occurredAt: new Date(),
-    });
+    await unlink.executeByBindingId(`fleet:${inv1}`, actor);
     const afterUnlink1 = await assetStore.findById(assetId);
     assert.equal(afterUnlink1?.agentId, null);
 

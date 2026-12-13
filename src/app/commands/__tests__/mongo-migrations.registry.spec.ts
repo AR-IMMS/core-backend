@@ -4,11 +4,11 @@ import { APPLICATION_MONGO_MIGRATIONS } from '../mongo-migrations.registry';
 const IAM_INDEXES_MIGRATION_ID = '20261017T000000Z_iam_collection_indexes';
 
 describe('application Mongo migration registry', () => {
-  test('registers the Agent enrollment indexes migration', () => {
+  test('registers the Agent Fleet binding projection migration', () => {
     expect(
       APPLICATION_MONGO_MIGRATIONS.some(
         (migration) =>
-          migration.id === '20261031T000000Z_agent_enrollment_indexes',
+          migration.id === '20261122T000100Z_agent_fleet_binding_projection',
       ),
     ).toBe(true);
   });
