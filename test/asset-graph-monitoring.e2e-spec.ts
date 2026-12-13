@@ -1,8 +1,14 @@
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { resolve } from 'node:path';
 
 describe('Asset Graph & Monitoring E2E with IAM JWT and MongoDB', () => {
   test('runs Slice 1 HTTP, RBAC JWT, and webhook E2E coverage in Node', () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
     const runnerPath = resolve(
       __dirname,
       'asset-graph-monitoring.integration.ts',
@@ -22,6 +28,9 @@ describe('Asset Graph & Monitoring E2E with IAM JWT and MongoDB', () => {
         env: {
           ...process.env,
           NODE_ENV: 'test',
+          NATS_URL: '',
+          IAM_JWT_PRIVATE_KEY: privateKey,
+          IAM_JWT_PUBLIC_KEY: publicKey,
           MONITORING_GRAFANA_WEBHOOK_TOKEN:
             'slice1-e2e-grafana-webhook-token-01',
           RESTATE_HOST_ENABLED: 'false',

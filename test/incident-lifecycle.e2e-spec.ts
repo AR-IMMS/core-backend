@@ -1,8 +1,14 @@
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { resolve } from 'node:path';
 
 describe('Incident Correlation, SSE & Lifecycle E2E with IAM JWT and MongoDB', () => {
   test('runs Phase 2 HTTP, RBAC JWT, SSE, Recovery Watcher, and lifecycle coverage in Node', () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
     const runnerPath = resolve(__dirname, 'incident-lifecycle.integration.ts');
     const result = spawnSync(
       process.execPath,
@@ -19,6 +25,9 @@ describe('Incident Correlation, SSE & Lifecycle E2E with IAM JWT and MongoDB', (
         env: {
           ...process.env,
           NODE_ENV: 'test',
+          NATS_URL: '',
+          IAM_JWT_PRIVATE_KEY: privateKey,
+          IAM_JWT_PUBLIC_KEY: publicKey,
           MONITORING_GRAFANA_WEBHOOK_TOKEN:
             'phase2-e2e-grafana-webhook-token-01',
           MONITORING_SRE_AGENT_TOKEN: 'phase2-e2e-sre-agent-token-01',

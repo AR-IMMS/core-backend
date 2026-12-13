@@ -29,8 +29,8 @@ function prepareTestEnv(): string {
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = mongo.uri;
   process.env.MONGODB_DB_NAME = mongo.dbName;
-  process.env.IAM_JWT_PRIVATE_KEY = privateKey;
-  process.env.IAM_JWT_PUBLIC_KEY = publicKey;
+  process.env.IAM_JWT_PRIVATE_KEY ||= privateKey;
+  process.env.IAM_JWT_PUBLIC_KEY ||= publicKey;
   process.env.IAM_BOOTSTRAP_USER_ID = '00000000-0000-4000-8000-000000000099';
   process.env.IAM_BOOTSTRAP_USERNAME = 'slice1-e2e-admin';
   process.env.IAM_BOOTSTRAP_EMAIL = 'slice1-e2e@example.test';

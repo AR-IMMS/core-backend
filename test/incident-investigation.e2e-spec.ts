@@ -1,8 +1,14 @@
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { resolve } from 'node:path';
 
 describe('Incident Auto-Investigation Outbox, Workflow & Agent Callback E2E', () => {
   test('verifies Confirm -> Outbox -> Workflow -> Agent Callback -> SSE -> 409 Closed', () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
     const runnerPath = resolve(
       __dirname,
       'incident-investigation.integration.ts',
@@ -22,6 +28,9 @@ describe('Incident Auto-Investigation Outbox, Workflow & Agent Callback E2E', ()
         env: {
           ...process.env,
           NODE_ENV: 'test',
+          NATS_URL: '',
+          IAM_JWT_PRIVATE_KEY: privateKey,
+          IAM_JWT_PUBLIC_KEY: publicKey,
           MONITORING_GRAFANA_WEBHOOK_TOKEN:
             'phase3-e2e-grafana-webhook-token-01',
           MONITORING_SRE_AGENT_TOKEN: 'phase3-e2e-sre-agent-token-01',
@@ -30,6 +39,7 @@ describe('Incident Auto-Investigation Outbox, Workflow & Agent Callback E2E', ()
           SRE_AGENT_DISPATCH_TOKEN: 'phase3-e2e-dispatch-token-01',
           INCIDENT_INVESTIGATION_SUBMISSION_KEY:
             'phase3-e2e-submission-hmac-key-0123456',
+          INCIDENT_INVESTIGATION_TIMEOUT_SECONDS: '30',
           RESTATE_HOST_ENABLED: 'false',
           TICKET_API_ENABLED: 'false',
           TS_NODE_TRANSPILE_ONLY: 'true',
