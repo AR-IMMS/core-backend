@@ -1,4 +1,5 @@
 import type { UnitOfWorkContext } from '@platform/events';
+import type { FleetRevocationReason } from './fleet-agent-revoked.fact';
 
 export interface ActiveNodeBindingSnapshot {
   readonly bindingId: string;
@@ -6,6 +7,28 @@ export interface ActiveNodeBindingSnapshot {
   readonly installationId: string;
   readonly fleetBindingId?: string;
   readonly source: 'fleet' | 'legacy';
+}
+
+export interface RevokeNodeAgentInTxInput {
+  readonly nodeId: string;
+  readonly reason: FleetRevocationReason;
+  readonly actorId: string;
+  readonly requestId: string;
+  readonly clearAssetAgentProjection?: boolean;
+}
+
+export interface RevokeNodeAgentInTxResult {
+  readonly hadActiveBinding: boolean;
+  readonly bindingId: string | null;
+  readonly agentId: string | null;
+  readonly enrollmentId: string | null;
+}
+
+export interface AgentBindingCommands {
+  revokeNodeAgentInTx(
+    input: RevokeNodeAgentInTxInput,
+    context: UnitOfWorkContext,
+  ): Promise<RevokeNodeAgentInTxResult>;
 }
 
 /** Read-only Agent binding status exposed to Asset & Topology. */
@@ -30,3 +53,6 @@ export interface AgentBindingQueries {
 }
 
 export const AGENT_BINDING_QUERIES_PORT = Symbol('AGENT_BINDING_QUERIES_PORT');
+export const AGENT_BINDING_COMMANDS_PORT = Symbol(
+  'AGENT_BINDING_COMMANDS_PORT',
+);

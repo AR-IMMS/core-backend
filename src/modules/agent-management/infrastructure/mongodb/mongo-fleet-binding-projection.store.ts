@@ -193,6 +193,33 @@ export class MongoFleetBindingProjectionStore implements BindingProjectionPort {
     );
     return result.matchedCount === 1 ? 'REVOKED' : 'CONFLICT';
   }
+
+  async revokeActive(
+    input: { readonly bindingId: string; readonly revokedAt: Date },
+    context: UnitOfWorkContext,
+  ): Promise<'REVOKED' | 'ALREADY_REVOKED' | 'NOT_FOUND'> {
+    const current = await this.findByBindingId(input.bindingId, context);
+    if (!current) return 'NOT_FOUND';
+    if (current.status === 'revoked') return 'ALREADY_REVOKED';
+    const result = await fleetMongoCollection(
+      this.connection,
+      'agent_management_fleet_bindings',
+    ).updateOne(
+      {
+        bindingId: input.bindingId,
+        status: 'active',
+        revokedAt: { $exists: false },
+      },
+      {
+        $set: {
+          status: 'revoked',
+          revokedAt: input.revokedAt,
+        },
+      },
+      { session: context },
+    );
+    return result.matchedCount === 1 ? 'REVOKED' : 'ALREADY_REVOKED';
+  }
 }
 
 export function parseBinding(document: Record<string, unknown>): AgentBinding {
