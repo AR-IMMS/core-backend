@@ -1,8 +1,38 @@
 # Agent Management Implementation Handoff
 
-**Checkpoint:** 2026-11-01
-**Scope:** Agent enrollment increments I1–I5 in Core Backend
-**Status:** Enrollment lifecycle implemented; Agent operational APIs remain future work.
+> **V2 Alignment (Current Trunk):** This document originally captured the
+> 2026-11-01 I1–I5 Core-only enrollment baseline. The module has since been
+> migrated to the **Fleet V2 architecture**:
+>
+> - **Transport & Durability:** Core delegates enrollment, configuration, rollout,
+>   diagnostics/restart, and runtime inspection to `fleet-manager` over mTLS
+>   gRPC; enrollment completion synchronizes asynchronously via NATS JetStream
+>   (`FLEET_EVENTS`, `fleet.enrollment.completed`), and revocation/unlink,
+>   invitation cancellation, and asset retire/unmap/purge emit `FleetAgentRevoked`
+>   facts transactionally via `platform_outbox` (no Restate `:9081`, no
+>   `POST .../synchronize`, no `EnrollmentGate`, no `/asset-topology/node-lifecycle-operations*`).
+> - **Current HTTP API:** Published in [`api/v1/agent-enrollment.yaml`](../../../api/v1/agent-enrollment.yaml),
+>   covering `/api/v1/fleet/bootstrap/*` (`@PublicRoute`),
+>   `/api/v1/fleet/invitations` (`POST` 201 without `operation_id`, `DELETE /:invitationId` 204),
+>   `/api/v1/fleet/agents` (`GET`, `GET /summary`, `GET /:agentId`, `GET /:agentId/runtime`,
+>   `POST /:agentId/compatibility-check`, `GET /:agentId/assignment`, `PUT /:agentId/assignment`,
+>   `POST /:agentId/assignment/rollback`, `DELETE /:agentId/assignment/manual-lock`,
+>   `POST /:agentId/snapshots`, `GET /:agentId/diagnostics`, `POST /:agentId/restart`),
+>   `/api/v1/fleet/asset-associations` (`GET`, `GET /:associationId`, `POST /:associationId/unlink` 204),
+>   `/api/v1/fleet/operations/:operationId` (`COLLECTOR_RESTART` only),
+>   `/api/v1/fleet/revisions*`, `/api/v1/fleet/catalog/components`,
+>   `/api/v1/fleet/templates*`, `/api/v1/fleet/composer/compile`,
+>   `/api/v1/fleet/deployments*`, `/api/v1/fleet/policies*`, and `/api/v1/fleet/preview`.
+> - **Permissions:** Fine-grained Fleet permissions (`fleet:read`,
+>   `fleet:rollout:execute`, `fleet:ops:execute`, `fleet:config:write`,
+>   `fleet:policy:write`).
+> - **V2 Enums:** Assignment state `PENDING | CONVERGED | ERROR`; ownership
+>   `MANUAL | POLICY`; deployment target state `QUEUED | DISPATCHED | SKIPPED`
+>   with `assignment_state`; policy responses include `overridden_warnings[]`.
+>
+> ---
+>
+> **Historical Checkpoint (Superseded):** 2026-11-01 — Agent enrollment increments I1–I5 in Core Backend.
 
 ## What is implemented
 

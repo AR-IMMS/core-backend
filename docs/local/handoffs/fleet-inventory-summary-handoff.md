@@ -23,11 +23,19 @@ message TrustStatusCounts {
   uint64 unknown = 3;
 }
 
+> **V2 Alignment:** Core's Rollout V2 contract uses three assignment states:
+> `PENDING`, `CONVERGED`, and `ERROR` (plus `UNSPECIFIED`). In `ConfigStateCounts`,
+> `fleet-manager` maps V2 states into the five summary buckets:
+> `CONVERGED` -> `effective`, `PENDING` -> `in_progress`, `ERROR` -> `failed`,
+> `0` (or Fleet conflict indicator) -> `drift_or_conflict`, and absent/`UNSPECIFIED` -> `unassigned`.
+> The V1 8-state names (`DESIRED`, `RECEIVED`, `APPLYING`, `APPLIED`, `CONFLICT`,
+> `DRIFT_RECONCILE_HALTED`) shown in the historical comments below are superseded by V2.
+
 message ConfigStateCounts {
-  uint64 effective = 1;          // EFFECTIVE
-  uint64 in_progress = 2;        // DESIRED | RECEIVED | APPLYING | APPLIED
-  uint64 failed = 3;             // FAILED
-  uint64 drift_or_conflict = 4;  // CONFLICT | DRIFT_RECONCILE_HALTED
+  uint64 effective = 1;          // V2: CONVERGED
+  uint64 in_progress = 2;        // V2: PENDING
+  uint64 failed = 3;             // V2: ERROR
+  uint64 drift_or_conflict = 4;  // Reserved / Fleet conflict bucket
   uint64 unassigned = 5;         // ACTIVE agents with no config assignment
 }
 
@@ -82,10 +90,10 @@ message GetInventorySummaryResponse {
   - `last_seen_at == nil && enrolled_at != nil && enrolled_at < cutoff24h`.
 - `recently_enrolled_24h`: count of Fleet-managed agents whose **latest** enrollment timestamp (`enrolled_at`) satisfies `enrolled_at >= cutoff24h`.
 - `by_config_state` (scoped to `ACTIVE` agents; sum MUST equal `by_status.active`):
-  - `effective`: `EFFECTIVE`
-  - `in_progress`: `DESIRED | RECEIVED | APPLYING | APPLIED`
-  - `failed`: `FAILED`
-  - `drift_or_conflict`: `CONFLICT | DRIFT_RECONCILE_HALTED`
+  - `effective`: V2 `CONVERGED`
+  - `in_progress`: V2 `PENDING`
+  - `failed`: V2 `ERROR`
+  - `drift_or_conflict`: reserved / Fleet conflict bucket (0 under standard V2 3-state assignments)
   - `unassigned`: `ACTIVE` agents with no rollout assignment document (or `UNSPECIFIED`).
 
 ### 3.2 Persistence, Aggregation & Indexes
@@ -99,5 +107,5 @@ message GetInventorySummaryResponse {
 1. Empty database returns all zeros and valid `generated_at` without error.
 2. Exact 24h boundary tests (`last_seen_at` at `now - 23h59m` vs `now - 24h01m`; missing `last_seen_at` with `enrolled_at` at `now - 1h` vs `now - 25h`).
 3. Re-enrollment updates `enrolled_at` to the latest enrollment timestamp and increments `recently_enrolled_24h`.
-4. All 8 `AssignmentState` values plus absent assignment map into `by_config_state` summing to `by_status.active`.
+4. All V2 `AssignmentState` values (`PENDING`, `CONVERGED`, `ERROR`, `UNSPECIFIED`) plus absent assignment map into `by_config_state` summing to `by_status.active`.
 5. `REVOKED` and `UNKNOWN` agents are excluded from `active_nodes`, `stale_agents_24h`, connectivity counts, and `by_config_state`.
