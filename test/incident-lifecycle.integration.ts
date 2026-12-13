@@ -1,3 +1,4 @@
+import './setup-mongodb-test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -30,6 +31,7 @@ function prepareTestEnv(): {
   const sreAgentToken =
     process.env.MONITORING_SRE_AGENT_TOKEN ?? 'phase2-e2e-sre-agent-token-01';
 
+  delete process.env.NATS_URL;
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = mongo.uri;
   process.env.MONGODB_DB_NAME = mongo.dbName;

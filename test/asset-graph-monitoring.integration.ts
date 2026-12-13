@@ -1,3 +1,4 @@
+import './setup-mongodb-test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -24,6 +25,7 @@ function prepareTestEnv(): string {
     process.env.MONITORING_GRAFANA_WEBHOOK_TOKEN ??
     'slice1-e2e-grafana-webhook-token-01';
 
+  delete process.env.NATS_URL;
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = mongo.uri;
   process.env.MONGODB_DB_NAME = mongo.dbName;
