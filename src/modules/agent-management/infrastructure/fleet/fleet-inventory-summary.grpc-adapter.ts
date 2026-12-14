@@ -1,4 +1,8 @@
 import type { OnModuleDestroy } from '@nestjs/common';
+import {
+  FleetServiceClient,
+  type GetInventorySummaryResponse,
+} from '@/generated/arimms/fleet/v1/fleet';
 import { FleetProtocolError } from '../../application/ports/fleet/fleet-errors';
 import type {
   FleetInventorySummaryPort,
@@ -6,15 +10,10 @@ import type {
 } from '../../application/ports/fleet/fleet-inventory-summary.port';
 import type { FleetActorContext } from '../../application/ports/fleet/fleet.types';
 import { FleetGrpcClient } from './fleet-grpc-client';
-import {
-  FleetInventorySummaryGrpcClient,
-  type FleetInventorySummaryGrpcStub,
-  type GetInventorySummaryProtoResponse,
-} from './fleet-inventory-summary.grpc-codec';
 
 export type InventorySummaryRpcStub = {
   close(): void;
-  getInventorySummary: FleetInventorySummaryGrpcStub['getInventorySummary'];
+  getInventorySummary: FleetServiceClient['getInventorySummary'];
 };
 
 export class FleetInventorySummaryGrpcAdapter
@@ -29,8 +28,7 @@ export class FleetInventorySummaryGrpcAdapter
     this.stub =
       stub ??
       client.createServiceClient(
-        (target, creds, opts) =>
-          new FleetInventorySummaryGrpcClient(target, creds, opts),
+        (target, creds, opts) => new FleetServiceClient(target, creds, opts),
       );
   }
 
@@ -43,7 +41,7 @@ export class FleetInventorySummaryGrpcAdapter
   ): Promise<FleetInventorySummarySnapshot> {
     const res = await this.client.invokeGateway<
       InventorySummaryRpcStub,
-      GetInventorySummaryProtoResponse
+      GetInventorySummaryResponse
     >(
       this.stub,
       (stub, md, opts, cb) => stub.getInventorySummary({}, md, opts, cb),
@@ -54,71 +52,79 @@ export class FleetInventorySummaryGrpcAdapter
 }
 
 function mapAndValidateSummary(
-  res: GetInventorySummaryProtoResponse,
+  res: GetInventorySummaryResponse,
 ): FleetInventorySummarySnapshot {
   if (
     !(res.generatedAt instanceof Date) ||
     !Number.isFinite(res.generatedAt.getTime()) ||
-    !res.byStatus ||
-    !res.byConfigState
+    !res.lifecycle?.byTrustStatus ||
+    !res.connectivity?.byStatus ||
+    !res.configuration?.byState
   ) {
     throw new FleetProtocolError();
   }
 
-  const totalAgents = parseNonNegativeSafeInt(res.totalAgents);
-  const activeNodes = parseNonNegativeSafeInt(res.activeNodes);
-  const onlineActiveAgents = parseNonNegativeSafeInt(res.onlineActiveAgents);
-  const offlineActiveAgents = parseNonNegativeSafeInt(res.offlineActiveAgents);
-  const unknownConnectivityActiveAgents = parseNonNegativeSafeInt(
-    res.unknownConnectivityActiveAgents,
+  const totalAgents = parseNonNegativeSafeInt(res.lifecycle.totalAgents);
+  const activeNodes = parseNonNegativeSafeInt(res.lifecycle.activeNodes);
+  const recentlyEnrolled24h = parseNonNegativeSafeInt(
+    res.lifecycle.recentlyEnrolled24h,
   );
-  const staleAgents24h = parseNonNegativeSafeInt(res.staleAgents24h);
-  const recentlyEnrolled24h = parseNonNegativeSafeInt(res.recentlyEnrolled24h);
+  const byTrustStatus = {
+    active: parseNonNegativeSafeInt(res.lifecycle.byTrustStatus.active),
+    revoked: parseNonNegativeSafeInt(res.lifecycle.byTrustStatus.revoked),
+  };
 
   const byStatus = {
-    active: parseNonNegativeSafeInt(res.byStatus.active),
-    revoked: parseNonNegativeSafeInt(res.byStatus.revoked),
-    unknown: parseNonNegativeSafeInt(res.byStatus.unknown),
+    online: parseNonNegativeSafeInt(res.connectivity.byStatus.online),
+    offline: parseNonNegativeSafeInt(res.connectivity.byStatus.offline),
+  };
+  const stale24h = parseNonNegativeSafeInt(res.connectivity.stale24h);
+  const rawRate = res.connectivity.onlineRate;
+  if (!Number.isFinite(rawRate) || rawRate < 0 || rawRate > 1) {
+    throw new FleetProtocolError();
+  }
+
+  const byState = {
+    converged: parseNonNegativeSafeInt(res.configuration.byState.converged),
+    pending: parseNonNegativeSafeInt(res.configuration.byState.pending),
+    error: parseNonNegativeSafeInt(res.configuration.byState.error),
+    unassigned: parseNonNegativeSafeInt(res.configuration.byState.unassigned),
   };
 
-  const byConfigState = {
-    effective: parseNonNegativeSafeInt(res.byConfigState.effective),
-    inProgress: parseNonNegativeSafeInt(res.byConfigState.inProgress),
-    failed: parseNonNegativeSafeInt(res.byConfigState.failed),
-    driftOrConflict: parseNonNegativeSafeInt(res.byConfigState.driftOrConflict),
-    unassigned: parseNonNegativeSafeInt(res.byConfigState.unassigned),
-  };
+  const expectedOnlineRate =
+    byTrustStatus.active > 0
+      ? Number((byStatus.online / byTrustStatus.active).toFixed(4))
+      : 0;
 
   if (
-    byStatus.active + byStatus.revoked + byStatus.unknown !== totalAgents ||
-    onlineActiveAgents +
-      offlineActiveAgents +
-      unknownConnectivityActiveAgents !==
-      byStatus.active ||
-    byConfigState.effective +
-      byConfigState.inProgress +
-      byConfigState.failed +
-      byConfigState.driftOrConflict +
-      byConfigState.unassigned !==
-      byStatus.active ||
-    activeNodes > byStatus.active ||
-    staleAgents24h > byStatus.active ||
-    recentlyEnrolled24h > totalAgents
+    byTrustStatus.active + byTrustStatus.revoked !== totalAgents ||
+    byStatus.online + byStatus.offline !== byTrustStatus.active ||
+    byState.converged + byState.pending + byState.error + byState.unassigned !==
+      byTrustStatus.active ||
+    activeNodes > byTrustStatus.active ||
+    stale24h > byStatus.offline ||
+    recentlyEnrolled24h > totalAgents ||
+    Math.abs(rawRate - expectedOnlineRate) > 1e-6
   ) {
     throw new FleetProtocolError();
   }
 
   return {
     generatedAt: res.generatedAt,
-    totalAgents,
-    activeNodes,
-    onlineActiveAgents,
-    offlineActiveAgents,
-    unknownConnectivityActiveAgents,
-    staleAgents24h,
-    recentlyEnrolled24h,
-    byStatus,
-    byConfigState,
+    lifecycle: {
+      totalAgents,
+      activeNodes,
+      recentlyEnrolled24h,
+      byTrustStatus,
+    },
+    connectivity: {
+      byStatus,
+      onlineRate: expectedOnlineRate,
+      stale24h,
+    },
+    configuration: {
+      byState,
+    },
   };
 }
 

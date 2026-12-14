@@ -58,7 +58,7 @@ describe('FleetGrpcClient mTLS integration', () => {
       listAgents: (_call, cb) => cb(null, { items: [] }),
       getActiveAgentByNode: (_call, cb) => cb(null, {}),
       revokeAgent: (_call, cb) => cb(null, {}),
-      getInventorySummary: (_call, cb) => cb(null, {} as never),
+      getInventorySummary: (_call, cb) => cb(null, {}),
     };
     grpcServer.addService(FleetServiceService, handlers);
 

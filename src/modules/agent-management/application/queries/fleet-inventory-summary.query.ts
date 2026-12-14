@@ -3,25 +3,30 @@ import type { FleetActorContext } from '../ports/fleet/fleet.types';
 
 export interface FleetInventorySummaryView {
   readonly generated_at: string;
-  readonly total_agents: number;
-  readonly active_nodes: number;
-  readonly online_active_agents: number;
-  readonly offline_active_agents: number;
-  readonly unknown_connectivity_active_agents: number;
-  readonly active_online_rate: number;
-  readonly stale_agents_24h: number;
-  readonly recently_enrolled_24h: number;
-  readonly by_status: {
-    readonly ACTIVE: number;
-    readonly REVOKED: number;
-    readonly UNKNOWN: number;
+  readonly lifecycle: {
+    readonly total_agents: number;
+    readonly active_nodes: number;
+    readonly recently_enrolled_24h: number;
+    readonly by_trust_status: {
+      readonly ACTIVE: number;
+      readonly REVOKED: number;
+    };
   };
-  readonly by_config_state: {
-    readonly EFFECTIVE: number;
-    readonly IN_PROGRESS: number;
-    readonly FAILED: number;
-    readonly DRIFT_OR_CONFLICT: number;
-    readonly UNASSIGNED: number;
+  readonly connectivity: {
+    readonly by_status: {
+      readonly ONLINE: number;
+      readonly OFFLINE: number;
+    };
+    readonly online_rate: number;
+    readonly stale_24h: number;
+  };
+  readonly configuration: {
+    readonly by_state: {
+      readonly CONVERGED: number;
+      readonly PENDING: number;
+      readonly ERROR: number;
+      readonly UNASSIGNED: number;
+    };
   };
 }
 
@@ -30,34 +35,40 @@ export class GetFleetInventorySummaryUseCase {
 
   async execute(actor: FleetActorContext): Promise<FleetInventorySummaryView> {
     const snapshot = await this.summaryPort.getSummary(actor);
-    const activeTotal = snapshot.byStatus.active;
-    const activeOnlineRate =
+    const activeTotal = snapshot.lifecycle.byTrustStatus.active;
+    const onlineRate =
       activeTotal > 0
-        ? Number((snapshot.onlineActiveAgents / activeTotal).toFixed(4))
+        ? Number(
+            (snapshot.connectivity.byStatus.online / activeTotal).toFixed(4),
+          )
         : 0;
 
     return {
       generated_at: snapshot.generatedAt.toISOString(),
-      total_agents: snapshot.totalAgents,
-      active_nodes: snapshot.activeNodes,
-      online_active_agents: snapshot.onlineActiveAgents,
-      offline_active_agents: snapshot.offlineActiveAgents,
-      unknown_connectivity_active_agents:
-        snapshot.unknownConnectivityActiveAgents,
-      active_online_rate: activeOnlineRate,
-      stale_agents_24h: snapshot.staleAgents24h,
-      recently_enrolled_24h: snapshot.recentlyEnrolled24h,
-      by_status: {
-        ACTIVE: snapshot.byStatus.active,
-        REVOKED: snapshot.byStatus.revoked,
-        UNKNOWN: snapshot.byStatus.unknown,
+      lifecycle: {
+        total_agents: snapshot.lifecycle.totalAgents,
+        active_nodes: snapshot.lifecycle.activeNodes,
+        recently_enrolled_24h: snapshot.lifecycle.recentlyEnrolled24h,
+        by_trust_status: {
+          ACTIVE: snapshot.lifecycle.byTrustStatus.active,
+          REVOKED: snapshot.lifecycle.byTrustStatus.revoked,
+        },
       },
-      by_config_state: {
-        EFFECTIVE: snapshot.byConfigState.effective,
-        IN_PROGRESS: snapshot.byConfigState.inProgress,
-        FAILED: snapshot.byConfigState.failed,
-        DRIFT_OR_CONFLICT: snapshot.byConfigState.driftOrConflict,
-        UNASSIGNED: snapshot.byConfigState.unassigned,
+      connectivity: {
+        by_status: {
+          ONLINE: snapshot.connectivity.byStatus.online,
+          OFFLINE: snapshot.connectivity.byStatus.offline,
+        },
+        online_rate: onlineRate,
+        stale_24h: snapshot.connectivity.stale24h,
+      },
+      configuration: {
+        by_state: {
+          CONVERGED: snapshot.configuration.byState.converged,
+          PENDING: snapshot.configuration.byState.pending,
+          ERROR: snapshot.configuration.byState.error,
+          UNASSIGNED: snapshot.configuration.byState.unassigned,
+        },
       },
     };
   }
