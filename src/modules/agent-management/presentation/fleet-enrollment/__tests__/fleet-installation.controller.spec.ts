@@ -27,7 +27,24 @@ describe('FleetInstallationController', () => {
   });
 
   it('delegates summary to GetFleetInventorySummaryUseCase and maps FleetUnavailableError to 503', async () => {
-    const execute = jest.fn().mockResolvedValueOnce({ total_agents: 1 });
+    const sample = {
+      generated_at: '2026-12-14T04:18:00.000Z',
+      lifecycle: {
+        total_agents: 1,
+        active_nodes: 1,
+        recently_enrolled_24h: 1,
+        by_trust_status: { ACTIVE: 1, REVOKED: 0 },
+      },
+      connectivity: {
+        by_status: { ONLINE: 1, OFFLINE: 0 },
+        online_rate: 1,
+        stale_24h: 0,
+      },
+      configuration: {
+        by_state: { CONVERGED: 1, PENDING: 0, ERROR: 0, UNASSIGNED: 0 },
+      },
+    };
+    const execute = jest.fn().mockResolvedValueOnce(sample);
     const controller = new FleetInstallationController(
       {} as never,
       { execute } as never,
@@ -36,7 +53,7 @@ describe('FleetInstallationController', () => {
 
     await expect(
       controller.summary(principal, { id: 'req-1' }),
-    ).resolves.toEqual({ total_agents: 1 });
+    ).resolves.toEqual(sample);
 
     execute.mockRejectedValueOnce(new FleetUnavailableError(false));
     await expect(

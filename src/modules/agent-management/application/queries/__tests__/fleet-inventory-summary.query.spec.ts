@@ -3,73 +3,74 @@ import { GetFleetInventorySummaryUseCase } from '../fleet-inventory-summary.quer
 describe('GetFleetInventorySummaryUseCase', () => {
   const actor = { actorId: 'user-1', requestId: 'req-1' };
 
-  it('returns active_online_rate = 0 when total active agents is 0', async () => {
+  it('returns connectivity.online_rate = 0 when ACTIVE agents is 0', async () => {
     const query = new GetFleetInventorySummaryUseCase({
       getSummary: jest.fn().mockResolvedValue({
-        generatedAt: new Date('2026-12-10T07:30:00.000Z'),
-        totalAgents: 2,
-        activeNodes: 0,
-        onlineActiveAgents: 0,
-        offlineActiveAgents: 0,
-        unknownConnectivityActiveAgents: 0,
-        staleAgents24h: 0,
-        recentlyEnrolled24h: 0,
-        byStatus: { active: 0, revoked: 2, unknown: 0 },
-        byConfigState: {
-          effective: 0,
-          inProgress: 0,
-          failed: 0,
-          driftOrConflict: 0,
-          unassigned: 0,
+        generatedAt: new Date('2026-12-14T04:18:00.000Z'),
+        lifecycle: {
+          totalAgents: 2,
+          activeNodes: 0,
+          recentlyEnrolled24h: 0,
+          byTrustStatus: { active: 0, revoked: 2 },
+        },
+        connectivity: {
+          byStatus: { online: 0, offline: 0 },
+          onlineRate: 0,
+          stale24h: 0,
+        },
+        configuration: {
+          byState: { converged: 0, pending: 0, error: 0, unassigned: 0 },
         },
       }),
     });
 
     await expect(query.execute(actor)).resolves.toMatchObject({
-      active_online_rate: 0,
-      by_status: { ACTIVE: 0, REVOKED: 2, UNKNOWN: 0 },
+      lifecycle: { by_trust_status: { ACTIVE: 0, REVOKED: 2 } },
+      connectivity: { online_rate: 0 },
     });
   });
 
-  it('computes active_online_rate and maps snake_case DTO fields', async () => {
+  it('rounds connectivity.online_rate to 4 decimal places and maps nested V2 shape', async () => {
     const query = new GetFleetInventorySummaryUseCase({
       getSummary: jest.fn().mockResolvedValue({
-        generatedAt: new Date('2026-12-10T07:30:00.000Z'),
-        totalAgents: 120,
-        activeNodes: 98,
-        onlineActiveAgents: 90,
-        offlineActiveAgents: 6,
-        unknownConnectivityActiveAgents: 2,
-        staleAgents24h: 5,
-        recentlyEnrolled24h: 12,
-        byStatus: { active: 98, revoked: 20, unknown: 2 },
-        byConfigState: {
-          effective: 80,
-          inProgress: 10,
-          failed: 2,
-          driftOrConflict: 1,
-          unassigned: 5,
+        generatedAt: new Date('2026-12-14T04:18:00.000Z'),
+        lifecycle: {
+          totalAgents: 11,
+          activeNodes: 9,
+          recentlyEnrolled24h: 4,
+          byTrustStatus: { active: 9, revoked: 2 },
+        },
+        connectivity: {
+          byStatus: { online: 3, offline: 6 },
+          onlineRate: 0.3333,
+          stale24h: 2,
+        },
+        configuration: {
+          byState: { converged: 5, pending: 2, error: 1, unassigned: 1 },
         },
       }),
     });
 
     await expect(query.execute(actor)).resolves.toEqual({
-      generated_at: '2026-12-10T07:30:00.000Z',
-      total_agents: 120,
-      active_nodes: 98,
-      online_active_agents: 90,
-      offline_active_agents: 6,
-      unknown_connectivity_active_agents: 2,
-      active_online_rate: 0.9184,
-      stale_agents_24h: 5,
-      recently_enrolled_24h: 12,
-      by_status: { ACTIVE: 98, REVOKED: 20, UNKNOWN: 2 },
-      by_config_state: {
-        EFFECTIVE: 80,
-        IN_PROGRESS: 10,
-        FAILED: 2,
-        DRIFT_OR_CONFLICT: 1,
-        UNASSIGNED: 5,
+      generated_at: '2026-12-14T04:18:00.000Z',
+      lifecycle: {
+        total_agents: 11,
+        active_nodes: 9,
+        recently_enrolled_24h: 4,
+        by_trust_status: { ACTIVE: 9, REVOKED: 2 },
+      },
+      connectivity: {
+        by_status: { ONLINE: 3, OFFLINE: 6 },
+        online_rate: 0.3333,
+        stale_24h: 2,
+      },
+      configuration: {
+        by_state: {
+          CONVERGED: 5,
+          PENDING: 2,
+          ERROR: 1,
+          UNASSIGNED: 1,
+        },
       },
     });
   });

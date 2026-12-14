@@ -213,8 +213,9 @@ paths:
       operationId: getFleetInventorySummary
       summary: Get Fleet-managed Agent inventory summary
       description: >-
-        Returns an on-demand summary of Fleet-managed Agents (excluding legacy bindings),
-        including trust status, connectivity, 24h staleness, recent enrollment, and rollout config state counts.
+        Returns an on-demand executive dashboard summary of Fleet-managed Agents
+        grouped by lifecycle, connectivity (with online_rate rounded to 4 decimal places),
+        and V2 configuration convergence state.
       x-required-permissions: [fleet:read]
       responses:
         '200':
@@ -227,44 +228,69 @@ paths:
                 properties:
                   data:
                     type: object
+                    additionalProperties: false
                     required:
                       - generated_at
-                      - total_agents
-                      - active_nodes
-                      - online_active_agents
-                      - offline_active_agents
-                      - unknown_connectivity_active_agents
-                      - active_online_rate
-                      - stale_agents_24h
-                      - recently_enrolled_24h
-                      - by_status
-                      - by_config_state
+                      - lifecycle
+                      - connectivity
+                      - configuration
                     properties:
                       generated_at: { type: string, format: date-time }
-                      total_agents: { type: integer, minimum: 0 }
-                      active_nodes: { type: integer, minimum: 0 }
-                      online_active_agents: { type: integer, minimum: 0 }
-                      offline_active_agents: { type: integer, minimum: 0 }
-                      unknown_connectivity_active_agents: { type: integer, minimum: 0 }
-                      active_online_rate: { type: number, minimum: 0, maximum: 1 }
-                      stale_agents_24h: { type: integer, minimum: 0 }
-                      recently_enrolled_24h: { type: integer, minimum: 0 }
-                      by_status:
+                      lifecycle:
                         type: object
-                        required: [ACTIVE, REVOKED, UNKNOWN]
+                        additionalProperties: false
+                        required:
+                          - total_agents
+                          - active_nodes
+                          - recently_enrolled_24h
+                          - by_trust_status
                         properties:
-                          ACTIVE: { type: integer, minimum: 0 }
-                          REVOKED: { type: integer, minimum: 0 }
-                          UNKNOWN: { type: integer, minimum: 0 }
-                      by_config_state:
+                          total_agents: { type: integer, minimum: 0 }
+                          active_nodes: { type: integer, minimum: 0 }
+                          recently_enrolled_24h: { type: integer, minimum: 0 }
+                          by_trust_status:
+                            type: object
+                            additionalProperties: false
+                            required: [ACTIVE, REVOKED]
+                            properties:
+                              ACTIVE: { type: integer, minimum: 0 }
+                              REVOKED: { type: integer, minimum: 0 }
+                      connectivity:
                         type: object
-                        required: [EFFECTIVE, IN_PROGRESS, FAILED, DRIFT_OR_CONFLICT, UNASSIGNED]
+                        additionalProperties: false
+                        required:
+                          - by_status
+                          - online_rate
+                          - stale_24h
                         properties:
-                          EFFECTIVE: { type: integer, minimum: 0 }
-                          IN_PROGRESS: { type: integer, minimum: 0 }
-                          FAILED: { type: integer, minimum: 0 }
-                          DRIFT_OR_CONFLICT: { type: integer, minimum: 0 }
-                          UNASSIGNED: { type: integer, minimum: 0 }
+                          by_status:
+                            type: object
+                            additionalProperties: false
+                            required: [ONLINE, OFFLINE]
+                            properties:
+                              ONLINE: { type: integer, minimum: 0 }
+                              OFFLINE: { type: integer, minimum: 0 }
+                          online_rate:
+                            type: number
+                            minimum: 0
+                            maximum: 1
+                            description: Ratio ONLINE / ACTIVE rounded to 4 decimal places (0 when ACTIVE == 0).
+                          stale_24h: { type: integer, minimum: 0 }
+                      configuration:
+                        type: object
+                        additionalProperties: false
+                        required:
+                          - by_state
+                        properties:
+                          by_state:
+                            type: object
+                            additionalProperties: false
+                            required: [CONVERGED, PENDING, ERROR, UNASSIGNED]
+                            properties:
+                              CONVERGED: { type: integer, minimum: 0 }
+                              PENDING: { type: integer, minimum: 0 }
+                              ERROR: { type: integer, minimum: 0 }
+                              UNASSIGNED: { type: integer, minimum: 0 }
                   meta: { $ref: '#/components/schemas/Meta' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }

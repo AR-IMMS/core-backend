@@ -235,28 +235,43 @@ export interface GetInventorySummaryRequest {}
 export interface TrustStatusCounts {
   active: string;
   revoked: string;
-  unknown: string;
+}
+
+export interface ConnectivityStatusCounts {
+  online: string;
+  offline: string;
 }
 
 export interface ConfigStateCounts {
-  effective: string;
-  inProgress: string;
-  failed: string;
-  driftOrConflict: string;
   unassigned: string;
+  converged: string;
+  pending: string;
+  error: string;
+}
+
+export interface LifecycleSummary {
+  totalAgents: string;
+  activeNodes: string;
+  recentlyEnrolled24h: string;
+  byTrustStatus?: TrustStatusCounts | undefined;
+}
+
+export interface ConnectivitySummary {
+  byStatus?: ConnectivityStatusCounts | undefined;
+  /** Ratio ONLINE / ACTIVE rounded to 4 decimal places (0.0 when ACTIVE == 0). */
+  onlineRate: number;
+  stale24h: string;
+}
+
+export interface ConfigurationSummary {
+  byState?: ConfigStateCounts | undefined;
 }
 
 export interface GetInventorySummaryResponse {
   generatedAt?: Date | undefined;
-  totalAgents: string;
-  activeNodes: string;
-  onlineActiveAgents: string;
-  offlineActiveAgents: string;
-  unknownConnectivityActiveAgents: string;
-  staleAgents24h: string;
-  recentlyEnrolled24h: string;
-  byStatus?: TrustStatusCounts | undefined;
-  byConfigState?: ConfigStateCounts | undefined;
+  lifecycle?: LifecycleSummary | undefined;
+  connectivity?: ConnectivitySummary | undefined;
+  configuration?: ConfigurationSummary | undefined;
 }
 
 function createBaseCreateInvitationRequest(): CreateInvitationRequest {
@@ -1549,7 +1564,7 @@ export const GetInventorySummaryRequest: MessageFns<GetInventorySummaryRequest> 
   };
 
 function createBaseTrustStatusCounts(): TrustStatusCounts {
-  return { active: '0', revoked: '0', unknown: '0' };
+  return { active: '0', revoked: '0' };
 }
 
 export const TrustStatusCounts: MessageFns<TrustStatusCounts> = {
@@ -1562,9 +1577,6 @@ export const TrustStatusCounts: MessageFns<TrustStatusCounts> = {
     }
     if (message.revoked !== '0') {
       writer.uint32(16).uint64(message.revoked);
-    }
-    if (message.unknown !== '0') {
-      writer.uint32(24).uint64(message.unknown);
     }
     return writer;
   },
@@ -1593,14 +1605,6 @@ export const TrustStatusCounts: MessageFns<TrustStatusCounts> = {
           message.revoked = reader.uint64().toString();
           continue;
         }
-        case 3: {
-          if (tag !== 24) {
-            break;
-          }
-
-          message.unknown = reader.uint64().toString();
-          continue;
-        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1614,7 +1618,6 @@ export const TrustStatusCounts: MessageFns<TrustStatusCounts> = {
     return {
       active: isSet(object.active) ? globalThis.String(object.active) : '0',
       revoked: isSet(object.revoked) ? globalThis.String(object.revoked) : '0',
-      unknown: isSet(object.unknown) ? globalThis.String(object.unknown) : '0',
     };
   },
 
@@ -1625,9 +1628,6 @@ export const TrustStatusCounts: MessageFns<TrustStatusCounts> = {
     }
     if (message.revoked !== '0') {
       obj.revoked = message.revoked;
-    }
-    if (message.unknown !== '0') {
-      obj.unknown = message.unknown;
     }
     return obj;
   },
@@ -1643,19 +1643,99 @@ export const TrustStatusCounts: MessageFns<TrustStatusCounts> = {
     const message = createBaseTrustStatusCounts();
     message.active = object.active ?? '0';
     message.revoked = object.revoked ?? '0';
-    message.unknown = object.unknown ?? '0';
+    return message;
+  },
+};
+
+function createBaseConnectivityStatusCounts(): ConnectivityStatusCounts {
+  return { online: '0', offline: '0' };
+}
+
+export const ConnectivityStatusCounts: MessageFns<ConnectivityStatusCounts> = {
+  encode(
+    message: ConnectivityStatusCounts,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.online !== '0') {
+      writer.uint32(8).uint64(message.online);
+    }
+    if (message.offline !== '0') {
+      writer.uint32(16).uint64(message.offline);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ConnectivityStatusCounts {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseConnectivityStatusCounts();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.online = reader.uint64().toString();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.offline = reader.uint64().toString();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ConnectivityStatusCounts {
+    return {
+      online: isSet(object.online) ? globalThis.String(object.online) : '0',
+      offline: isSet(object.offline) ? globalThis.String(object.offline) : '0',
+    };
+  },
+
+  toJSON(message: ConnectivityStatusCounts): unknown {
+    const obj: any = {};
+    if (message.online !== '0') {
+      obj.online = message.online;
+    }
+    if (message.offline !== '0') {
+      obj.offline = message.offline;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ConnectivityStatusCounts>, I>>(
+    base?: I,
+  ): ConnectivityStatusCounts {
+    return ConnectivityStatusCounts.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ConnectivityStatusCounts>, I>>(
+    object: I,
+  ): ConnectivityStatusCounts {
+    const message = createBaseConnectivityStatusCounts();
+    message.online = object.online ?? '0';
+    message.offline = object.offline ?? '0';
     return message;
   },
 };
 
 function createBaseConfigStateCounts(): ConfigStateCounts {
-  return {
-    effective: '0',
-    inProgress: '0',
-    failed: '0',
-    driftOrConflict: '0',
-    unassigned: '0',
-  };
+  return { unassigned: '0', converged: '0', pending: '0', error: '0' };
 }
 
 export const ConfigStateCounts: MessageFns<ConfigStateCounts> = {
@@ -1663,20 +1743,17 @@ export const ConfigStateCounts: MessageFns<ConfigStateCounts> = {
     message: ConfigStateCounts,
     writer: BinaryWriter = new BinaryWriter(),
   ): BinaryWriter {
-    if (message.effective !== '0') {
-      writer.uint32(8).uint64(message.effective);
-    }
-    if (message.inProgress !== '0') {
-      writer.uint32(16).uint64(message.inProgress);
-    }
-    if (message.failed !== '0') {
-      writer.uint32(24).uint64(message.failed);
-    }
-    if (message.driftOrConflict !== '0') {
-      writer.uint32(32).uint64(message.driftOrConflict);
-    }
     if (message.unassigned !== '0') {
       writer.uint32(40).uint64(message.unassigned);
+    }
+    if (message.converged !== '0') {
+      writer.uint32(48).uint64(message.converged);
+    }
+    if (message.pending !== '0') {
+      writer.uint32(56).uint64(message.pending);
+    }
+    if (message.error !== '0') {
+      writer.uint32(64).uint64(message.error);
     }
     return writer;
   },
@@ -1689,44 +1766,36 @@ export const ConfigStateCounts: MessageFns<ConfigStateCounts> = {
     while (reader.pos < end) {
       const tag = reader.uint32();
       switch (tag >>> 3) {
-        case 1: {
-          if (tag !== 8) {
-            break;
-          }
-
-          message.effective = reader.uint64().toString();
-          continue;
-        }
-        case 2: {
-          if (tag !== 16) {
-            break;
-          }
-
-          message.inProgress = reader.uint64().toString();
-          continue;
-        }
-        case 3: {
-          if (tag !== 24) {
-            break;
-          }
-
-          message.failed = reader.uint64().toString();
-          continue;
-        }
-        case 4: {
-          if (tag !== 32) {
-            break;
-          }
-
-          message.driftOrConflict = reader.uint64().toString();
-          continue;
-        }
         case 5: {
           if (tag !== 40) {
             break;
           }
 
           message.unassigned = reader.uint64().toString();
+          continue;
+        }
+        case 6: {
+          if (tag !== 48) {
+            break;
+          }
+
+          message.converged = reader.uint64().toString();
+          continue;
+        }
+        case 7: {
+          if (tag !== 56) {
+            break;
+          }
+
+          message.pending = reader.uint64().toString();
+          continue;
+        }
+        case 8: {
+          if (tag !== 64) {
+            break;
+          }
+
+          message.error = reader.uint64().toString();
           continue;
         }
       }
@@ -1740,38 +1809,30 @@ export const ConfigStateCounts: MessageFns<ConfigStateCounts> = {
 
   fromJSON(object: any): ConfigStateCounts {
     return {
-      effective: isSet(object.effective)
-        ? globalThis.String(object.effective)
-        : '0',
-      inProgress: isSet(object.inProgress)
-        ? globalThis.String(object.inProgress)
-        : '0',
-      failed: isSet(object.failed) ? globalThis.String(object.failed) : '0',
-      driftOrConflict: isSet(object.driftOrConflict)
-        ? globalThis.String(object.driftOrConflict)
-        : '0',
       unassigned: isSet(object.unassigned)
         ? globalThis.String(object.unassigned)
         : '0',
+      converged: isSet(object.converged)
+        ? globalThis.String(object.converged)
+        : '0',
+      pending: isSet(object.pending) ? globalThis.String(object.pending) : '0',
+      error: isSet(object.error) ? globalThis.String(object.error) : '0',
     };
   },
 
   toJSON(message: ConfigStateCounts): unknown {
     const obj: any = {};
-    if (message.effective !== '0') {
-      obj.effective = message.effective;
-    }
-    if (message.inProgress !== '0') {
-      obj.inProgress = message.inProgress;
-    }
-    if (message.failed !== '0') {
-      obj.failed = message.failed;
-    }
-    if (message.driftOrConflict !== '0') {
-      obj.driftOrConflict = message.driftOrConflict;
-    }
     if (message.unassigned !== '0') {
       obj.unassigned = message.unassigned;
+    }
+    if (message.converged !== '0') {
+      obj.converged = message.converged;
+    }
+    if (message.pending !== '0') {
+      obj.pending = message.pending;
+    }
+    if (message.error !== '0') {
+      obj.error = message.error;
     }
     return obj;
   },
@@ -1785,11 +1846,345 @@ export const ConfigStateCounts: MessageFns<ConfigStateCounts> = {
     object: I,
   ): ConfigStateCounts {
     const message = createBaseConfigStateCounts();
-    message.effective = object.effective ?? '0';
-    message.inProgress = object.inProgress ?? '0';
-    message.failed = object.failed ?? '0';
-    message.driftOrConflict = object.driftOrConflict ?? '0';
     message.unassigned = object.unassigned ?? '0';
+    message.converged = object.converged ?? '0';
+    message.pending = object.pending ?? '0';
+    message.error = object.error ?? '0';
+    return message;
+  },
+};
+
+function createBaseLifecycleSummary(): LifecycleSummary {
+  return {
+    totalAgents: '0',
+    activeNodes: '0',
+    recentlyEnrolled24h: '0',
+    byTrustStatus: undefined,
+  };
+}
+
+export const LifecycleSummary: MessageFns<LifecycleSummary> = {
+  encode(
+    message: LifecycleSummary,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.totalAgents !== '0') {
+      writer.uint32(8).uint64(message.totalAgents);
+    }
+    if (message.activeNodes !== '0') {
+      writer.uint32(16).uint64(message.activeNodes);
+    }
+    if (message.recentlyEnrolled24h !== '0') {
+      writer.uint32(24).uint64(message.recentlyEnrolled24h);
+    }
+    if (message.byTrustStatus !== undefined) {
+      TrustStatusCounts.encode(
+        message.byTrustStatus,
+        writer.uint32(34).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): LifecycleSummary {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseLifecycleSummary();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.totalAgents = reader.uint64().toString();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.activeNodes = reader.uint64().toString();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.recentlyEnrolled24h = reader.uint64().toString();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.byTrustStatus = TrustStatusCounts.decode(
+            reader,
+            reader.uint32(),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): LifecycleSummary {
+    return {
+      totalAgents: isSet(object.totalAgents)
+        ? globalThis.String(object.totalAgents)
+        : '0',
+      activeNodes: isSet(object.activeNodes)
+        ? globalThis.String(object.activeNodes)
+        : '0',
+      recentlyEnrolled24h: isSet(object.recentlyEnrolled24h)
+        ? globalThis.String(object.recentlyEnrolled24h)
+        : '0',
+      byTrustStatus: isSet(object.byTrustStatus)
+        ? TrustStatusCounts.fromJSON(object.byTrustStatus)
+        : undefined,
+    };
+  },
+
+  toJSON(message: LifecycleSummary): unknown {
+    const obj: any = {};
+    if (message.totalAgents !== '0') {
+      obj.totalAgents = message.totalAgents;
+    }
+    if (message.activeNodes !== '0') {
+      obj.activeNodes = message.activeNodes;
+    }
+    if (message.recentlyEnrolled24h !== '0') {
+      obj.recentlyEnrolled24h = message.recentlyEnrolled24h;
+    }
+    if (message.byTrustStatus !== undefined) {
+      obj.byTrustStatus = TrustStatusCounts.toJSON(message.byTrustStatus);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<LifecycleSummary>, I>>(
+    base?: I,
+  ): LifecycleSummary {
+    return LifecycleSummary.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<LifecycleSummary>, I>>(
+    object: I,
+  ): LifecycleSummary {
+    const message = createBaseLifecycleSummary();
+    message.totalAgents = object.totalAgents ?? '0';
+    message.activeNodes = object.activeNodes ?? '0';
+    message.recentlyEnrolled24h = object.recentlyEnrolled24h ?? '0';
+    message.byTrustStatus =
+      object.byTrustStatus !== undefined && object.byTrustStatus !== null
+        ? TrustStatusCounts.fromPartial(object.byTrustStatus)
+        : undefined;
+    return message;
+  },
+};
+
+function createBaseConnectivitySummary(): ConnectivitySummary {
+  return { byStatus: undefined, onlineRate: 0, stale24h: '0' };
+}
+
+export const ConnectivitySummary: MessageFns<ConnectivitySummary> = {
+  encode(
+    message: ConnectivitySummary,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.byStatus !== undefined) {
+      ConnectivityStatusCounts.encode(
+        message.byStatus,
+        writer.uint32(10).fork(),
+      ).join();
+    }
+    if (message.onlineRate !== 0) {
+      writer.uint32(17).double(message.onlineRate);
+    }
+    if (message.stale24h !== '0') {
+      writer.uint32(24).uint64(message.stale24h);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ConnectivitySummary {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseConnectivitySummary();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.byStatus = ConnectivityStatusCounts.decode(
+            reader,
+            reader.uint32(),
+          );
+          continue;
+        }
+        case 2: {
+          if (tag !== 17) {
+            break;
+          }
+
+          message.onlineRate = reader.double();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.stale24h = reader.uint64().toString();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ConnectivitySummary {
+    return {
+      byStatus: isSet(object.byStatus)
+        ? ConnectivityStatusCounts.fromJSON(object.byStatus)
+        : undefined,
+      onlineRate: isSet(object.onlineRate)
+        ? globalThis.Number(object.onlineRate)
+        : 0,
+      stale24h: isSet(object.stale24h)
+        ? globalThis.String(object.stale24h)
+        : '0',
+    };
+  },
+
+  toJSON(message: ConnectivitySummary): unknown {
+    const obj: any = {};
+    if (message.byStatus !== undefined) {
+      obj.byStatus = ConnectivityStatusCounts.toJSON(message.byStatus);
+    }
+    if (message.onlineRate !== 0) {
+      obj.onlineRate = message.onlineRate;
+    }
+    if (message.stale24h !== '0') {
+      obj.stale24h = message.stale24h;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ConnectivitySummary>, I>>(
+    base?: I,
+  ): ConnectivitySummary {
+    return ConnectivitySummary.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ConnectivitySummary>, I>>(
+    object: I,
+  ): ConnectivitySummary {
+    const message = createBaseConnectivitySummary();
+    message.byStatus =
+      object.byStatus !== undefined && object.byStatus !== null
+        ? ConnectivityStatusCounts.fromPartial(object.byStatus)
+        : undefined;
+    message.onlineRate = object.onlineRate ?? 0;
+    message.stale24h = object.stale24h ?? '0';
+    return message;
+  },
+};
+
+function createBaseConfigurationSummary(): ConfigurationSummary {
+  return { byState: undefined };
+}
+
+export const ConfigurationSummary: MessageFns<ConfigurationSummary> = {
+  encode(
+    message: ConfigurationSummary,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.byState !== undefined) {
+      ConfigStateCounts.encode(
+        message.byState,
+        writer.uint32(10).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ConfigurationSummary {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseConfigurationSummary();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.byState = ConfigStateCounts.decode(reader, reader.uint32());
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ConfigurationSummary {
+    return {
+      byState: isSet(object.byState)
+        ? ConfigStateCounts.fromJSON(object.byState)
+        : undefined,
+    };
+  },
+
+  toJSON(message: ConfigurationSummary): unknown {
+    const obj: any = {};
+    if (message.byState !== undefined) {
+      obj.byState = ConfigStateCounts.toJSON(message.byState);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ConfigurationSummary>, I>>(
+    base?: I,
+  ): ConfigurationSummary {
+    return ConfigurationSummary.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ConfigurationSummary>, I>>(
+    object: I,
+  ): ConfigurationSummary {
+    const message = createBaseConfigurationSummary();
+    message.byState =
+      object.byState !== undefined && object.byState !== null
+        ? ConfigStateCounts.fromPartial(object.byState)
+        : undefined;
     return message;
   },
 };
@@ -1797,15 +2192,9 @@ export const ConfigStateCounts: MessageFns<ConfigStateCounts> = {
 function createBaseGetInventorySummaryResponse(): GetInventorySummaryResponse {
   return {
     generatedAt: undefined,
-    totalAgents: '0',
-    activeNodes: '0',
-    onlineActiveAgents: '0',
-    offlineActiveAgents: '0',
-    unknownConnectivityActiveAgents: '0',
-    staleAgents24h: '0',
-    recentlyEnrolled24h: '0',
-    byStatus: undefined,
-    byConfigState: undefined,
+    lifecycle: undefined,
+    connectivity: undefined,
+    configuration: undefined,
   };
 }
 
@@ -1821,37 +2210,22 @@ export const GetInventorySummaryResponse: MessageFns<GetInventorySummaryResponse
           writer.uint32(10).fork(),
         ).join();
       }
-      if (message.totalAgents !== '0') {
-        writer.uint32(16).uint64(message.totalAgents);
-      }
-      if (message.activeNodes !== '0') {
-        writer.uint32(24).uint64(message.activeNodes);
-      }
-      if (message.onlineActiveAgents !== '0') {
-        writer.uint32(32).uint64(message.onlineActiveAgents);
-      }
-      if (message.offlineActiveAgents !== '0') {
-        writer.uint32(40).uint64(message.offlineActiveAgents);
-      }
-      if (message.unknownConnectivityActiveAgents !== '0') {
-        writer.uint32(48).uint64(message.unknownConnectivityActiveAgents);
-      }
-      if (message.staleAgents24h !== '0') {
-        writer.uint32(56).uint64(message.staleAgents24h);
-      }
-      if (message.recentlyEnrolled24h !== '0') {
-        writer.uint32(64).uint64(message.recentlyEnrolled24h);
-      }
-      if (message.byStatus !== undefined) {
-        TrustStatusCounts.encode(
-          message.byStatus,
-          writer.uint32(74).fork(),
+      if (message.lifecycle !== undefined) {
+        LifecycleSummary.encode(
+          message.lifecycle,
+          writer.uint32(90).fork(),
         ).join();
       }
-      if (message.byConfigState !== undefined) {
-        ConfigStateCounts.encode(
-          message.byConfigState,
-          writer.uint32(82).fork(),
+      if (message.connectivity !== undefined) {
+        ConnectivitySummary.encode(
+          message.connectivity,
+          writer.uint32(98).fork(),
+        ).join();
+      }
+      if (message.configuration !== undefined) {
+        ConfigurationSummary.encode(
+          message.configuration,
+          writer.uint32(106).fork(),
         ).join();
       }
       return writer;
@@ -1878,81 +2252,34 @@ export const GetInventorySummaryResponse: MessageFns<GetInventorySummaryResponse
             );
             continue;
           }
-          case 2: {
-            if (tag !== 16) {
+          case 11: {
+            if (tag !== 90) {
               break;
             }
 
-            message.totalAgents = reader.uint64().toString();
-            continue;
-          }
-          case 3: {
-            if (tag !== 24) {
-              break;
-            }
-
-            message.activeNodes = reader.uint64().toString();
-            continue;
-          }
-          case 4: {
-            if (tag !== 32) {
-              break;
-            }
-
-            message.onlineActiveAgents = reader.uint64().toString();
-            continue;
-          }
-          case 5: {
-            if (tag !== 40) {
-              break;
-            }
-
-            message.offlineActiveAgents = reader.uint64().toString();
-            continue;
-          }
-          case 6: {
-            if (tag !== 48) {
-              break;
-            }
-
-            message.unknownConnectivityActiveAgents = reader
-              .uint64()
-              .toString();
-            continue;
-          }
-          case 7: {
-            if (tag !== 56) {
-              break;
-            }
-
-            message.staleAgents24h = reader.uint64().toString();
-            continue;
-          }
-          case 8: {
-            if (tag !== 64) {
-              break;
-            }
-
-            message.recentlyEnrolled24h = reader.uint64().toString();
-            continue;
-          }
-          case 9: {
-            if (tag !== 74) {
-              break;
-            }
-
-            message.byStatus = TrustStatusCounts.decode(
+            message.lifecycle = LifecycleSummary.decode(
               reader,
               reader.uint32(),
             );
             continue;
           }
-          case 10: {
-            if (tag !== 82) {
+          case 12: {
+            if (tag !== 98) {
               break;
             }
 
-            message.byConfigState = ConfigStateCounts.decode(
+            message.connectivity = ConnectivitySummary.decode(
+              reader,
+              reader.uint32(),
+            );
+            continue;
+          }
+          case 13: {
+            if (tag !== 106) {
+              break;
+            }
+
+            message.configuration = ConfigurationSummary.decode(
               reader,
               reader.uint32(),
             );
@@ -1972,34 +2299,14 @@ export const GetInventorySummaryResponse: MessageFns<GetInventorySummaryResponse
         generatedAt: isSet(object.generatedAt)
           ? fromJsonTimestamp(object.generatedAt)
           : undefined,
-        totalAgents: isSet(object.totalAgents)
-          ? globalThis.String(object.totalAgents)
-          : '0',
-        activeNodes: isSet(object.activeNodes)
-          ? globalThis.String(object.activeNodes)
-          : '0',
-        onlineActiveAgents: isSet(object.onlineActiveAgents)
-          ? globalThis.String(object.onlineActiveAgents)
-          : '0',
-        offlineActiveAgents: isSet(object.offlineActiveAgents)
-          ? globalThis.String(object.offlineActiveAgents)
-          : '0',
-        unknownConnectivityActiveAgents: isSet(
-          object.unknownConnectivityActiveAgents,
-        )
-          ? globalThis.String(object.unknownConnectivityActiveAgents)
-          : '0',
-        staleAgents24h: isSet(object.staleAgents24h)
-          ? globalThis.String(object.staleAgents24h)
-          : '0',
-        recentlyEnrolled24h: isSet(object.recentlyEnrolled24h)
-          ? globalThis.String(object.recentlyEnrolled24h)
-          : '0',
-        byStatus: isSet(object.byStatus)
-          ? TrustStatusCounts.fromJSON(object.byStatus)
+        lifecycle: isSet(object.lifecycle)
+          ? LifecycleSummary.fromJSON(object.lifecycle)
           : undefined,
-        byConfigState: isSet(object.byConfigState)
-          ? ConfigStateCounts.fromJSON(object.byConfigState)
+        connectivity: isSet(object.connectivity)
+          ? ConnectivitySummary.fromJSON(object.connectivity)
+          : undefined,
+        configuration: isSet(object.configuration)
+          ? ConfigurationSummary.fromJSON(object.configuration)
           : undefined,
       };
     },
@@ -2009,33 +2316,14 @@ export const GetInventorySummaryResponse: MessageFns<GetInventorySummaryResponse
       if (message.generatedAt !== undefined) {
         obj.generatedAt = message.generatedAt.toISOString();
       }
-      if (message.totalAgents !== '0') {
-        obj.totalAgents = message.totalAgents;
+      if (message.lifecycle !== undefined) {
+        obj.lifecycle = LifecycleSummary.toJSON(message.lifecycle);
       }
-      if (message.activeNodes !== '0') {
-        obj.activeNodes = message.activeNodes;
+      if (message.connectivity !== undefined) {
+        obj.connectivity = ConnectivitySummary.toJSON(message.connectivity);
       }
-      if (message.onlineActiveAgents !== '0') {
-        obj.onlineActiveAgents = message.onlineActiveAgents;
-      }
-      if (message.offlineActiveAgents !== '0') {
-        obj.offlineActiveAgents = message.offlineActiveAgents;
-      }
-      if (message.unknownConnectivityActiveAgents !== '0') {
-        obj.unknownConnectivityActiveAgents =
-          message.unknownConnectivityActiveAgents;
-      }
-      if (message.staleAgents24h !== '0') {
-        obj.staleAgents24h = message.staleAgents24h;
-      }
-      if (message.recentlyEnrolled24h !== '0') {
-        obj.recentlyEnrolled24h = message.recentlyEnrolled24h;
-      }
-      if (message.byStatus !== undefined) {
-        obj.byStatus = TrustStatusCounts.toJSON(message.byStatus);
-      }
-      if (message.byConfigState !== undefined) {
-        obj.byConfigState = ConfigStateCounts.toJSON(message.byConfigState);
+      if (message.configuration !== undefined) {
+        obj.configuration = ConfigurationSummary.toJSON(message.configuration);
       }
       return obj;
     },
@@ -2050,21 +2338,17 @@ export const GetInventorySummaryResponse: MessageFns<GetInventorySummaryResponse
     ): GetInventorySummaryResponse {
       const message = createBaseGetInventorySummaryResponse();
       message.generatedAt = object.generatedAt ?? undefined;
-      message.totalAgents = object.totalAgents ?? '0';
-      message.activeNodes = object.activeNodes ?? '0';
-      message.onlineActiveAgents = object.onlineActiveAgents ?? '0';
-      message.offlineActiveAgents = object.offlineActiveAgents ?? '0';
-      message.unknownConnectivityActiveAgents =
-        object.unknownConnectivityActiveAgents ?? '0';
-      message.staleAgents24h = object.staleAgents24h ?? '0';
-      message.recentlyEnrolled24h = object.recentlyEnrolled24h ?? '0';
-      message.byStatus =
-        object.byStatus !== undefined && object.byStatus !== null
-          ? TrustStatusCounts.fromPartial(object.byStatus)
+      message.lifecycle =
+        object.lifecycle !== undefined && object.lifecycle !== null
+          ? LifecycleSummary.fromPartial(object.lifecycle)
           : undefined;
-      message.byConfigState =
-        object.byConfigState !== undefined && object.byConfigState !== null
-          ? ConfigStateCounts.fromPartial(object.byConfigState)
+      message.connectivity =
+        object.connectivity !== undefined && object.connectivity !== null
+          ? ConnectivitySummary.fromPartial(object.connectivity)
+          : undefined;
+      message.configuration =
+        object.configuration !== undefined && object.configuration !== null
+          ? ConfigurationSummary.fromPartial(object.configuration)
           : undefined;
       return message;
     },

@@ -3,28 +3,36 @@ import type { FleetActorContext } from './fleet.types';
 export interface FleetTrustStatusCounts {
   readonly active: number;
   readonly revoked: number;
-  readonly unknown: number;
+}
+
+export interface FleetConnectivityStatusCounts {
+  readonly online: number;
+  readonly offline: number;
 }
 
 export interface FleetConfigStateCounts {
-  readonly effective: number;
-  readonly inProgress: number;
-  readonly failed: number;
-  readonly driftOrConflict: number;
+  readonly converged: number;
+  readonly pending: number;
+  readonly error: number;
   readonly unassigned: number;
 }
 
 export interface FleetInventorySummarySnapshot {
   readonly generatedAt: Date;
-  readonly totalAgents: number;
-  readonly activeNodes: number;
-  readonly onlineActiveAgents: number;
-  readonly offlineActiveAgents: number;
-  readonly unknownConnectivityActiveAgents: number;
-  readonly staleAgents24h: number;
-  readonly recentlyEnrolled24h: number;
-  readonly byStatus: FleetTrustStatusCounts;
-  readonly byConfigState: FleetConfigStateCounts;
+  readonly lifecycle: {
+    readonly totalAgents: number;
+    readonly activeNodes: number;
+    readonly recentlyEnrolled24h: number;
+    readonly byTrustStatus: FleetTrustStatusCounts;
+  };
+  readonly connectivity: {
+    readonly byStatus: FleetConnectivityStatusCounts;
+    readonly onlineRate: number;
+    readonly stale24h: number;
+  };
+  readonly configuration: {
+    readonly byState: FleetConfigStateCounts;
+  };
 }
 
 export interface FleetInventorySummaryPort {
