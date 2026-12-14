@@ -137,11 +137,15 @@ paths:
                         type: string
                         description: Present only while the invitation is pending and unexpired.
                   meta: { $ref: '#/components/schemas/Meta' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Missing/invalid Idempotency-Key (`IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`) or invalid body.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Node not eligible (`NODE_NOT_ELIGIBLE`), active agent conflict (`FLEET_CONFLICT`), or Idempotency-Key conflict.
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
 
@@ -166,7 +170,9 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Invitation cannot be cancelled in its current state (`FLEET_CONFLICT`).
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
 
@@ -408,7 +414,9 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Revocation conflict or unsupported binding state (`FLEET_CONFLICT`, `FLEET_BINDING_REVOKE_UNSUPPORTED`).
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
 
@@ -884,11 +892,15 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/AssignmentView' }
                   meta: { $ref: '#/components/schemas/Meta' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Missing/invalid Idempotency-Key (`IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`) or invalid body.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Idempotency-Key body mismatch, incompatible revision, or assignment state conflict (`FLEET_CONFLICT`, `FLEET_ALREADY_EXISTS`).
         '501': { $ref: '#/components/responses/Problem' }
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
@@ -921,11 +933,15 @@ paths:
                 properties:
                   data: { $ref: '#/components/schemas/AssignmentView' }
                   meta: { $ref: '#/components/schemas/Meta' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Missing/invalid Idempotency-Key (`IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`) or invalid body.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Idempotency-Key conflict or rollback state conflict (`FLEET_CONFLICT`, `FLEET_ALREADY_EXISTS`).
         '501': { $ref: '#/components/responses/Problem' }
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
@@ -1001,11 +1017,15 @@ paths:
                           total_targets: { type: integer, minimum: 0 }
                           deduplicated: { type: boolean }
                   meta: { $ref: '#/components/schemas/Meta' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Missing/invalid Idempotency-Key (`IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`) or invalid body.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Idempotency-Key conflict or rollout state conflict (`FLEET_CONFLICT`, `FLEET_ALREADY_EXISTS`).
         '501': { $ref: '#/components/responses/Problem' }
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
@@ -1110,11 +1130,15 @@ paths:
                         enum: [QUEUED, DISPATCHED, SKIPPED, UNSPECIFIED]
                       assignment: { $ref: '#/components/schemas/AssignmentView' }
                   meta: { $ref: '#/components/schemas/Meta' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Missing/invalid Idempotency-Key (`IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`) or invalid body.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Idempotency-Key conflict or target rollback state conflict (`FLEET_CONFLICT`, `FLEET_ALREADY_EXISTS`).
         '501': { $ref: '#/components/responses/Problem' }
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
@@ -1568,11 +1592,15 @@ paths:
                       verified_at: { type: string, format: date-time }
                       last_error: { type: string }
                   meta: { $ref: '#/components/schemas/Meta' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Missing/invalid Idempotency-Key (`IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`) or invalid body.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Agent not eligible or Idempotency-Key conflict (`FLEET_CONFLICT`, `FLEET_ALREADY_EXISTS`).
         '501': { $ref: '#/components/responses/Problem' }
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
