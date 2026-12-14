@@ -19,7 +19,7 @@ const protoDir = join(
   'docs',
   'shared',
   'contracts',
-  'fleet-management',
+  'internal',
   'proto',
 );
 const committedDir = join(repoRoot, 'src', 'generated');
