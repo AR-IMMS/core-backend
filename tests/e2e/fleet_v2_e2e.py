@@ -599,6 +599,40 @@ def main() -> int:
         assert st == 201
         rev2_id = rev2["data"]["revision_id"]
 
+        # Batch 1 (P1+P2+P3): Stack templates metadata, instantiate-bundle, and referenced_env_vars
+        st, _, tpl_list, ms = http_json("GET", f"{CORE_URL}/api/v1/fleet/templates?limit=50", headers=auth_headers())
+        assert st == 200, f"List templates failed ({st}): {tpl_list}"
+        tpl_by_id = {t["template_id"]: t for t in tpl_list.get("data", [])}
+        assert tpl_by_id.get("redis-metrics-otlp", {}).get("stack") == "redis"
+        assert tpl_by_id.get("redis-metrics-otlp", {}).get("signal") == "metrics"
+        assert tpl_by_id.get("redis-logs-otlp", {}).get("stack") == "redis"
+        assert tpl_by_id.get("redis-logs-otlp", {}).get("signal") == "logs"
+        rec.add("b3a_templates_stack_metadata", "GET", f"{CORE_URL}/api/v1/fleet/templates?limit=50", st, ms, resp_body={"count": len(tpl_by_id)})
+
+        bundle_req = {
+            "items": [
+                {"template_id": "redis-metrics-otlp", "params": {}},
+                {"template_id": "redis-logs-otlp", "params": {}},
+            ]
+        }
+        st, _, bundle_res, ms = http_json("POST", f"{CORE_URL}/api/v1/fleet/templates/instantiate-bundle", bundle_req, auth_headers())
+        assert st == 200, f"Instantiate bundle failed ({st}): {bundle_res}"
+        assert bundle_res["data"]["referenced_env_vars"] == ["REDIS_PASSWORD"], f"Unexpected bundle env vars: {bundle_res}"
+        rec.add("b3b_instantiate_bundle", "POST", f"{CORE_URL}/api/v1/fleet/templates/instantiate-bundle", st, ms, req_body=bundle_req, resp_body=bundle_res)
+
+        st, _, dry_comp, ms = http_json("POST", f"{CORE_URL}/api/v1/fleet/composer/compile", {"composer_json": bundle_res["data"]["draft_json"], "dry_run": True}, auth_headers())
+        assert st == 200 and dry_comp["data"]["valid"] is True and dry_comp["data"]["referenced_env_vars"] == ["REDIS_PASSWORD"], f"Unexpected dry compose: {st} {dry_comp}"
+        rec.add("b3c_compose_bundle_dry_run", "POST", f"{CORE_URL}/api/v1/fleet/composer/compile", st, ms, resp_body=dry_comp)
+
+        st, _, saved_comp, ms = http_json("POST", f"{CORE_URL}/api/v1/fleet/composer/compile", {"composer_json": bundle_res["data"]["draft_json"], "dry_run": False, "description": f"redis-bundle-{run_tag}"}, auth_headers())
+        assert st == 201 and saved_comp["data"]["referenced_env_vars"] == ["REDIS_PASSWORD"], f"Unexpected saved compose: {st} {saved_comp}"
+        comp_rev_id = saved_comp["data"]["revision_id"]
+        rec.add("b3d_compose_bundle_persist", "POST", f"{CORE_URL}/api/v1/fleet/composer/compile", st, ms, resp_body=saved_comp)
+
+        st, _, get_comp_rev, ms = http_json("GET", f"{CORE_URL}/api/v1/fleet/revisions/{comp_rev_id}", headers=auth_headers())
+        assert st == 200 and get_comp_rev["data"]["referenced_env_vars"] == ["REDIS_PASSWORD"], f"Unexpected revision env vars: {st} {get_comp_rev}"
+        rec.add("b3e_get_bundle_revision", "GET", f"{CORE_URL}/api/v1/fleet/revisions/{comp_rev_id}", st, ms, resp_body=get_comp_rev)
+
         # Single Assign sim0 (MANUAL) -> CONVERGED
         st, _, assign_resp, ms = http_json("PUT", f"{CORE_URL}/api/v1/fleet/agents/{sim0_id}/assignment", {"revision_id": rev1_id}, auth_headers({"Idempotency-Key": str(uuid.uuid4())}))
         assert st == 202
