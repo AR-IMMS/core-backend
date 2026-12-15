@@ -7,6 +7,7 @@ import {
   type ComposeRevisionResponse,
   type CreateRevisionResponse,
   type GetRevisionResponse,
+  type InstantiateTemplateBundleResponse,
   type InstantiateTemplateResponse,
   type ListCatalogComponentsResponse,
   type ListRevisionsResponse,
@@ -27,6 +28,7 @@ import type {
   RevisionSourceView,
   RevisionStatusView,
   RevisionView,
+  TemplateBundleItemInput,
   ValidateConfigResult,
 } from '../../application/ports/fleet/fleet-configuration.port';
 import type { FleetActorContext } from '../../application/ports/fleet/fleet.types';
@@ -174,6 +176,7 @@ export class FleetConfigurationGrpcAdapter
         supported_signals: [...item.supportedSignals],
         json_schema: safeParseJson(item.jsonSchema, {}),
         supervisor_managed: item.supervisorManaged,
+        platforms: [...(item.platforms ?? [])],
       })),
     };
   }
@@ -203,6 +206,9 @@ export class FleetConfigurationGrpcAdapter
         description: tpl.description,
         params_schema: safeParseJson(tpl.paramsSchemaJson, {}),
         required_components: tpl.requiredComponents.map(mapComponentRef),
+        ...(tpl.stack ? { stack: tpl.stack } : {}),
+        ...(tpl.signal ? { signal: tpl.signal } : {}),
+        platforms: [...(tpl.platforms ?? [])],
       })),
       next_cursor: res.nextCursor || null,
     };
@@ -238,6 +244,42 @@ export class FleetConfigurationGrpcAdapter
       draft_json: safeParseJson(res.draftJson, {}),
       raw_yaml_preview: res.rawYamlPreview,
       required_components: res.requiredComponents.map(mapComponentRef),
+      referenced_env_vars: [...(res.referencedEnvVars ?? [])],
+    };
+  }
+
+  async instantiateTemplateBundle(
+    input: {
+      readonly items: readonly TemplateBundleItemInput[];
+      readonly inheritLive?: boolean;
+    },
+    actor: FleetActorContext,
+  ): Promise<InstantiateTemplateResult> {
+    const res = await this.client.invokeGateway<
+      ConfigurationServiceClient,
+      InstantiateTemplateBundleResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.instantiateTemplateBundle(
+          {
+            items: input.items.map((item) => ({
+              templateId: item.templateId,
+              paramsJson: item.paramsJson,
+            })),
+            inheritLive: input.inheritLive ?? false,
+          },
+          md,
+          opts,
+          cb,
+        ),
+      { actor, readOnly: false, retryable: false },
+    );
+    return {
+      draft_json: safeParseJson(res.draftJson, {}),
+      raw_yaml_preview: res.rawYamlPreview,
+      required_components: res.requiredComponents.map(mapComponentRef),
+      referenced_env_vars: [...(res.referencedEnvVars ?? [])],
     };
   }
 
@@ -271,6 +313,7 @@ export class FleetConfigurationGrpcAdapter
       valid: res.valid,
       raw_yaml: res.rawYaml,
       required_components: res.requiredComponents.map(mapComponentRef),
+      referenced_env_vars: [...(res.referencedEnvVars ?? [])],
       diagnostics: [...res.diagnostics],
       ...(res.revision ? { revision: mapRevision(res.revision) } : {}),
       ...(res.revision ? { deduplicated: res.deduplicated } : {}),
@@ -305,6 +348,7 @@ function mapRevision(rev: Revision | undefined): RevisionView {
     sha256: rev?.sha256 ?? '',
     raw_yaml: rev?.rawYaml ?? '',
     required_components: (rev?.requiredComponents ?? []).map(mapComponentRef),
+    referenced_env_vars: [...(rev?.referencedEnvVars ?? [])],
     source: mapSource(
       rev?.source ?? RevisionSource.REVISION_SOURCE_UNSPECIFIED,
     ),

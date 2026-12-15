@@ -128,6 +128,16 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         draft_json: {},
         raw_yaml_preview: 'receivers:\n  otlp:\n',
         required_components: [{ kind: 'receiver', type: 'otlp' }],
+        referenced_env_vars: [],
+      }),
+      instantiateTemplateBundle: jest.fn().mockResolvedValue({
+        draft_json: { schema_version: 'v1', pipelines: [] },
+        raw_yaml_preview: 'receivers:\n  redis:\n',
+        required_components: [
+          { kind: 'receiver', type: 'filelog' },
+          { kind: 'receiver', type: 'redis' },
+        ],
+        referenced_env_vars: ['REDIS_PASSWORD'],
       }),
       composeRevision: jest.fn((input) => {
         if (input.dryRun) {
@@ -135,6 +145,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             valid: true,
             raw_yaml: 'receivers:\n  otlp:\n',
             required_components: [{ kind: 'receiver', type: 'otlp' }],
+            referenced_env_vars: ['REDIS_PASSWORD'],
             diagnostics: [],
           });
         }
@@ -142,6 +153,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
           valid: true,
           raw_yaml: 'receivers:\n  otlp:\n',
           required_components: [{ kind: 'receiver', type: 'otlp' }],
+          referenced_env_vars: ['REDIS_PASSWORD'],
           diagnostics: [],
           deduplicated: false,
           revision: {
@@ -149,6 +161,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             sha256: 'a'.repeat(64),
             raw_yaml: 'receivers:\n  otlp:\n',
             required_components: [{ kind: 'receiver', type: 'otlp' }],
+            referenced_env_vars: ['REDIS_PASSWORD'],
             source: 'COMPOSER',
             status: 'VALIDATED',
             created_by: 'admin-1',
@@ -581,6 +594,33 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440012')
       .send({ target_revision_id: revId })
       .expect(202);
+
+    const bundleRes = await request(server)
+      .post('/api/v1/fleet/templates/instantiate-bundle')
+      .set(adminAuth)
+      .send({
+        items: [
+          { template_id: 'redis-metrics-otlp', params: {} },
+          { template_id: 'redis-logs-otlp', params: {} },
+        ],
+      })
+      .expect(200);
+    expect(bundleRes.body).toMatchObject({
+      referenced_env_vars: ['REDIS_PASSWORD'],
+    });
+
+    const dryComposeRes = await request(server)
+      .post('/api/v1/fleet/composer/compile')
+      .set(adminAuth)
+      .send({
+        composer_json: { schema_version: 'v1', pipelines: [] },
+        dry_run: true,
+      })
+      .expect(200);
+    expect(dryComposeRes.body).toMatchObject({
+      valid: true,
+      referenced_env_vars: ['REDIS_PASSWORD'],
+    });
 
     const agentAuditRes = await request(server)
       .get(`/api/v1/fleet/agents/${agentId}/audit-events`)

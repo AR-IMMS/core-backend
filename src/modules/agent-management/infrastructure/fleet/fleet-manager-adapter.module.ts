@@ -120,6 +120,7 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
               'listCatalogComponents',
               'listTemplates',
               'instantiateTemplate',
+              'instantiateTemplateBundle',
               'composeRevision',
             ]),
       inject: [FleetGrpcClient],

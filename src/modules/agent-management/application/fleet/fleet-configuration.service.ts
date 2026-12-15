@@ -11,6 +11,7 @@ import type {
   ListRevisionsResult,
   ListTemplatesResult,
   RevisionView,
+  TemplateBundleItemInput,
   ValidateConfigResult,
 } from '../ports/fleet/fleet-configuration.port';
 import type { FleetActorContext } from '../ports/fleet/fleet.types';
@@ -98,6 +99,16 @@ export class FleetConfigurationService {
     actor: FleetActorContext,
   ): Promise<InstantiateTemplateResult> {
     return this.port.instantiateTemplate(input, actor);
+  }
+
+  instantiateTemplateBundle(
+    input: {
+      readonly items: readonly TemplateBundleItemInput[];
+      readonly inheritLive?: boolean;
+    },
+    actor: FleetActorContext,
+  ): Promise<InstantiateTemplateResult> {
+    return this.port.instantiateTemplateBundle(input, actor);
   }
 
   async composeRevision(
