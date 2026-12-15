@@ -33,6 +33,7 @@ import {
   ComposeRevisionBodyDto,
   CreateRevisionBodyDto,
   InstantiateTemplateBodyDto,
+  InstantiateTemplateBundleBodyDto,
   ListCatalogQueryDto,
   ListRevisionsQueryDto,
   ListTemplatesQueryDto,
@@ -174,6 +175,33 @@ export class FleetConfigurationController {
     });
   }
 
+  @Post('templates/instantiate-bundle')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('fleet:config:write')
+  @ApiOperation({
+    summary: 'Instantiate and deterministically merge multiple template drafts',
+  })
+  @ApiOkResponse({ description: 'Merged template bundle draft.' })
+  instantiateTemplateBundle(
+    @Body() body: InstantiateTemplateBundleBodyDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() => {
+      assertNoDeferredAbacOrTenant(body);
+      return this.config.instantiateTemplateBundle(
+        {
+          items: body.items.map((item) => ({
+            templateId: item.template_id,
+            paramsJson: JSON.stringify(item.params ?? {}),
+          })),
+          inheritLive: body.inherit_live,
+        },
+        buildFleetActor(principal, request),
+      );
+    });
+  }
+
   @Post('templates/:templateId/instantiate')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('fleet:config:write')
@@ -245,12 +273,14 @@ export class FleetConfigurationController {
           valid: res.valid,
           diagnostics: res.diagnostics,
           deduplicated: res.deduplicated ?? false,
+          referenced_env_vars: res.referenced_env_vars,
         };
       }
       return {
         valid: res.valid,
         raw_yaml: res.raw_yaml,
         required_components: res.required_components,
+        referenced_env_vars: res.referenced_env_vars,
         diagnostics: res.diagnostics,
       };
     });

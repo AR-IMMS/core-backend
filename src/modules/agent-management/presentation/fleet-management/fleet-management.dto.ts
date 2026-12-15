@@ -105,6 +105,26 @@ export class InstantiateTemplateBodyDto extends createZodDto(
     .strict(),
 ) {}
 
+export class InstantiateTemplateBundleBodyDto extends createZodDto(
+  z
+    .object({
+      items: z
+        .array(
+          z
+            .object({
+              template_id: z.string().trim().min(1).max(128),
+              params: z.record(z.string(), z.unknown()).default({}),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(10),
+      inherit_live: z.boolean().optional(),
+      ...branchGuardFields,
+    })
+    .strict(),
+) {}
+
 export class ComposeRevisionBodyDto extends createZodDto(
   z
     .object({

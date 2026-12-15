@@ -13,6 +13,7 @@ export interface RevisionView {
   readonly sha256: string;
   readonly raw_yaml?: string;
   readonly required_components: readonly ComponentRefView[];
+  readonly referenced_env_vars?: readonly string[];
   readonly source: RevisionSourceView;
   readonly status: RevisionStatusView;
   readonly description?: string;
@@ -44,6 +45,7 @@ export interface CatalogComponentView {
   readonly supported_signals: readonly string[];
   readonly json_schema: unknown;
   readonly supervisor_managed: boolean;
+  readonly platforms: readonly string[];
 }
 
 export interface ListCatalogComponentsResult {
@@ -57,6 +59,9 @@ export interface IntegrationTemplateSummaryView {
   readonly description: string;
   readonly params_schema: unknown;
   readonly required_components: readonly ComponentRefView[];
+  readonly stack?: string;
+  readonly signal?: string;
+  readonly platforms: readonly string[];
 }
 
 export interface ListTemplatesResult {
@@ -68,12 +73,19 @@ export interface InstantiateTemplateResult {
   readonly draft_json: unknown;
   readonly raw_yaml_preview: string;
   readonly required_components: readonly ComponentRefView[];
+  readonly referenced_env_vars: readonly string[];
+}
+
+export interface TemplateBundleItemInput {
+  readonly templateId: string;
+  readonly paramsJson: string;
 }
 
 export interface ComposeRevisionResult {
   readonly valid: boolean;
   readonly raw_yaml: string;
   readonly required_components: readonly ComponentRefView[];
+  readonly referenced_env_vars: readonly string[];
   readonly diagnostics: readonly string[];
   readonly revision?: RevisionView;
   readonly deduplicated?: boolean;
@@ -118,6 +130,14 @@ export interface FleetConfigurationPort {
     input: {
       readonly templateId: string;
       readonly paramsJson: string;
+      readonly inheritLive?: boolean;
+    },
+    actor: FleetActorContext,
+  ): Promise<InstantiateTemplateResult>;
+
+  instantiateTemplateBundle(
+    input: {
+      readonly items: readonly TemplateBundleItemInput[];
       readonly inheritLive?: boolean;
     },
     actor: FleetActorContext,
