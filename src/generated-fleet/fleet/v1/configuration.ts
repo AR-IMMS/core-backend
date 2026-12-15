@@ -111,6 +111,7 @@ export interface Revision {
   description: string;
   createdBy: string;
   createdAt?: Date | undefined;
+  referencedEnvVars: string[];
 }
 
 export interface RevisionSummary {
@@ -175,6 +176,7 @@ export interface CatalogComponent {
   supportedSignals: string[];
   jsonSchema: string;
   supervisorManaged: boolean;
+  platforms: string[];
 }
 
 export interface ListCatalogComponentsResponse {
@@ -193,6 +195,9 @@ export interface IntegrationTemplateSummary {
   description: string;
   paramsSchemaJson: string;
   requiredComponents: ComponentRef[];
+  stack: string;
+  signal: string;
+  platforms: string[];
 }
 
 export interface ListTemplatesResponse {
@@ -210,6 +215,24 @@ export interface InstantiateTemplateResponse {
   draftJson: string;
   rawYamlPreview: string;
   requiredComponents: ComponentRef[];
+  referencedEnvVars: string[];
+}
+
+export interface TemplateBundleItem {
+  templateId: string;
+  paramsJson: string;
+}
+
+export interface InstantiateTemplateBundleRequest {
+  items: TemplateBundleItem[];
+  inheritLive: boolean;
+}
+
+export interface InstantiateTemplateBundleResponse {
+  draftJson: string;
+  rawYamlPreview: string;
+  requiredComponents: ComponentRef[];
+  referencedEnvVars: string[];
 }
 
 export interface ComposeRevisionRequest {
@@ -225,6 +248,7 @@ export interface ComposeRevisionResponse {
   diagnostics: string[];
   revision?: Revision | undefined;
   deduplicated: boolean;
+  referencedEnvVars: string[];
 }
 
 function createBaseComponentRef(): ComponentRef {
@@ -322,6 +346,7 @@ function createBaseRevision(): Revision {
     description: '',
     createdBy: '',
     createdAt: undefined,
+    referencedEnvVars: [],
   };
 }
 
@@ -359,6 +384,9 @@ export const Revision: MessageFns<Revision> = {
         toTimestamp(message.createdAt),
         writer.uint32(74).fork(),
       ).join();
+    }
+    for (const v of message.referencedEnvVars) {
+      writer.uint32(82).string(v!);
     }
     return writer;
   },
@@ -447,6 +475,14 @@ export const Revision: MessageFns<Revision> = {
           );
           continue;
         }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.referencedEnvVars.push(reader.string());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -477,6 +513,9 @@ export const Revision: MessageFns<Revision> = {
       createdAt: isSet(object.createdAt)
         ? fromJsonTimestamp(object.createdAt)
         : undefined,
+      referencedEnvVars: globalThis.Array.isArray(object?.referencedEnvVars)
+        ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
+        : [],
     };
   },
 
@@ -511,6 +550,9 @@ export const Revision: MessageFns<Revision> = {
     if (message.createdAt !== undefined) {
       obj.createdAt = message.createdAt.toISOString();
     }
+    if (message.referencedEnvVars?.length) {
+      obj.referencedEnvVars = message.referencedEnvVars;
+    }
     return obj;
   },
 
@@ -529,6 +571,7 @@ export const Revision: MessageFns<Revision> = {
     message.description = object.description ?? '';
     message.createdBy = object.createdBy ?? '';
     message.createdAt = object.createdAt ?? undefined;
+    message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
     return message;
   },
 };
@@ -1531,6 +1574,7 @@ function createBaseCatalogComponent(): CatalogComponent {
     supportedSignals: [],
     jsonSchema: '',
     supervisorManaged: false,
+    platforms: [],
   };
 }
 
@@ -1559,6 +1603,9 @@ export const CatalogComponent: MessageFns<CatalogComponent> = {
     }
     if (message.supervisorManaged !== false) {
       writer.uint32(56).bool(message.supervisorManaged);
+    }
+    for (const v of message.platforms) {
+      writer.uint32(66).string(v!);
     }
     return writer;
   },
@@ -1627,6 +1674,14 @@ export const CatalogComponent: MessageFns<CatalogComponent> = {
           message.supervisorManaged = reader.bool();
           continue;
         }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.platforms.push(reader.string());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1655,6 +1710,9 @@ export const CatalogComponent: MessageFns<CatalogComponent> = {
       supervisorManaged: isSet(object.supervisorManaged)
         ? globalThis.Boolean(object.supervisorManaged)
         : false,
+      platforms: globalThis.Array.isArray(object?.platforms)
+        ? object.platforms.map((e: any) => globalThis.String(e))
+        : [],
     };
   },
 
@@ -1681,6 +1739,9 @@ export const CatalogComponent: MessageFns<CatalogComponent> = {
     if (message.supervisorManaged !== false) {
       obj.supervisorManaged = message.supervisorManaged;
     }
+    if (message.platforms?.length) {
+      obj.platforms = message.platforms;
+    }
     return obj;
   },
 
@@ -1700,6 +1761,7 @@ export const CatalogComponent: MessageFns<CatalogComponent> = {
     message.supportedSignals = object.supportedSignals?.map((e) => e) || [];
     message.jsonSchema = object.jsonSchema ?? '';
     message.supervisorManaged = object.supervisorManaged ?? false;
+    message.platforms = object.platforms?.map((e) => e) || [];
     return message;
   },
 };
@@ -1893,6 +1955,9 @@ function createBaseIntegrationTemplateSummary(): IntegrationTemplateSummary {
     description: '',
     paramsSchemaJson: '',
     requiredComponents: [],
+    stack: '',
+    signal: '',
+    platforms: [],
   };
 }
 
@@ -1916,6 +1981,15 @@ export const IntegrationTemplateSummary: MessageFns<IntegrationTemplateSummary> 
       }
       for (const v of message.requiredComponents) {
         ComponentRef.encode(v!, writer.uint32(42).fork()).join();
+      }
+      if (message.stack !== '') {
+        writer.uint32(50).string(message.stack);
+      }
+      if (message.signal !== '') {
+        writer.uint32(58).string(message.signal);
+      }
+      for (const v of message.platforms) {
+        writer.uint32(66).string(v!);
       }
       return writer;
     },
@@ -1973,6 +2047,30 @@ export const IntegrationTemplateSummary: MessageFns<IntegrationTemplateSummary> 
             );
             continue;
           }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.stack = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.signal = reader.string();
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.platforms.push(reader.string());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1997,6 +2095,11 @@ export const IntegrationTemplateSummary: MessageFns<IntegrationTemplateSummary> 
         requiredComponents: globalThis.Array.isArray(object?.requiredComponents)
           ? object.requiredComponents.map((e: any) => ComponentRef.fromJSON(e))
           : [],
+        stack: isSet(object.stack) ? globalThis.String(object.stack) : '',
+        signal: isSet(object.signal) ? globalThis.String(object.signal) : '',
+        platforms: globalThis.Array.isArray(object?.platforms)
+          ? object.platforms.map((e: any) => globalThis.String(e))
+          : [],
       };
     },
 
@@ -2019,6 +2122,15 @@ export const IntegrationTemplateSummary: MessageFns<IntegrationTemplateSummary> 
           ComponentRef.toJSON(e),
         );
       }
+      if (message.stack !== '') {
+        obj.stack = message.stack;
+      }
+      if (message.signal !== '') {
+        obj.signal = message.signal;
+      }
+      if (message.platforms?.length) {
+        obj.platforms = message.platforms;
+      }
       return obj;
     },
 
@@ -2038,6 +2150,9 @@ export const IntegrationTemplateSummary: MessageFns<IntegrationTemplateSummary> 
       message.requiredComponents =
         object.requiredComponents?.map((e) => ComponentRef.fromPartial(e)) ||
         [];
+      message.stack = object.stack ?? '';
+      message.signal = object.signal ?? '';
+      message.platforms = object.platforms?.map((e) => e) || [];
       return message;
     },
   };
@@ -2249,7 +2364,12 @@ export const InstantiateTemplateRequest: MessageFns<InstantiateTemplateRequest> 
   };
 
 function createBaseInstantiateTemplateResponse(): InstantiateTemplateResponse {
-  return { draftJson: '', rawYamlPreview: '', requiredComponents: [] };
+  return {
+    draftJson: '',
+    rawYamlPreview: '',
+    requiredComponents: [],
+    referencedEnvVars: [],
+  };
 }
 
 export const InstantiateTemplateResponse: MessageFns<InstantiateTemplateResponse> =
@@ -2266,6 +2386,9 @@ export const InstantiateTemplateResponse: MessageFns<InstantiateTemplateResponse
       }
       for (const v of message.requiredComponents) {
         ComponentRef.encode(v!, writer.uint32(26).fork()).join();
+      }
+      for (const v of message.referencedEnvVars) {
+        writer.uint32(34).string(v!);
       }
       return writer;
     },
@@ -2307,6 +2430,14 @@ export const InstantiateTemplateResponse: MessageFns<InstantiateTemplateResponse
             );
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.referencedEnvVars.push(reader.string());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -2327,6 +2458,9 @@ export const InstantiateTemplateResponse: MessageFns<InstantiateTemplateResponse
         requiredComponents: globalThis.Array.isArray(object?.requiredComponents)
           ? object.requiredComponents.map((e: any) => ComponentRef.fromJSON(e))
           : [],
+        referencedEnvVars: globalThis.Array.isArray(object?.referencedEnvVars)
+          ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
+          : [],
       };
     },
 
@@ -2342,6 +2476,9 @@ export const InstantiateTemplateResponse: MessageFns<InstantiateTemplateResponse
         obj.requiredComponents = message.requiredComponents.map((e) =>
           ComponentRef.toJSON(e),
         );
+      }
+      if (message.referencedEnvVars?.length) {
+        obj.referencedEnvVars = message.referencedEnvVars;
       }
       return obj;
     },
@@ -2360,6 +2497,332 @@ export const InstantiateTemplateResponse: MessageFns<InstantiateTemplateResponse
       message.requiredComponents =
         object.requiredComponents?.map((e) => ComponentRef.fromPartial(e)) ||
         [];
+      message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
+      return message;
+    },
+  };
+
+function createBaseTemplateBundleItem(): TemplateBundleItem {
+  return { templateId: '', paramsJson: '' };
+}
+
+export const TemplateBundleItem: MessageFns<TemplateBundleItem> = {
+  encode(
+    message: TemplateBundleItem,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.templateId !== '') {
+      writer.uint32(10).string(message.templateId);
+    }
+    if (message.paramsJson !== '') {
+      writer.uint32(18).string(message.paramsJson);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): TemplateBundleItem {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseTemplateBundleItem();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.templateId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.paramsJson = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): TemplateBundleItem {
+    return {
+      templateId: isSet(object.templateId)
+        ? globalThis.String(object.templateId)
+        : '',
+      paramsJson: isSet(object.paramsJson)
+        ? globalThis.String(object.paramsJson)
+        : '',
+    };
+  },
+
+  toJSON(message: TemplateBundleItem): unknown {
+    const obj: any = {};
+    if (message.templateId !== '') {
+      obj.templateId = message.templateId;
+    }
+    if (message.paramsJson !== '') {
+      obj.paramsJson = message.paramsJson;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<TemplateBundleItem>, I>>(
+    base?: I,
+  ): TemplateBundleItem {
+    return TemplateBundleItem.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<TemplateBundleItem>, I>>(
+    object: I,
+  ): TemplateBundleItem {
+    const message = createBaseTemplateBundleItem();
+    message.templateId = object.templateId ?? '';
+    message.paramsJson = object.paramsJson ?? '';
+    return message;
+  },
+};
+
+function createBaseInstantiateTemplateBundleRequest(): InstantiateTemplateBundleRequest {
+  return { items: [], inheritLive: false };
+}
+
+export const InstantiateTemplateBundleRequest: MessageFns<InstantiateTemplateBundleRequest> =
+  {
+    encode(
+      message: InstantiateTemplateBundleRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      for (const v of message.items) {
+        TemplateBundleItem.encode(v!, writer.uint32(10).fork()).join();
+      }
+      if (message.inheritLive !== false) {
+        writer.uint32(16).bool(message.inheritLive);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): InstantiateTemplateBundleRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseInstantiateTemplateBundleRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.items.push(
+              TemplateBundleItem.decode(reader, reader.uint32()),
+            );
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.inheritLive = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): InstantiateTemplateBundleRequest {
+      return {
+        items: globalThis.Array.isArray(object?.items)
+          ? object.items.map((e: any) => TemplateBundleItem.fromJSON(e))
+          : [],
+        inheritLive: isSet(object.inheritLive)
+          ? globalThis.Boolean(object.inheritLive)
+          : false,
+      };
+    },
+
+    toJSON(message: InstantiateTemplateBundleRequest): unknown {
+      const obj: any = {};
+      if (message.items?.length) {
+        obj.items = message.items.map((e) => TemplateBundleItem.toJSON(e));
+      }
+      if (message.inheritLive !== false) {
+        obj.inheritLive = message.inheritLive;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<InstantiateTemplateBundleRequest>, I>>(
+      base?: I,
+    ): InstantiateTemplateBundleRequest {
+      return InstantiateTemplateBundleRequest.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<
+      I extends Exact<DeepPartial<InstantiateTemplateBundleRequest>, I>,
+    >(object: I): InstantiateTemplateBundleRequest {
+      const message = createBaseInstantiateTemplateBundleRequest();
+      message.items =
+        object.items?.map((e) => TemplateBundleItem.fromPartial(e)) || [];
+      message.inheritLive = object.inheritLive ?? false;
+      return message;
+    },
+  };
+
+function createBaseInstantiateTemplateBundleResponse(): InstantiateTemplateBundleResponse {
+  return {
+    draftJson: '',
+    rawYamlPreview: '',
+    requiredComponents: [],
+    referencedEnvVars: [],
+  };
+}
+
+export const InstantiateTemplateBundleResponse: MessageFns<InstantiateTemplateBundleResponse> =
+  {
+    encode(
+      message: InstantiateTemplateBundleResponse,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.draftJson !== '') {
+        writer.uint32(10).string(message.draftJson);
+      }
+      if (message.rawYamlPreview !== '') {
+        writer.uint32(18).string(message.rawYamlPreview);
+      }
+      for (const v of message.requiredComponents) {
+        ComponentRef.encode(v!, writer.uint32(26).fork()).join();
+      }
+      for (const v of message.referencedEnvVars) {
+        writer.uint32(34).string(v!);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): InstantiateTemplateBundleResponse {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseInstantiateTemplateBundleResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.draftJson = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.rawYamlPreview = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.requiredComponents.push(
+              ComponentRef.decode(reader, reader.uint32()),
+            );
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.referencedEnvVars.push(reader.string());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): InstantiateTemplateBundleResponse {
+      return {
+        draftJson: isSet(object.draftJson)
+          ? globalThis.String(object.draftJson)
+          : '',
+        rawYamlPreview: isSet(object.rawYamlPreview)
+          ? globalThis.String(object.rawYamlPreview)
+          : '',
+        requiredComponents: globalThis.Array.isArray(object?.requiredComponents)
+          ? object.requiredComponents.map((e: any) => ComponentRef.fromJSON(e))
+          : [],
+        referencedEnvVars: globalThis.Array.isArray(object?.referencedEnvVars)
+          ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
+          : [],
+      };
+    },
+
+    toJSON(message: InstantiateTemplateBundleResponse): unknown {
+      const obj: any = {};
+      if (message.draftJson !== '') {
+        obj.draftJson = message.draftJson;
+      }
+      if (message.rawYamlPreview !== '') {
+        obj.rawYamlPreview = message.rawYamlPreview;
+      }
+      if (message.requiredComponents?.length) {
+        obj.requiredComponents = message.requiredComponents.map((e) =>
+          ComponentRef.toJSON(e),
+        );
+      }
+      if (message.referencedEnvVars?.length) {
+        obj.referencedEnvVars = message.referencedEnvVars;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<InstantiateTemplateBundleResponse>, I>>(
+      base?: I,
+    ): InstantiateTemplateBundleResponse {
+      return InstantiateTemplateBundleResponse.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<
+      I extends Exact<DeepPartial<InstantiateTemplateBundleResponse>, I>,
+    >(object: I): InstantiateTemplateBundleResponse {
+      const message = createBaseInstantiateTemplateBundleResponse();
+      message.draftJson = object.draftJson ?? '';
+      message.rawYamlPreview = object.rawYamlPreview ?? '';
+      message.requiredComponents =
+        object.requiredComponents?.map((e) => ComponentRef.fromPartial(e)) ||
+        [];
+      message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
       return message;
     },
   };
@@ -2479,6 +2942,7 @@ function createBaseComposeRevisionResponse(): ComposeRevisionResponse {
     diagnostics: [],
     revision: undefined,
     deduplicated: false,
+    referencedEnvVars: [],
   };
 }
 
@@ -2504,6 +2968,9 @@ export const ComposeRevisionResponse: MessageFns<ComposeRevisionResponse> = {
     }
     if (message.deduplicated !== false) {
       writer.uint32(48).bool(message.deduplicated);
+    }
+    for (const v of message.referencedEnvVars) {
+      writer.uint32(58).string(v!);
     }
     return writer;
   },
@@ -2569,6 +3036,14 @@ export const ComposeRevisionResponse: MessageFns<ComposeRevisionResponse> = {
           message.deduplicated = reader.bool();
           continue;
         }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.referencedEnvVars.push(reader.string());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2594,6 +3069,9 @@ export const ComposeRevisionResponse: MessageFns<ComposeRevisionResponse> = {
       deduplicated: isSet(object.deduplicated)
         ? globalThis.Boolean(object.deduplicated)
         : false,
+      referencedEnvVars: globalThis.Array.isArray(object?.referencedEnvVars)
+        ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
+        : [],
     };
   },
 
@@ -2619,6 +3097,9 @@ export const ComposeRevisionResponse: MessageFns<ComposeRevisionResponse> = {
     if (message.deduplicated !== false) {
       obj.deduplicated = message.deduplicated;
     }
+    if (message.referencedEnvVars?.length) {
+      obj.referencedEnvVars = message.referencedEnvVars;
+    }
     return obj;
   },
 
@@ -2641,6 +3122,7 @@ export const ComposeRevisionResponse: MessageFns<ComposeRevisionResponse> = {
         ? Revision.fromPartial(object.revision)
         : undefined;
     message.deduplicated = object.deduplicated ?? false;
+    message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
     return message;
   },
 };
@@ -2753,6 +3235,20 @@ export const ConfigurationServiceService = {
     responseDeserialize: (value: Buffer): InstantiateTemplateResponse =>
       InstantiateTemplateResponse.decode(value),
   },
+  /** Instantiates and deterministically merges multiple Copy-on-Create starter templates. */
+  instantiateTemplateBundle: {
+    path: '/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplateBundle',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: InstantiateTemplateBundleRequest): Buffer =>
+      Buffer.from(InstantiateTemplateBundleRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): InstantiateTemplateBundleRequest =>
+      InstantiateTemplateBundleRequest.decode(value),
+    responseSerialize: (value: InstantiateTemplateBundleResponse): Buffer =>
+      Buffer.from(InstantiateTemplateBundleResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): InstantiateTemplateBundleResponse =>
+      InstantiateTemplateBundleResponse.decode(value),
+  },
   /** Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision. */
   composeRevision: {
     path: '/arimms.fleet.config.v1.ConfigurationService/ComposeRevision',
@@ -2798,6 +3294,11 @@ export interface ConfigurationServiceServer extends UntypedServiceImplementation
   instantiateTemplate: handleUnaryCall<
     InstantiateTemplateRequest,
     InstantiateTemplateResponse
+  >;
+  /** Instantiates and deterministically merges multiple Copy-on-Create starter templates. */
+  instantiateTemplateBundle: handleUnaryCall<
+    InstantiateTemplateBundleRequest,
+    InstantiateTemplateBundleResponse
   >;
   /** Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision. */
   composeRevision: handleUnaryCall<
@@ -2983,6 +3484,31 @@ export interface ConfigurationServiceClient extends Client {
     callback: (
       error: ServiceError | null,
       response: InstantiateTemplateResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Instantiates and deterministically merges multiple Copy-on-Create starter templates. */
+  instantiateTemplateBundle(
+    request: InstantiateTemplateBundleRequest,
+    callback: (
+      error: ServiceError | null,
+      response: InstantiateTemplateBundleResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  instantiateTemplateBundle(
+    request: InstantiateTemplateBundleRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: InstantiateTemplateBundleResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  instantiateTemplateBundle(
+    request: InstantiateTemplateBundleRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: InstantiateTemplateBundleResponse,
     ) => void,
   ): ClientUnaryCall;
   /** Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision. */
