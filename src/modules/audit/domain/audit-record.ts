@@ -17,6 +17,9 @@ export interface AuditRecord {
   readonly occurredAt: Date;
   readonly context: BusinessFactContext;
   readonly changes: readonly AuditChange[];
+  readonly chainSeq?: number;
+  readonly prevHash?: string;
+  readonly entryHash?: string;
 }
 
 /** One producer-allowlisted scalar or flat string-array change. */

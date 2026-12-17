@@ -41,7 +41,14 @@ describe('MongoAuditRecordStore', () => {
 
     await store.appendIfAbsent(recordWithPermissionArrays);
 
-    expect(create).toHaveBeenCalledWith([recordWithPermissionArrays]);
+    expect(create).toHaveBeenCalledWith([
+      expect.objectContaining({
+        ...recordWithPermissionArrays,
+        chainSeq: 1,
+      }),
+    ]);
+    const calls = create.mock.calls as Array<[AuditRecord[]]>;
+    expect(calls[0][0][0].entryHash).toMatch(/^[0-9a-f]{64}$/);
     expect(recordWithPermissionArrays.changes[0]?.after).toEqual([
       'asset:read',
       'user:read',
@@ -59,7 +66,14 @@ describe('MongoAuditRecordStore', () => {
 
     await expect(store.appendIfAbsent(record)).resolves.toBe('inserted');
 
-    expect(create.mock.calls).toEqual([[[record]]]);
+    expect(create).toHaveBeenCalledWith([
+      expect.objectContaining({
+        ...record,
+        chainSeq: 1,
+      }),
+    ]);
+    const calls = create.mock.calls as Array<[AuditRecord[]]>;
+    expect(calls[0][0][0].entryHash).toMatch(/^[0-9a-f]{64}$/);
     expect(AuditRecordSchema.indexes()).toContainEqual([
       { eventId: 1 },
       expect.objectContaining({ unique: true }),

@@ -2,10 +2,11 @@ import {
   BadRequestException,
   Controller,
   Get,
-  NotImplementedException,
   Param,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -18,6 +19,10 @@ import {
   InvalidAuditCursorError,
 } from '../application/audit-cursor';
 import { ListAuditEventsUseCase } from '../application/list-audit-events.use-case';
+import {
+  formatAuditRecordsAsCef,
+  formatAuditRecordsAsNdjson,
+} from '../domain/audit-hash-chain';
 import type { AuditRecordView } from '../domain/audit-query';
 
 const CANONICAL_UUID =
@@ -56,20 +61,50 @@ export class FleetAuditController {
   @ApiOperation({
     summary: 'List Fleet audit events across Config, Rollout, Ops & Policy',
   })
-  async listFleetAuditEvents(@Query() query: FleetAuditQueryDto) {
-    if (query.export !== undefined) {
-      throw new NotImplementedException({
-        code: 'EXTERNAL_SIEM_AUDIT_EXPORT_DEFERRED',
-        message: 'External SIEM audit export is deferred on this trunk.',
-        branchTag: 'BRANCH[G08-P02-ExternalSIEMAuditExport]',
-      });
-    }
+  async listFleetAuditEvents(
+    @Query() query: FleetAuditQueryDto,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
     if (query.verify_hash_chain === 'true') {
-      throw new NotImplementedException({
-        code: 'HASH_CHAINED_AUDIT_LEDGER_DEFERRED',
-        message: 'Hash-chained audit ledger is deferred on this trunk.',
-        branchTag: 'BRANCH[G08-P02-HashChainedAuditLedger]',
+      return this.listEvents.verifyHashChain();
+    }
+    if (query.export !== undefined) {
+      const fmt = query.export.toLowerCase();
+      if (fmt !== 'ndjson' && fmt !== 'cef') {
+        throw new BadRequestException({
+          code: 'INVALID_AUDIT_EXPORT_FORMAT',
+          message: 'Supported export formats are ndjson and cef.',
+        });
+      }
+      const page = await this.listEvents.execute({
+        pageSize: query.limit ?? 100,
+        filters: {
+          producer: FLEET_AUDIT_PRODUCER,
+          fleetAgentId: query.agent_id,
+          actorId: query.actor_id,
+          action: query.action,
+          revisionId: query.revision_id,
+          occurredFrom: query.from ? new Date(query.from) : undefined,
+          occurredTo: query.to ? new Date(query.to) : undefined,
+        },
       });
+      if (fmt === 'ndjson') {
+        response?.setHeader(
+          'Content-Type',
+          'application/x-ndjson; charset=utf-8',
+        );
+        response?.setHeader(
+          'Content-Disposition',
+          'attachment; filename="fleet-audit-events.ndjson"',
+        );
+        return formatAuditRecordsAsNdjson(page.items);
+      }
+      response?.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      response?.setHeader(
+        'Content-Disposition',
+        'attachment; filename="fleet-audit-events.cef"',
+      );
+      return formatAuditRecordsAsCef(page.items);
     }
     return this.executeList({
       cursor: query.cursor,

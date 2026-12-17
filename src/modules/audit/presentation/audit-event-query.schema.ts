@@ -18,6 +18,8 @@ export const auditEventListQuerySchema = z
     resource_type: filterText.optional(),
     resource_id: filterText.optional(),
     request_id: filterText.optional(),
+    export: z.string().trim().min(1).max(64).optional(),
+    verify_hash_chain: z.enum(['true', 'false']).optional(),
   })
   .strict()
   .refine(

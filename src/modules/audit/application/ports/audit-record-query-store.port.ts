@@ -8,4 +8,7 @@ import type {
 export interface AuditRecordQueryStorePort {
   list(query: AuditEventListQuery): Promise<AuditEventPage>;
   getByEventId(eventId: string): Promise<AuditRecordView | null>;
+  listChainedForVerification?(
+    limit?: number,
+  ): Promise<readonly AuditRecordView[]>;
 }

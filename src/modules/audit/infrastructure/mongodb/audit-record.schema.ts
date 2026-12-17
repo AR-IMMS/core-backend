@@ -75,6 +75,15 @@ export class AuditRecordEntry implements AuditRecord {
   @Prop({ type: [AuditChangeEntrySchema], default: [] })
   changes!: AuditChange[];
 
+  @Prop({ type: Number })
+  chainSeq?: number;
+
+  @Prop({ type: String })
+  prevHash?: string;
+
+  @Prop({ type: String })
+  entryHash?: string;
+
   createdAt!: Date;
 }
 
@@ -108,5 +117,14 @@ AuditRecordSchema.index(
     partialFilterExpression: {
       producer: FLEET_AUDIT_PRODUCER,
     },
+  },
+);
+
+AuditRecordSchema.index(
+  { chainSeq: 1 },
+  {
+    unique: true,
+    name: 'uq_audit_record_chain_seq',
+    partialFilterExpression: { chainSeq: { $exists: true } },
   },
 );
