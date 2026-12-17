@@ -3,6 +3,8 @@ import {
   DeploymentStatus,
   DeploymentTargetState,
   ManagedBy,
+  type CreateDeploymentRequest,
+  type CreateDeploymentResponse,
   type CreatePolicyRequest,
   type CreatePolicyResponse,
   type GetAssignmentRequest,
@@ -12,6 +14,8 @@ import {
   type ListPoliciesRequest,
   type ListPoliciesResponse,
   type RolloutServiceClient,
+  type UpdatePolicyRequest,
+  type UpdatePolicyResponse,
 } from '@/generated-fleet/fleet/rollout/v1/rollout';
 import { FleetGrpcClient } from '../fleet-grpc-client';
 import { FleetRolloutGrpcAdapter } from '../fleet-rollout.grpc-adapter';
@@ -31,8 +35,13 @@ type UnaryMock<Req, Res> = (
 
 interface RolloutStubHandlers {
   getAssignment?: UnaryMock<GetAssignmentRequest, GetAssignmentResponse>;
+  createDeployment?: UnaryMock<
+    CreateDeploymentRequest,
+    CreateDeploymentResponse
+  >;
   getDeployment?: UnaryMock<GetDeploymentRequest, GetDeploymentResponse>;
   createPolicy?: UnaryMock<CreatePolicyRequest, CreatePolicyResponse>;
+  updatePolicy?: UnaryMock<UpdatePolicyRequest, UpdatePolicyResponse>;
   listPolicies?: UnaryMock<ListPoliciesRequest, ListPoliciesResponse>;
 }
 
@@ -126,6 +135,12 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
             revisionHash: 'b'.repeat(64),
             forceOverride: false,
             status: DeploymentStatus.DEPLOYMENT_STATUS_IN_PROGRESS,
+            strategy: 'immediate',
+            canaryPercent: 0,
+            currentWave: 0,
+            totalWaves: 1,
+            autoRollback: false,
+            pausedReason: '',
             summary: {
               total: 3,
               queued: 1,
@@ -144,6 +159,7 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
                 skipReason: '',
                 previousRevisionId: '',
                 lastError: '',
+                waveIndex: 0,
                 updatedAt,
               },
               {
@@ -154,6 +170,7 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
                 skipReason: 'OWNED_BY_MANUAL',
                 previousRevisionId: '',
                 lastError: '',
+                waveIndex: 0,
                 updatedAt,
               },
             ],
@@ -199,6 +216,8 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
             policyId: polId,
             name: 'prod-env',
             selector: { env: 'prod' },
+            selectorCel: '',
+            priority: 0,
             desiredRevisionId: revId,
             enabled: true,
             createdBy: 'admin-1',
@@ -225,6 +244,8 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
                 policyId: polId,
                 name: 'prod-env',
                 selector: { env: 'prod' },
+                selectorCel: '',
+                priority: 0,
                 desiredRevisionId: revId,
                 enabled: true,
                 createdBy: 'admin-1',
@@ -266,5 +287,148 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
       overridden_warning_count: 1,
       overridden_manual_count: 0,
     });
+  });
+
+  test('maps canary, wave progress, schedule, and auto_rollback fields on createDeployment', async () => {
+    const now = new Date('2026-12-17T10:00:00.000Z');
+    const scheduledAt = new Date('2026-12-17T12:00:00.000Z');
+    const stub = makeStub({
+      createDeployment: (req, _md, _opts, cb) => {
+        expect(req.strategy).toBe('canary');
+        expect(req.canaryPercent).toBe(25);
+        expect(req.autoRollback).toBe(true);
+        expect(req.failureThresholdPercent).toBe(15);
+        cb(null, {
+          deduplicated: false,
+          deployment: {
+            deploymentId: depId,
+            revisionId: revId,
+            revisionHash: 'b'.repeat(64),
+            forceOverride: false,
+            status: DeploymentStatus.DEPLOYMENT_STATUS_SCHEDULED,
+            strategy: 'canary',
+            canaryPercent: 25,
+            scheduledAt,
+            currentWave: 0,
+            totalWaves: 2,
+            autoRollback: true,
+            pausedReason: '',
+            summary: {
+              total: 4,
+              queued: 4,
+              dispatched: 0,
+              skipped: 0,
+              pending: 0,
+              converged: 0,
+              error: 0,
+            },
+            targets: [],
+            createdBy: 'admin-1',
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        return {};
+      },
+    });
+    const adapter = new FleetRolloutGrpcAdapter(makeClient(), stub);
+    const created = await adapter.createDeployment(
+      {
+        revisionId: revId,
+        targetAgentIds: [agentId],
+        idempotencyKey: 'idem-canary-1',
+        strategy: 'canary',
+        canaryPercent: 25,
+        scheduledAt,
+        autoRollback: true,
+        failureThresholdPercent: 15,
+      },
+      actor,
+    );
+    expect(created.deployment).toMatchObject({
+      status: 'SCHEDULED',
+      strategy: 'canary',
+      canary_percent: 25,
+      total_waves: 2,
+      auto_rollback: true,
+      scheduled_at: scheduledAt.toISOString(),
+    });
+  });
+
+  test('maps selector_cel, clearSelectorCel, and priority on create/updatePolicy', async () => {
+    const now = new Date('2026-12-17T10:00:00.000Z');
+    const stub = makeStub({
+      createPolicy: (req, _md, _opts, cb) => {
+        expect(req.selectorCel).toBe("os == 'linux' && priority > 0");
+        expect(req.priority).toBe(75);
+        cb(null, {
+          policy: {
+            policyId: 'pol-cel-1',
+            name: req.name,
+            selector: {},
+            selectorCel: req.selectorCel,
+            priority: 75,
+            desiredRevisionId: revId,
+            enabled: true,
+            createdBy: 'admin-1',
+            createdAt: now,
+            updatedAt: now,
+          },
+          matchedAgents: [],
+          overriddenManualAgents: [],
+          overriddenWarnings: [],
+        });
+        return {};
+      },
+      updatePolicy: (req, _md, _opts, cb) => {
+        expect(req.clearSelectorCel).toBe(true);
+        expect(req.hasPriority).toBe(true);
+        expect(req.priority).toBe(-5);
+        cb(null, {
+          policy: {
+            policyId: 'pol-cel-1',
+            name: 'updated',
+            selector: { os: 'linux' },
+            selectorCel: '',
+            priority: -5,
+            desiredRevisionId: revId,
+            enabled: true,
+            createdBy: 'admin-1',
+            createdAt: now,
+            updatedAt: now,
+          },
+          matchedAgents: [],
+          overriddenManualAgents: [],
+          overriddenWarnings: [],
+        });
+        return {};
+      },
+    });
+    const adapter = new FleetRolloutGrpcAdapter(makeClient(), stub);
+    const created = await adapter.createPolicy(
+      {
+        name: 'cel-policy',
+        selector: {},
+        selectorCel: "os == 'linux' && priority > 0",
+        priority: 75,
+        desiredRevisionId: revId,
+        enabled: true,
+      },
+      actor,
+    );
+    expect(created.policy.selector_cel).toBe("os == 'linux' && priority > 0");
+    expect(created.policy.priority).toBe(75);
+
+    const updated = await adapter.updatePolicy(
+      {
+        policyId: 'pol-cel-1',
+        selector: { os: 'linux' },
+        clearSelectorCel: true,
+        priority: -5,
+      },
+      actor,
+    );
+    expect(updated.policy.selector_cel).toBeUndefined();
+    expect(updated.policy.priority).toBe(-5);
   });
 });

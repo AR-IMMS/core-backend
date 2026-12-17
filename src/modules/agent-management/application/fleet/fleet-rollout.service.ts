@@ -119,6 +119,9 @@ export class FleetRolloutService {
       readonly canaryPercent?: number;
       readonly strategy?: string;
       readonly scheduledAt?: Date;
+      readonly autoRollback?: boolean;
+      readonly waveSize?: number;
+      readonly failureThresholdPercent?: number;
     },
     actor: FleetActorContext,
   ): Promise<CreateDeploymentResult> {
@@ -261,6 +264,7 @@ export class FleetRolloutService {
       readonly desiredRevisionId?: string;
       readonly enabled?: boolean;
       readonly selectorCel?: string;
+      readonly clearSelectorCel?: boolean;
       readonly priority?: number;
       readonly remediationScript?: string;
     },

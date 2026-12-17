@@ -173,6 +173,9 @@ export class FleetRolloutGrpcAdapter
       readonly canaryPercent?: number;
       readonly strategy?: string;
       readonly scheduledAt?: Date;
+      readonly autoRollback?: boolean;
+      readonly waveSize?: number;
+      readonly failureThresholdPercent?: number;
     },
     actor: FleetActorContext,
   ): Promise<CreateDeploymentResult> {
@@ -192,6 +195,9 @@ export class FleetRolloutGrpcAdapter
             canaryPercent: input.canaryPercent ?? 0,
             strategy: input.strategy ?? '',
             scheduledAt: input.scheduledAt,
+            autoRollback: input.autoRollback ?? false,
+            waveSize: input.waveSize ?? 0,
+            failureThresholdPercent: input.failureThresholdPercent ?? 0,
           },
           md,
           opts,
@@ -413,6 +419,7 @@ export class FleetRolloutGrpcAdapter
       readonly desiredRevisionId?: string;
       readonly enabled?: boolean;
       readonly selectorCel?: string;
+      readonly clearSelectorCel?: boolean;
       readonly priority?: number;
       readonly remediationScript?: string;
     },
@@ -433,7 +440,9 @@ export class FleetRolloutGrpcAdapter
             desiredRevisionId: input.desiredRevisionId ?? '',
             ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
             selectorCel: input.selectorCel ?? '',
+            clearSelectorCel: input.clearSelectorCel ?? false,
             priority: input.priority ?? 0,
+            hasPriority: input.priority !== undefined,
             remediationScript: input.remediationScript ?? '',
           },
           md,
@@ -494,6 +503,12 @@ function mapDeploymentStatus(v: DeploymentStatus): string {
       return 'COMPLETED';
     case DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES:
       return 'COMPLETED_WITH_FAILURES';
+    case DeploymentStatus.DEPLOYMENT_STATUS_SCHEDULED:
+      return 'SCHEDULED';
+    case DeploymentStatus.DEPLOYMENT_STATUS_PAUSED:
+      return 'PAUSED';
+    case DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK:
+      return 'ROLLED_BACK';
     default:
       return 'UNSPECIFIED';
   }
@@ -507,6 +522,12 @@ function toProtoDeploymentStatus(v: string | undefined): DeploymentStatus {
       return DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED;
     case 'COMPLETED_WITH_FAILURES':
       return DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES;
+    case 'SCHEDULED':
+      return DeploymentStatus.DEPLOYMENT_STATUS_SCHEDULED;
+    case 'PAUSED':
+      return DeploymentStatus.DEPLOYMENT_STATUS_PAUSED;
+    case 'ROLLED_BACK':
+      return DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK;
     default:
       return DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED;
   }
@@ -562,6 +583,7 @@ function mapTarget(t: DeploymentTarget): DeploymentTargetView {
       ? { previous_revision_id: t.previousRevisionId }
       : {}),
     ...(t.lastError ? { last_error: t.lastError } : {}),
+    ...(t.waveIndex !== undefined ? { wave_index: t.waveIndex } : {}),
     updated_at: t.updatedAt?.toISOString() ?? new Date(0).toISOString(),
   };
 }
@@ -575,6 +597,13 @@ function mapDeployment(d: Deployment | undefined): DeploymentView {
     status: mapDeploymentStatus(
       d?.status ?? DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED,
     ),
+    ...(d?.strategy ? { strategy: d.strategy } : {}),
+    ...(d?.canaryPercent ? { canary_percent: d.canaryPercent } : {}),
+    ...(d?.scheduledAt ? { scheduled_at: d.scheduledAt.toISOString() } : {}),
+    ...(d?.currentWave !== undefined ? { current_wave: d.currentWave } : {}),
+    ...(d?.totalWaves ? { total_waves: d.totalWaves } : {}),
+    ...(d?.pausedReason ? { paused_reason: d.pausedReason } : {}),
+    ...(d?.autoRollback !== undefined ? { auto_rollback: d.autoRollback } : {}),
     summary: {
       total: d?.summary?.total ?? 0,
       queued: d?.summary?.queued ?? 0,
@@ -598,6 +627,13 @@ function mapDeploymentSummaryItem(d: DeploymentSummaryItem): DeploymentView {
     revision_hash: d.revisionHash,
     force_override: d.forceOverride,
     status: mapDeploymentStatus(d.status),
+    ...(d.strategy ? { strategy: d.strategy } : {}),
+    ...(d.canaryPercent ? { canary_percent: d.canaryPercent } : {}),
+    ...(d.scheduledAt ? { scheduled_at: d.scheduledAt.toISOString() } : {}),
+    ...(d.currentWave !== undefined ? { current_wave: d.currentWave } : {}),
+    ...(d.totalWaves ? { total_waves: d.totalWaves } : {}),
+    ...(d.pausedReason ? { paused_reason: d.pausedReason } : {}),
+    ...(d.autoRollback !== undefined ? { auto_rollback: d.autoRollback } : {}),
     summary: {
       total: d.summary?.total ?? 0,
       queued: d.summary?.queued ?? 0,
@@ -628,6 +664,8 @@ function mapPolicy(p: Policy | undefined): PolicyView {
     policy_id: p?.policyId ?? '',
     name: p?.name ?? '',
     selector: { ...(p?.selector ?? {}) },
+    selector_cel: p?.selectorCel || undefined,
+    priority: p?.priority ?? 0,
     desired_revision_id: p?.desiredRevisionId ?? '',
     enabled: p?.enabled ?? false,
     created_by: p?.createdBy ?? '',

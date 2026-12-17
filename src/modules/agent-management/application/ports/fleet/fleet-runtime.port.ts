@@ -9,6 +9,7 @@ export interface AgentRuntimeView {
   readonly service_name?: string;
   readonly service_version?: string;
   readonly host_tags: Readonly<Record<string, string>>;
+  readonly configured_env_keys?: readonly string[];
   readonly advertised_capabilities: readonly string[];
   readonly available_components: {
     readonly hash?: string;
@@ -22,6 +23,7 @@ export interface CheckCompatibilityResult {
   readonly compatible: boolean;
   readonly reason: string;
   readonly missing: readonly ComponentRefView[];
+  readonly missing_env_vars?: readonly string[];
 }
 
 export interface FleetRuntimePort {
@@ -34,6 +36,7 @@ export interface FleetRuntimePort {
     agentId: string,
     requiredComponents: readonly ComponentRefView[],
     actor: FleetActorContext,
+    requiredEnvVars?: readonly string[],
   ): Promise<CheckCompatibilityResult>;
 }
 

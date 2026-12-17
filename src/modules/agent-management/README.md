@@ -10,28 +10,28 @@ Application use cases are grouped by enrollment, binding, revocation, and fleet 
 
 ## ⚡ Cheat Sheet
 
-| Common Task | Service/Port to Inject | Method/Usage |
-| --- | --- | --- |
-| Request a Fleet invitation | `RequestFleetInvitationUseCase` | `execute()` checks eligibility and local binding state, then creates a single-use Fleet invitation via gRPC. |
-| Cancel a pending invitation | `CancelFleetInvitationUseCase` | `execute()` cancels a pending Fleet invitation via gRPC. |
-| Handle enrollment completion | `HandleEnrollmentCompletedUseCase` | Atomically persists the active binding, updates the Asset agent projection, and appends an audit fact. |
-| Unlink / revoke a node agent | `UnlinkAgentBindingUseCase` / `AGENT_BINDING_COMMANDS_PORT` | Revokes active bindings in a local MongoDB tx and appends `FleetAgentRevokedFact` to `platform_outbox`. |
-| Read business eligibility | `NodeEligibilityPort` | `getEligibility(nodeId)` delegates to Asset & Topology's public query. |
-| Read/write Core binding projection | `BindingProjectionPort` | `hasActiveForNode()`, `findActiveForNode()`, `upsert()`, `findByBindingId()`, and `revokeActive()` manage the Core projection. |
+| Common Task                        | Service/Port to Inject                                      | Method/Usage                                                                                                                   |
+| ---------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Request a Fleet invitation         | `RequestFleetInvitationUseCase`                             | `execute()` checks eligibility and local binding state, then creates a single-use Fleet invitation via gRPC.                   |
+| Cancel a pending invitation        | `CancelFleetInvitationUseCase`                              | `execute()` cancels a pending Fleet invitation via gRPC.                                                                       |
+| Handle enrollment completion       | `HandleEnrollmentCompletedUseCase`                          | Atomically persists the active binding, updates the Asset agent projection, and appends an audit fact.                         |
+| Unlink / revoke a node agent       | `UnlinkAgentBindingUseCase` / `AGENT_BINDING_COMMANDS_PORT` | Revokes active bindings in a local MongoDB tx and appends `FleetAgentRevokedFact` to `platform_outbox`.                        |
+| Read business eligibility          | `NodeEligibilityPort`                                       | `getEligibility(nodeId)` delegates to Asset & Topology's public query.                                                         |
+| Read/write Core binding projection | `BindingProjectionPort`                                     | `hasActiveForNode()`, `findActiveForNode()`, `upsert()`, `findByBindingId()`, and `revokeActive()` manage the Core projection. |
 
 ## ⚙️ Configuration Reference
 
 Values are read by `FleetManagerAdapterModule` and validated by `src/platform/config/env.schema.ts`.
 
-| Property | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `FLEET_MANAGER_GRPC_TARGET` | `host:port` | unset | No | When set, enables Fleet mTLS gRPC adapters; when unset, disabled ports are provided. |
-| `FLEET_CLIENT_CERTIFICATE` / `FLEET_CLIENT_CERTIFICATE_FILE` | PEM string / file path | none | With Fleet target | Client certificate, supplied inline or by file. |
-| `FLEET_CLIENT_KEY` / `FLEET_CLIENT_KEY_FILE` | PEM string / file path | none | With Fleet target | Client private key, supplied inline or by file. |
-| `FLEET_CA_CERTIFICATE` / `FLEET_CA_CERTIFICATE_FILE` | PEM string / file path | optional | No | Optional CA certificate, inline or by file. |
-| `FLEET_REQUEST_TIMEOUT_MS` | positive integer | `5000` | No | Fleet gRPC request deadline in milliseconds. |
-| `FLEET_MAX_RETRIES` | integer, 0–5 | `2` | No | Maximum retry count. |
-| `FLEET_MAX_RETRY_DELAY_MS` | positive integer, max 5000 | `1000` | No | Maximum delay between retries. |
+| Property                                                     | Type                       | Default  | Required          | Description                                                                          |
+| ------------------------------------------------------------ | -------------------------- | -------- | ----------------- | ------------------------------------------------------------------------------------ |
+| `FLEET_MANAGER_GRPC_TARGET`                                  | `host:port`                | unset    | No                | When set, enables Fleet mTLS gRPC adapters; when unset, disabled ports are provided. |
+| `FLEET_CLIENT_CERTIFICATE` / `FLEET_CLIENT_CERTIFICATE_FILE` | PEM string / file path     | none     | With Fleet target | Client certificate, supplied inline or by file.                                      |
+| `FLEET_CLIENT_KEY` / `FLEET_CLIENT_KEY_FILE`                 | PEM string / file path     | none     | With Fleet target | Client private key, supplied inline or by file.                                      |
+| `FLEET_CA_CERTIFICATE` / `FLEET_CA_CERTIFICATE_FILE`         | PEM string / file path     | optional | No                | Optional CA certificate, inline or by file.                                          |
+| `FLEET_REQUEST_TIMEOUT_MS`                                   | positive integer           | `5000`   | No                | Fleet gRPC request deadline in milliseconds.                                         |
+| `FLEET_MAX_RETRIES`                                          | integer, 0–5               | `2`      | No                | Maximum retry count.                                                                 |
+| `FLEET_MAX_RETRY_DELAY_MS`                                   | positive integer, max 5000 | `1000`   | No                | Maximum delay between retries.                                                       |
 
 ## ⚠️ Gotchas & Pitfalls
 

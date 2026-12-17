@@ -229,6 +229,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             policy_id: polId,
             name: input.name,
             selector: input.selector,
+            priority: input.priority ?? 0,
             desired_revision_id: input.desiredRevisionId,
             enabled: input.enabled,
             created_by: 'admin-1',
