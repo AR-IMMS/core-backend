@@ -103,6 +103,13 @@ export interface RestartCollectorResponse {
   requestedAt?: Date | undefined;
   verifiedAt?: Date | undefined;
   lastError: string;
+  operationType: string;
+  packageName: string;
+  previousVersion: string;
+  targetVersion: string;
+  newVersion: string;
+  packageStatus: string;
+  rolledBack: boolean;
 }
 
 export interface GetRestartOperationResponse {
@@ -114,6 +121,13 @@ export interface GetRestartOperationResponse {
   requestedAt?: Date | undefined;
   verifiedAt?: Date | undefined;
   lastError: string;
+  operationType: string;
+  packageName: string;
+  previousVersion: string;
+  targetVersion: string;
+  newVersion: string;
+  packageStatus: string;
+  rolledBack: boolean;
 }
 
 function createBaseCaptureSnapshotRequest(): CaptureSnapshotRequest {
@@ -1483,6 +1497,13 @@ function createBaseRestartCollectorResponse(): RestartCollectorResponse {
     requestedAt: undefined,
     verifiedAt: undefined,
     lastError: '',
+    operationType: '',
+    packageName: '',
+    previousVersion: '',
+    targetVersion: '',
+    newVersion: '',
+    packageStatus: '',
+    rolledBack: false,
   };
 }
 
@@ -1520,6 +1541,27 @@ export const RestartCollectorResponse: MessageFns<RestartCollectorResponse> = {
     }
     if (message.lastError !== '') {
       writer.uint32(66).string(message.lastError);
+    }
+    if (message.operationType !== '') {
+      writer.uint32(74).string(message.operationType);
+    }
+    if (message.packageName !== '') {
+      writer.uint32(82).string(message.packageName);
+    }
+    if (message.previousVersion !== '') {
+      writer.uint32(90).string(message.previousVersion);
+    }
+    if (message.targetVersion !== '') {
+      writer.uint32(98).string(message.targetVersion);
+    }
+    if (message.newVersion !== '') {
+      writer.uint32(106).string(message.newVersion);
+    }
+    if (message.packageStatus !== '') {
+      writer.uint32(114).string(message.packageStatus);
+    }
+    if (message.rolledBack !== false) {
+      writer.uint32(120).bool(message.rolledBack);
     }
     return writer;
   },
@@ -1603,6 +1645,62 @@ export const RestartCollectorResponse: MessageFns<RestartCollectorResponse> = {
           message.lastError = reader.string();
           continue;
         }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.operationType = reader.string();
+          continue;
+        }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.packageName = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.previousVersion = reader.string();
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.targetVersion = reader.string();
+          continue;
+        }
+        case 13: {
+          if (tag !== 106) {
+            break;
+          }
+
+          message.newVersion = reader.string();
+          continue;
+        }
+        case 14: {
+          if (tag !== 114) {
+            break;
+          }
+
+          message.packageStatus = reader.string();
+          continue;
+        }
+        case 15: {
+          if (tag !== 120) {
+            break;
+          }
+
+          message.rolledBack = reader.bool();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1634,6 +1732,27 @@ export const RestartCollectorResponse: MessageFns<RestartCollectorResponse> = {
       lastError: isSet(object.lastError)
         ? globalThis.String(object.lastError)
         : '',
+      operationType: isSet(object.operationType)
+        ? globalThis.String(object.operationType)
+        : '',
+      packageName: isSet(object.packageName)
+        ? globalThis.String(object.packageName)
+        : '',
+      previousVersion: isSet(object.previousVersion)
+        ? globalThis.String(object.previousVersion)
+        : '',
+      targetVersion: isSet(object.targetVersion)
+        ? globalThis.String(object.targetVersion)
+        : '',
+      newVersion: isSet(object.newVersion)
+        ? globalThis.String(object.newVersion)
+        : '',
+      packageStatus: isSet(object.packageStatus)
+        ? globalThis.String(object.packageStatus)
+        : '',
+      rolledBack: isSet(object.rolledBack)
+        ? globalThis.Boolean(object.rolledBack)
+        : false,
     };
   },
 
@@ -1663,6 +1782,27 @@ export const RestartCollectorResponse: MessageFns<RestartCollectorResponse> = {
     if (message.lastError !== '') {
       obj.lastError = message.lastError;
     }
+    if (message.operationType !== '') {
+      obj.operationType = message.operationType;
+    }
+    if (message.packageName !== '') {
+      obj.packageName = message.packageName;
+    }
+    if (message.previousVersion !== '') {
+      obj.previousVersion = message.previousVersion;
+    }
+    if (message.targetVersion !== '') {
+      obj.targetVersion = message.targetVersion;
+    }
+    if (message.newVersion !== '') {
+      obj.newVersion = message.newVersion;
+    }
+    if (message.packageStatus !== '') {
+      obj.packageStatus = message.packageStatus;
+    }
+    if (message.rolledBack !== false) {
+      obj.rolledBack = message.rolledBack;
+    }
     return obj;
   },
 
@@ -1683,6 +1823,13 @@ export const RestartCollectorResponse: MessageFns<RestartCollectorResponse> = {
     message.requestedAt = object.requestedAt ?? undefined;
     message.verifiedAt = object.verifiedAt ?? undefined;
     message.lastError = object.lastError ?? '';
+    message.operationType = object.operationType ?? '';
+    message.packageName = object.packageName ?? '';
+    message.previousVersion = object.previousVersion ?? '';
+    message.targetVersion = object.targetVersion ?? '';
+    message.newVersion = object.newVersion ?? '';
+    message.packageStatus = object.packageStatus ?? '';
+    message.rolledBack = object.rolledBack ?? false;
     return message;
   },
 };
@@ -1697,6 +1844,13 @@ function createBaseGetRestartOperationResponse(): GetRestartOperationResponse {
     requestedAt: undefined,
     verifiedAt: undefined,
     lastError: '',
+    operationType: '',
+    packageName: '',
+    previousVersion: '',
+    targetVersion: '',
+    newVersion: '',
+    packageStatus: '',
+    rolledBack: false,
   };
 }
 
@@ -1735,6 +1889,27 @@ export const GetRestartOperationResponse: MessageFns<GetRestartOperationResponse
       }
       if (message.lastError !== '') {
         writer.uint32(66).string(message.lastError);
+      }
+      if (message.operationType !== '') {
+        writer.uint32(74).string(message.operationType);
+      }
+      if (message.packageName !== '') {
+        writer.uint32(82).string(message.packageName);
+      }
+      if (message.previousVersion !== '') {
+        writer.uint32(90).string(message.previousVersion);
+      }
+      if (message.targetVersion !== '') {
+        writer.uint32(98).string(message.targetVersion);
+      }
+      if (message.newVersion !== '') {
+        writer.uint32(106).string(message.newVersion);
+      }
+      if (message.packageStatus !== '') {
+        writer.uint32(114).string(message.packageStatus);
+      }
+      if (message.rolledBack !== false) {
+        writer.uint32(120).bool(message.rolledBack);
       }
       return writer;
     },
@@ -1818,6 +1993,62 @@ export const GetRestartOperationResponse: MessageFns<GetRestartOperationResponse
             message.lastError = reader.string();
             continue;
           }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.operationType = reader.string();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.packageName = reader.string();
+            continue;
+          }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.previousVersion = reader.string();
+            continue;
+          }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.targetVersion = reader.string();
+            continue;
+          }
+          case 13: {
+            if (tag !== 106) {
+              break;
+            }
+
+            message.newVersion = reader.string();
+            continue;
+          }
+          case 14: {
+            if (tag !== 114) {
+              break;
+            }
+
+            message.packageStatus = reader.string();
+            continue;
+          }
+          case 15: {
+            if (tag !== 120) {
+              break;
+            }
+
+            message.rolledBack = reader.bool();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1849,6 +2080,27 @@ export const GetRestartOperationResponse: MessageFns<GetRestartOperationResponse
         lastError: isSet(object.lastError)
           ? globalThis.String(object.lastError)
           : '',
+        operationType: isSet(object.operationType)
+          ? globalThis.String(object.operationType)
+          : '',
+        packageName: isSet(object.packageName)
+          ? globalThis.String(object.packageName)
+          : '',
+        previousVersion: isSet(object.previousVersion)
+          ? globalThis.String(object.previousVersion)
+          : '',
+        targetVersion: isSet(object.targetVersion)
+          ? globalThis.String(object.targetVersion)
+          : '',
+        newVersion: isSet(object.newVersion)
+          ? globalThis.String(object.newVersion)
+          : '',
+        packageStatus: isSet(object.packageStatus)
+          ? globalThis.String(object.packageStatus)
+          : '',
+        rolledBack: isSet(object.rolledBack)
+          ? globalThis.Boolean(object.rolledBack)
+          : false,
       };
     },
 
@@ -1878,6 +2130,27 @@ export const GetRestartOperationResponse: MessageFns<GetRestartOperationResponse
       if (message.lastError !== '') {
         obj.lastError = message.lastError;
       }
+      if (message.operationType !== '') {
+        obj.operationType = message.operationType;
+      }
+      if (message.packageName !== '') {
+        obj.packageName = message.packageName;
+      }
+      if (message.previousVersion !== '') {
+        obj.previousVersion = message.previousVersion;
+      }
+      if (message.targetVersion !== '') {
+        obj.targetVersion = message.targetVersion;
+      }
+      if (message.newVersion !== '') {
+        obj.newVersion = message.newVersion;
+      }
+      if (message.packageStatus !== '') {
+        obj.packageStatus = message.packageStatus;
+      }
+      if (message.rolledBack !== false) {
+        obj.rolledBack = message.rolledBack;
+      }
       return obj;
     },
 
@@ -1899,6 +2172,13 @@ export const GetRestartOperationResponse: MessageFns<GetRestartOperationResponse
       message.requestedAt = object.requestedAt ?? undefined;
       message.verifiedAt = object.verifiedAt ?? undefined;
       message.lastError = object.lastError ?? '';
+      message.operationType = object.operationType ?? '';
+      message.packageName = object.packageName ?? '';
+      message.previousVersion = object.previousVersion ?? '';
+      message.targetVersion = object.targetVersion ?? '';
+      message.newVersion = object.newVersion ?? '';
+      message.packageStatus = object.packageStatus ?? '';
+      message.rolledBack = object.rolledBack ?? false;
       return message;
     },
   };
