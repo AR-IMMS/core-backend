@@ -281,6 +281,7 @@ export class UserProvisioningService {
       if (
         !user.mustChangePassword &&
         (!input.currentPassword ||
+          !user.passwordHash ||
           !(await this.passwords.verify(
             user.passwordHash,
             input.currentPassword,

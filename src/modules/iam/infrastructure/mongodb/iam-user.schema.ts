@@ -57,8 +57,26 @@ export class IamUserEntry {
   })
   presencePreference!: UserPresencePreference;
 
-  @Prop({ required: true, type: String, select: false })
-  passwordHash!: string;
+  @Prop({
+    required: true,
+    type: String,
+    enum: ['LOCAL', 'OIDC'],
+    default: 'LOCAL',
+  })
+  authProvider!: 'LOCAL' | 'OIDC';
+
+  @Prop({
+    type: [{ providerId: String, subject: String }],
+    default: [],
+    _id: false,
+  })
+  externalIdentities!: ReadonlyArray<{
+    readonly providerId: string;
+    readonly subject: string;
+  }>;
+
+  @Prop({ required: false, type: String, select: false })
+  passwordHash?: string;
 
   @Prop({ required: true, type: Boolean, default: true })
   mustChangePassword!: boolean;
@@ -95,6 +113,14 @@ IamUserSchema.index(
 IamUserSchema.index(
   { normalizedEmail: 1 },
   { unique: true, name: 'uq_iam_user_normalized_email' },
+);
+IamUserSchema.index(
+  { 'externalIdentities.providerId': 1, 'externalIdentities.subject': 1 },
+  {
+    unique: true,
+    name: 'uq_iam_user_external_identity',
+    partialFilterExpression: { 'externalIdentities.0': { $exists: true } },
+  },
 );
 IamUserSchema.index(
   { status: 1, role: 1 },

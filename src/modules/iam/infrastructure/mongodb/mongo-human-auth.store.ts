@@ -3,6 +3,7 @@ import type {
   HumanSessionStorePort,
 } from '../../application/ports/human-auth-store.port';
 import type { UnitOfWorkContext } from '@platform/events';
+import { randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
 import type { PermissionCode } from '../../domain/role-permissions';
 
@@ -16,7 +17,8 @@ interface HumanAccountDocument {
   readonly role: 'IT_ADMIN' | 'OPERATOR' | 'TECHNICIAN';
   readonly status: 'ACTIVE' | 'INACTIVE';
   readonly additionalPermissions: readonly PermissionCode[];
-  readonly passwordHash: string;
+  readonly authProvider?: 'LOCAL' | 'OIDC';
+  readonly passwordHash?: string;
   readonly mustChangePassword: boolean;
   readonly auditSequence: number;
 }
@@ -42,7 +44,7 @@ export interface MongoHumanAccountModel {
   countDocuments(filter: Record<string, unknown>): CountQuery;
   create(
     documents: readonly Record<string, unknown>[],
-    options: { session: ClientSession },
+    options?: { session?: ClientSession },
   ): Promise<unknown>;
   updateOne(
     filter: Record<string, unknown>,
@@ -264,6 +266,91 @@ export class MongoHumanAuthStore
       )
       .exec();
     return getMatchedCount(result) > 0;
+  }
+
+  async findByExternalIdentity(providerId: string, subject: string) {
+    const user = await this.userModel
+      .findOne({
+        externalIdentities: { $elemMatch: { providerId, subject } },
+      })
+      .lean()
+      .exec();
+    return user ? toCredentialRecord(user) : null;
+  }
+
+  async upsertOidcUser(input: {
+    readonly providerId: string;
+    readonly subject: string;
+    readonly email: string;
+    readonly displayName: string | null;
+    readonly role: 'IT_ADMIN' | 'OPERATOR' | 'TECHNICIAN';
+    readonly allowJitProvisioning: boolean;
+  }) {
+    const linked = await this.findByExternalIdentity(
+      input.providerId,
+      input.subject,
+    );
+    if (linked) {
+      return linked.status === 'ACTIVE' ? linked : null;
+    }
+
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const existingByEmail = await this.userModel
+      .findOne({ normalizedEmail })
+      .lean()
+      .exec();
+    if (existingByEmail) {
+      if (existingByEmail.status !== 'ACTIVE') {
+        return null;
+      }
+      await this.userModel
+        .updateOne(
+          { userId: existingByEmail.userId },
+          {
+            $addToSet: {
+              externalIdentities: {
+                providerId: input.providerId,
+                subject: input.subject,
+              },
+            },
+          },
+        )
+        .exec();
+      return toCredentialRecord(existingByEmail);
+    }
+
+    if (!input.allowJitProvisioning) {
+      return null;
+    }
+
+    const userId = randomUUID();
+    const rawPrefix = normalizedEmail.split('@')[0] || 'oidc-user';
+    const baseUsername = rawPrefix.replace(/[^a-z0-9._-]/g, '-').slice(0, 40);
+    const username = `${baseUsername}-${userId.slice(0, 8)}`;
+    const newDoc: HumanAccountDocument = {
+      userId,
+      username,
+      email: normalizedEmail,
+      normalizedUsername: username.toLowerCase(),
+      normalizedEmail,
+      displayName: input.displayName,
+      role: input.role,
+      status: 'ACTIVE',
+      additionalPermissions: [],
+      authProvider: 'OIDC',
+      mustChangePassword: false,
+      auditSequence: 0,
+    };
+    await this.userModel.create([
+      {
+        ...newDoc,
+        externalIdentities: [
+          { providerId: input.providerId, subject: input.subject },
+        ],
+        passwordChangedAt: null,
+      },
+    ]);
+    return toCredentialRecord(newDoc);
   }
 
   async create(input: {

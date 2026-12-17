@@ -54,6 +54,11 @@ import { HumanAccessGuard } from './presentation/human-access.guard';
 import { HumanPermissionGuard } from './presentation/human-permission.guard';
 import { CurrentUserController } from './presentation/current-user.controller';
 import { AuthController } from './presentation/auth.controller';
+import { OidcAuthController } from './presentation/oidc-auth.controller';
+import {
+  OidcAuthService,
+  parseOidcProvidersConfig,
+} from './application/oidc-auth.service';
 import {
   IamCatalogController,
   UsersController,
@@ -129,6 +134,7 @@ import { AccountSetupController } from './presentation/account-setup.controller'
   ],
   controllers: [
     AuthController,
+    OidcAuthController,
     BrowserAuthController,
     CurrentUserController,
     UsersController,
@@ -442,6 +448,22 @@ import { AccountSetupController } from './presentation/account-setup.controller'
         ConfigService,
         IAM_AUTH_RATE_LIMITER,
       ],
+    },
+    {
+      provide: OidcAuthService,
+      useFactory: (
+        config: ConfigService,
+        users: ConstructorParameters<typeof OidcAuthService>[1],
+        auth: AuthService,
+      ) =>
+        new OidcAuthService(
+          parseOidcProvidersConfig(
+            config.get<string>('IAM_OIDC_PROVIDERS_JSON'),
+          ),
+          users,
+          auth,
+        ),
+      inject: [ConfigService, IAM_HUMAN_AUTH_STORE, AuthService],
     },
     { provide: APP_GUARD, useClass: HumanAccessGuard },
     { provide: APP_GUARD, useClass: HumanPermissionGuard },

@@ -99,18 +99,18 @@ email is outside this setup flow.
 
 Email configuration:
 
-| Variable | Purpose |
-| --- | --- |
-| `MAIL_DRIVER` | `disabled`, `smtp`, or `resend`; defaults to `disabled`. |
-| `MAIL_FROM` | Verified sender address (required when delivery is enabled). |
-| `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_SECURE` | Generic SMTP connection. |
-| `MAIL_SMTP_USER`, `MAIL_SMTP_PASSWORD` | Optional paired SMTP credentials. |
-| `MAIL_API_KEY` | Resend API key; required by the Resend driver. |
-| `MAIL_TIMEOUT_MS` | Provider request timeout; defaults to 10 seconds. |
-| `IAM_ACCOUNT_SETUP_URL` | Frontend page that accepts the `token` query parameter. |
-| `IAM_SETUP_TOKEN_ENCRYPTION_KEY` | Separate 32-byte AES-256-GCM key encoded as 64 hex characters. |
-| `IAM_SETUP_TOKEN_TTL_SECONDS` | Token lifetime; defaults to 86,400 seconds and is bounded to 5 minutes–7 days. |
-| `IAM_ACCOUNT_SETUP_RATE_LIMIT_PER_MINUTE` | Setup redemption requests per source IP; defaults to 10. |
+| Variable                                               | Purpose                                                                        |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `MAIL_DRIVER`                                          | `disabled`, `smtp`, or `resend`; defaults to `disabled`.                       |
+| `MAIL_FROM`                                            | Verified sender address (required when delivery is enabled).                   |
+| `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_SECURE` | Generic SMTP connection.                                                       |
+| `MAIL_SMTP_USER`, `MAIL_SMTP_PASSWORD`                 | Optional paired SMTP credentials.                                              |
+| `MAIL_API_KEY`                                         | Resend API key; required by the Resend driver.                                 |
+| `MAIL_TIMEOUT_MS`                                      | Provider request timeout; defaults to 10 seconds.                              |
+| `IAM_ACCOUNT_SETUP_URL`                                | Frontend page that accepts the `token` query parameter.                        |
+| `IAM_SETUP_TOKEN_ENCRYPTION_KEY`                       | Separate 32-byte AES-256-GCM key encoded as 64 hex characters.                 |
+| `IAM_SETUP_TOKEN_TTL_SECONDS`                          | Token lifetime; defaults to 86,400 seconds and is bounded to 5 minutes–7 days. |
+| `IAM_ACCOUNT_SETUP_RATE_LIMIT_PER_MINUTE`              | Setup redemption requests per source IP; defaults to 10.                       |
 
 Create the first IT Admin with `pnpm iam:seed-admin`, which starts the Nest
 application context without opening an HTTP listener. Supply

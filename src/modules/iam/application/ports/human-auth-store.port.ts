@@ -12,7 +12,8 @@ export interface HumanCredentialRecord {
   readonly role: RoleCode;
   readonly status: 'ACTIVE' | 'INACTIVE';
   readonly additionalPermissions: readonly PermissionCode[];
-  readonly passwordHash: string;
+  readonly authProvider?: 'LOCAL' | 'OIDC';
+  readonly passwordHash?: string;
   readonly mustChangePassword: boolean;
   readonly auditSequence: number;
 }
@@ -82,6 +83,22 @@ export interface HumanAuthStorePort {
       readonly changedAt: Date;
     },
   ): Promise<boolean>;
+  findByExternalIdentity?(
+    this: void,
+    providerId: string,
+    subject: string,
+  ): Promise<HumanCredentialRecord | null>;
+  upsertOidcUser?(
+    this: void,
+    input: {
+      readonly providerId: string;
+      readonly subject: string;
+      readonly email: string;
+      readonly displayName: string | null;
+      readonly role: RoleCode;
+      readonly allowJitProvisioning: boolean;
+    },
+  ): Promise<HumanCredentialRecord | null>;
 }
 
 /** Server-side session persistence required for token rotation and revocation. */
