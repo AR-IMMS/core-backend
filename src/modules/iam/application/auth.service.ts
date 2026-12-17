@@ -77,7 +77,7 @@ export class AuthService {
   }): Promise<AuthTokenSet> {
     const identifier = input.identifier.trim().toLowerCase();
     const user = await this.users.findByIdentifier(identifier);
-    if (!user || user.status !== 'ACTIVE') {
+    if (!user || user.status !== 'ACTIVE' || !user.passwordHash) {
       await this.passwords.hash(input.password);
       throw new InvalidCredentialsError();
     }
@@ -85,6 +85,17 @@ export class AuthService {
       throw new InvalidCredentialsError();
     }
 
+    return this.issueSessionForUser(user);
+  }
+
+  async issueSessionForUser(user: {
+    readonly userId: string;
+    readonly status: 'ACTIVE' | 'INACTIVE';
+    readonly mustChangePassword: boolean;
+  }): Promise<AuthTokenSet> {
+    if (user.status !== 'ACTIVE') {
+      throw new InvalidCredentialsError();
+    }
     const now = this.now();
     const sessionId = this.generateSessionId();
     const refreshToken = this.generateRefreshSecret().toString('base64url');

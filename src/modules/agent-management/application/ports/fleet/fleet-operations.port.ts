@@ -44,6 +44,13 @@ export interface RestartOperationResult {
   readonly requested_at: string;
   readonly verified_at?: string;
   readonly last_error?: string;
+  readonly operation_type?: 'COLLECTOR_RESTART' | 'BINARY_UPGRADE';
+  readonly package_name?: string;
+  readonly previous_version?: string;
+  readonly target_version?: string;
+  readonly new_version?: string;
+  readonly package_status?: string;
+  readonly rolled_back?: boolean;
 }
 
 export interface FleetOperationsPort {

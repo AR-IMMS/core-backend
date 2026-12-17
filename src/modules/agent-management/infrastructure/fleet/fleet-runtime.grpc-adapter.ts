@@ -54,6 +54,7 @@ export class FleetRuntimeGrpcAdapter
       ...(res.serviceName ? { service_name: res.serviceName } : {}),
       ...(res.serviceVersion ? { service_version: res.serviceVersion } : {}),
       host_tags: { ...(res.hostTags ?? {}) },
+      configured_env_keys: [...(res.configuredEnvKeys ?? [])],
       advertised_capabilities: [...res.advertisedCapabilities],
       available_components: {
         ...(res.availableComponents?.hash
@@ -75,6 +76,7 @@ export class FleetRuntimeGrpcAdapter
     agentId: string,
     requiredComponents: readonly ComponentRefView[],
     actor: FleetActorContext,
+    requiredEnvVars?: readonly string[],
   ): Promise<CheckCompatibilityResult> {
     const res = await this.client.invokeGateway<
       AgentRuntimeServiceClient,
@@ -89,6 +91,7 @@ export class FleetRuntimeGrpcAdapter
               kind: ref.kind,
               type: ref.type,
             })),
+            requiredEnvVars: [...(requiredEnvVars ?? [])],
           },
           md,
           opts,
@@ -100,6 +103,7 @@ export class FleetRuntimeGrpcAdapter
       compatible: res.compatible,
       reason: res.reason,
       missing: res.missing.map((m) => ({ kind: m.kind, type: m.type })),
+      missing_env_vars: [...(res.missingEnvVars ?? [])],
     };
   }
 }

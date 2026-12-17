@@ -190,6 +190,9 @@ export class FleetRolloutController {
           scheduledAt: body.scheduled_at
             ? new Date(body.scheduled_at)
             : undefined,
+          autoRollback: body.auto_rollback,
+          waveSize: body.wave_size,
+          failureThresholdPercent: body.failure_threshold_percent,
         },
         buildFleetActor(principal, request, idempotencyKey),
       );
@@ -386,6 +389,7 @@ export class FleetRolloutController {
           desiredRevisionId: body.desired_revision_id,
           enabled: body.enabled,
           selectorCel: body.selector_cel,
+          clearSelectorCel: body.clear_selector_cel,
           priority: body.priority,
           remediationScript: body.remediation_script,
         },

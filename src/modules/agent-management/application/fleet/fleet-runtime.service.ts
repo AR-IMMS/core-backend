@@ -32,12 +32,14 @@ export class FleetRuntimeService {
     actor: FleetActorContext,
   ): Promise<CheckCompatibilityResult> {
     let required = input.requiredComponents;
+    let requiredEnvVars: readonly string[] | undefined;
     if (input.revisionId) {
       const revision = await this.configPort.getRevision(
         input.revisionId,
         actor,
       );
       required = revision.required_components;
+      requiredEnvVars = revision.referenced_env_vars;
     }
     if (!required) {
       throw new FleetInvalidRequestError(
@@ -45,6 +47,11 @@ export class FleetRuntimeService {
         'Either revision_id or required_components is required',
       );
     }
-    return this.runtimePort.checkCompatibility(input.agentId, required, actor);
+    return this.runtimePort.checkCompatibility(
+      input.agentId,
+      required,
+      actor,
+      requiredEnvVars,
+    );
   }
 }

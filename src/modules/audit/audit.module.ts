@@ -22,6 +22,8 @@ import {
 import { AUDIT_RECORD_STORE_PORT } from './infrastructure/mongodb/audit-record-store.port.token';
 import { AuditController } from './presentation/audit.controller';
 import { FleetAuditController } from './presentation/fleet-audit.controller';
+import { FleetAuditNatsConsumer } from './infrastructure/nats/fleet-audit-nats.consumer';
+import { NatsJetStreamService } from '@platform/nats';
 
 /** Composes Audit's internal consumer and append-only MongoDB adapter. */
 @Module({
@@ -64,6 +66,17 @@ import { FleetAuditController } from './presentation/fleet-audit.controller';
         store: ConstructorParameters<typeof GetAuditEventUseCase>[0],
       ) => new GetAuditEventUseCase(store),
       inject: [AUDIT_RECORD_QUERY_STORE_PORT],
+    },
+    {
+      provide: FleetAuditNatsConsumer,
+      useFactory: (
+        nats: NatsJetStreamService | undefined,
+        store: AuditRecordStorePort,
+      ) => new FleetAuditNatsConsumer(nats, store),
+      inject: [
+        { token: NatsJetStreamService, optional: true },
+        AUDIT_RECORD_STORE_PORT,
+      ],
     },
   ],
   exports: [AuditEventConsumer],

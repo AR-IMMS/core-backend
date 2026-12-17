@@ -35,6 +35,7 @@ export interface DeploymentTargetView {
   readonly skip_reason?: string;
   readonly previous_revision_id?: string;
   readonly last_error?: string;
+  readonly wave_index?: number;
   readonly updated_at: string;
 }
 
@@ -44,6 +45,13 @@ export interface DeploymentView {
   readonly revision_hash: string;
   readonly force_override: boolean;
   readonly status: string;
+  readonly strategy?: string;
+  readonly canary_percent?: number;
+  readonly scheduled_at?: string;
+  readonly current_wave?: number;
+  readonly total_waves?: number;
+  readonly paused_reason?: string;
+  readonly auto_rollback?: boolean;
   readonly summary: DeploymentSummaryView;
   readonly targets?: readonly DeploymentTargetView[];
   readonly created_by: string;
@@ -72,6 +80,8 @@ export interface PolicyView {
   readonly policy_id: string;
   readonly name: string;
   readonly selector: Readonly<Record<string, string>>;
+  readonly selector_cel?: string;
+  readonly priority: number;
   readonly desired_revision_id: string;
   readonly enabled: boolean;
   readonly created_by: string;
@@ -143,6 +153,9 @@ export interface FleetRolloutPort {
       readonly canaryPercent?: number;
       readonly strategy?: string;
       readonly scheduledAt?: Date;
+      readonly autoRollback?: boolean;
+      readonly waveSize?: number;
+      readonly failureThresholdPercent?: number;
     },
     actor: FleetActorContext,
   ): Promise<CreateDeploymentResult>;
@@ -208,6 +221,7 @@ export interface FleetRolloutPort {
       readonly desiredRevisionId?: string;
       readonly enabled?: boolean;
       readonly selectorCel?: string;
+      readonly clearSelectorCel?: boolean;
       readonly priority?: number;
       readonly remediationScript?: string;
     },

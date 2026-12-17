@@ -44,7 +44,7 @@
 
 ## Sources of truth
 
-Read the relevant source before changing behavior. Repository-specific sources live under `docs/local/`; organization-wide guidance lives under `docs/shared/`:
+Read the relevant source before changing behavior. **Mandatory:** Read [`docs/shared/engineering/AI_CODING_POLICY.md`](docs/shared/engineering/AI_CODING_POLICY.md) first — code and documentation (`api/`, `docs/local/`, `docs/shared/`) are **dual sources of truth** and must always be updated together. Repository-specific sources live under `docs/local/`; organization-wide guidance lives under `docs/shared/`:
 
 - Business flows and acceptance criteria: `docs/local/business/`
 - Architecture and module boundaries: `docs/local/architecture/`
@@ -56,7 +56,8 @@ If sources conflict, describe the conflict and ask for clarification. Do not tre
 
 ## Before implementation
 
-- For a business behavior change, read the relevant business flow and spec.
+- Read [`docs/shared/engineering/AI_CODING_POLICY.md`](docs/shared/engineering/AI_CODING_POLICY.md) and confirm the dual source-of-truth requirement (update `api/`, `docs/local/`, and paired `docs/shared/` contracts/guides with every contract or behavior change).
+- For a business behavior change, read and update the relevant business flow and spec.
 - For a cross-module change, read the architecture and relevant ADRs.
 - For an HTTP API change, read and update the OpenAPI contract.
 - For setup or tooling changes, read the development setup guide.

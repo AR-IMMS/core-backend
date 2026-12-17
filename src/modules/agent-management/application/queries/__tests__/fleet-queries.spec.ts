@@ -99,5 +99,43 @@ describe('Fleet public vocabulary projections', () => {
       completed_at: '2026-12-01T00:00:04.000Z',
       error: null,
     });
+
+    expect(
+      operationView({
+        operation_id: 'op-upgrade-1',
+        operation_type: 'BINARY_UPGRADE',
+        agent_id: AGENT_ID,
+        status: 'VERIFIED_HEALTHY',
+        previous_start_time_unix_nano: '100',
+        new_start_time_unix_nano: '200',
+        requested_at: '2026-12-17T00:00:00.000Z',
+        verified_at: '2026-12-17T00:00:25.000Z',
+        package_name: 'ar-imms-otelcol',
+        previous_version: '0.3.0',
+        target_version: '0.4.0',
+        new_version: '0.4.0',
+        package_status: 'INSTALLED',
+        rolled_back: false,
+      }),
+    ).toEqual({
+      operation_id: 'op-upgrade-1',
+      type: 'BINARY_UPGRADE',
+      agent_id: AGENT_ID,
+      target: { type: 'AGENT', id: AGENT_ID },
+      status: 'VERIFIED_HEALTHY',
+      previous_start_time: '100',
+      new_start_time: '200',
+      requested_at: '2026-12-17T00:00:00.000Z',
+      completed_at: '2026-12-17T00:00:25.000Z',
+      error: null,
+      upgrade: {
+        package_name: 'ar-imms-otelcol',
+        previous_version: '0.3.0',
+        target_version: '0.4.0',
+        new_version: '0.4.0',
+        package_status: 'INSTALLED',
+        rolled_back: false,
+      },
+    });
   });
 });

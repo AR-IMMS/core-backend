@@ -7,6 +7,10 @@ import {
 import type { AuditRecordStorePort } from '../../application/ports/audit-record-store.port';
 import type { AuditRecordQueryStorePort } from '../../application/ports/audit-record-query-store.port';
 import type { AuditRecord } from '../../domain/audit-record';
+import {
+  GENESIS_AUDIT_HASH,
+  computeAuditEntryHash,
+} from '../../domain/audit-hash-chain';
 import type {
   AuditEventListQuery,
   AuditEventPage,
@@ -18,7 +22,7 @@ interface MongoAuditRecordDocument extends AuditRecord {
 }
 
 interface MongoAuditRecordListQuery {
-  sort(sort: { occurredAt: -1; eventId: -1 }): MongoAuditRecordListQuery;
+  sort(sort: Record<string, 1 | -1>): MongoAuditRecordListQuery;
   limit(amount: number): MongoAuditRecordListQuery;
   lean(): { exec(): Promise<readonly MongoAuditRecordDocument[]> };
 }
@@ -38,18 +42,58 @@ export interface MongoAuditRecordModel {
 export class MongoAuditRecordStore
   implements AuditRecordStorePort, AuditRecordQueryStorePort
 {
+  private chainQueue: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly auditModel: MongoAuditRecordModel) {}
 
   async appendIfAbsent(record: AuditRecord): Promise<'inserted' | 'duplicate'> {
-    try {
-      await this.auditModel.create([record]);
-      return 'inserted';
-    } catch (error: unknown) {
-      if (this.isDuplicateKeyError(error)) {
-        return 'duplicate';
-      }
-      throw error;
+    const run = this.chainQueue.then(
+      async (): Promise<'inserted' | 'duplicate'> => {
+        try {
+          const latest = await this.findLatestChained();
+          const chainSeq =
+            typeof latest?.chainSeq === 'number' ? latest.chainSeq + 1 : 1;
+          const prevHash = latest?.entryHash ?? GENESIS_AUDIT_HASH;
+          const entryHash = computeAuditEntryHash(record, chainSeq, prevHash);
+          const chainedRecord: AuditRecord = {
+            ...record,
+            chainSeq,
+            prevHash,
+            entryHash,
+          };
+          await this.auditModel.create([chainedRecord]);
+          return 'inserted';
+        } catch (error: unknown) {
+          if (this.isDuplicateKeyError(error)) {
+            return 'duplicate';
+          }
+          throw error;
+        }
+      },
+    );
+    this.chainQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  async listChainedForVerification(
+    limit = 5000,
+  ): Promise<readonly AuditRecordView[]> {
+    const documents = await this.auditModel
+      .find({ chainSeq: { $exists: true } })
+      .sort({ chainSeq: 1 })
+      .limit(limit)
+      .lean()
+      .exec();
+    return documents.map(toAuditRecordView);
+  }
+
+  private async findLatestChained(): Promise<MongoAuditRecordDocument | null> {
+    const query = this.auditModel.find({ chainSeq: { $exists: true } });
+    if (!query || typeof query.sort !== 'function') {
+      return null;
     }
+    const docs = await query.sort({ chainSeq: -1 }).limit(1).lean().exec();
+    return docs[0] ?? null;
   }
 
   async list(query: AuditEventListQuery): Promise<AuditEventPage> {
@@ -185,5 +229,8 @@ function toAuditRecordView(
     recordedAt: document.createdAt,
     context: document.context,
     changes: document.changes,
+    chainSeq: document.chainSeq,
+    prevHash: document.prevHash,
+    entryHash: document.entryHash,
   };
 }

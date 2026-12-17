@@ -1,12 +1,14 @@
-import { NotImplementedException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
 import type { ListAuditEventsUseCase } from '../../application/list-audit-events.use-case';
 import { FleetAuditController } from '../fleet-audit.controller';
 
 describe('FleetAuditController', () => {
   const execute = jest.fn();
+  const verifyHashChain = jest.fn();
   const controller = new FleetAuditController({
     execute,
+    verifyHashChain,
   } as unknown as ListAuditEventsUseCase);
 
   beforeEach(() => {
@@ -48,13 +50,13 @@ describe('FleetAuditController', () => {
       nextCursor: null,
     });
 
-    const page = await controller.listFleetAuditEvents({
+    const page = (await controller.listFleetAuditEvents({
       agent_id: agentId,
       actor_id: 'admin-1',
       action: 'fleet.deployment.created',
       revision_id: revisionId,
       limit: 25,
-    });
+    })) as { items: unknown[] };
     expect(page.items).toHaveLength(1);
     const calls = execute.mock.calls as Array<
       [{ pageSize: number; filters: Record<string, unknown> }]
@@ -80,13 +82,46 @@ describe('FleetAuditController', () => {
     });
   });
 
-  it('returns 501 BRANCH guards for SIEM export and hash-chained audit ledger queries', async () => {
-    await expect(
-      controller.listFleetAuditEvents({ export: 'siem' }),
-    ).rejects.toBeInstanceOf(NotImplementedException);
+  it('exports NDJSON/CEF for SIEM and verifies the audit hash chain', async () => {
+    execute.mockResolvedValue({
+      items: [
+        {
+          eventId: 'evt-export-1',
+          eventType: 'audit.fact',
+          eventVersion: 2,
+          producer: 'agent-management',
+          actor: { type: 'user', id: 'admin-1' },
+          action: 'fleet.deployment.created',
+          resource: { type: 'fleet.deployment', id: 'dep-1' },
+          occurredAt: new Date('2026-12-09T01:00:00.000Z'),
+          recordedAt: new Date('2026-12-09T01:00:01.000Z'),
+          context: {},
+          changes: [],
+        },
+      ],
+      nextCursor: null,
+    });
+    verifyHashChain.mockResolvedValue({
+      valid: true,
+      checked_count: 1,
+      latest_seq: 1,
+      latest_hash: 'a'.repeat(64),
+    });
+
+    const ndjson = await controller.listFleetAuditEvents({ export: 'ndjson' });
+    expect(typeof ndjson).toBe('string');
+    expect(ndjson as string).toContain('evt-export-1');
+
+    const cef = await controller.listFleetAuditEvents({ export: 'cef' });
+    expect(cef as string).toContain('CEF:0|AR-IMMS|ControlPlane|0.2|');
 
     await expect(
-      controller.listFleetAuditEvents({ verify_hash_chain: 'true' }),
-    ).rejects.toBeInstanceOf(NotImplementedException);
+      controller.listFleetAuditEvents({ export: 'xml' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const verified = await controller.listFleetAuditEvents({
+      verify_hash_chain: 'true',
+    });
+    expect(verified).toMatchObject({ valid: true, checked_count: 1 });
   });
 });

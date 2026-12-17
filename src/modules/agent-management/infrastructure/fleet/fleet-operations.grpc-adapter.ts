@@ -234,6 +234,16 @@ function mapRestartResponse(
     requested_at: res.requestedAt?.toISOString() ?? new Date(0).toISOString(),
     ...(res.verifiedAt ? { verified_at: res.verifiedAt.toISOString() } : {}),
     ...(res.lastError ? { last_error: res.lastError } : {}),
+    ...(res.operationType === 'BINARY_UPGRADE' ||
+    res.operationType === 'COLLECTOR_RESTART'
+      ? { operation_type: res.operationType }
+      : {}),
+    ...(res.packageName ? { package_name: res.packageName } : {}),
+    ...(res.previousVersion ? { previous_version: res.previousVersion } : {}),
+    ...(res.targetVersion ? { target_version: res.targetVersion } : {}),
+    ...(res.newVersion ? { new_version: res.newVersion } : {}),
+    ...(res.packageStatus ? { package_status: res.packageStatus } : {}),
+    ...(res.rolledBack !== undefined ? { rolled_back: res.rolledBack } : {}),
   };
 }
 

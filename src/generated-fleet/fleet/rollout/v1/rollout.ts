@@ -111,6 +111,9 @@ export enum DeploymentStatus {
   DEPLOYMENT_STATUS_IN_PROGRESS = 1,
   DEPLOYMENT_STATUS_COMPLETED = 2,
   DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES = 3,
+  DEPLOYMENT_STATUS_SCHEDULED = 4,
+  DEPLOYMENT_STATUS_PAUSED = 5,
+  DEPLOYMENT_STATUS_ROLLED_BACK = 6,
   UNRECOGNIZED = -1,
 }
 
@@ -128,6 +131,15 @@ export function deploymentStatusFromJSON(object: any): DeploymentStatus {
     case 3:
     case 'DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES':
       return DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES;
+    case 4:
+    case 'DEPLOYMENT_STATUS_SCHEDULED':
+      return DeploymentStatus.DEPLOYMENT_STATUS_SCHEDULED;
+    case 5:
+    case 'DEPLOYMENT_STATUS_PAUSED':
+      return DeploymentStatus.DEPLOYMENT_STATUS_PAUSED;
+    case 6:
+    case 'DEPLOYMENT_STATUS_ROLLED_BACK':
+      return DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK;
     case -1:
     case 'UNRECOGNIZED':
     default:
@@ -145,6 +157,12 @@ export function deploymentStatusToJSON(object: DeploymentStatus): string {
       return 'DEPLOYMENT_STATUS_COMPLETED';
     case DeploymentStatus.DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES:
       return 'DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES';
+    case DeploymentStatus.DEPLOYMENT_STATUS_SCHEDULED:
+      return 'DEPLOYMENT_STATUS_SCHEDULED';
+    case DeploymentStatus.DEPLOYMENT_STATUS_PAUSED:
+      return 'DEPLOYMENT_STATUS_PAUSED';
+    case DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK:
+      return 'DEPLOYMENT_STATUS_ROLLED_BACK';
     case DeploymentStatus.UNRECOGNIZED:
     default:
       return 'UNRECOGNIZED';
@@ -273,6 +291,7 @@ export interface DeploymentTarget {
   lastError: string;
   updatedAt?: Date | undefined;
   assignmentState: AssignmentState;
+  waveIndex: number;
 }
 
 export interface Deployment {
@@ -286,6 +305,13 @@ export interface Deployment {
   createdBy: string;
   createdAt?: Date | undefined;
   updatedAt?: Date | undefined;
+  strategy: string;
+  canaryPercent: number;
+  scheduledAt?: Date | undefined;
+  currentWave: number;
+  totalWaves: number;
+  pausedReason: string;
+  autoRollback: boolean;
 }
 
 export interface DeploymentSummaryItem {
@@ -298,6 +324,13 @@ export interface DeploymentSummaryItem {
   createdBy: string;
   createdAt?: Date | undefined;
   updatedAt?: Date | undefined;
+  strategy: string;
+  canaryPercent: number;
+  scheduledAt?: Date | undefined;
+  currentWave: number;
+  totalWaves: number;
+  pausedReason: string;
+  autoRollback: boolean;
 }
 
 export interface CreateDeploymentRequest {
@@ -309,6 +342,9 @@ export interface CreateDeploymentRequest {
   canaryPercent: number;
   strategy: string;
   scheduledAt?: Date | undefined;
+  autoRollback: boolean;
+  waveSize: number;
+  failureThresholdPercent: number;
 }
 
 export interface CreateDeploymentResponse {
@@ -358,6 +394,8 @@ export interface Policy {
   createdBy: string;
   createdAt?: Date | undefined;
   updatedAt?: Date | undefined;
+  selectorCel: string;
+  priority: number;
 }
 
 export interface Policy_SelectorEntry {
@@ -433,6 +471,8 @@ export interface UpdatePolicyRequest {
   selectorCel: string;
   priority: number;
   remediationScript: string;
+  clearSelectorCel: boolean;
+  hasPriority: boolean;
 }
 
 export interface UpdatePolicyRequest_SelectorEntry {
@@ -1640,6 +1680,7 @@ function createBaseDeploymentTarget(): DeploymentTarget {
     lastError: '',
     updatedAt: undefined,
     assignmentState: 0,
+    waveIndex: 0,
   };
 }
 
@@ -1674,6 +1715,9 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     }
     if (message.assignmentState !== 0) {
       writer.uint32(64).int32(message.assignmentState);
+    }
+    if (message.waveIndex !== 0) {
+      writer.uint32(72).uint32(message.waveIndex);
     }
     return writer;
   },
@@ -1752,6 +1796,14 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
           message.assignmentState = reader.int32() as any;
           continue;
         }
+        case 9: {
+          if (tag !== 72) {
+            break;
+          }
+
+          message.waveIndex = reader.uint32();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1785,6 +1837,9 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
       assignmentState: isSet(object.assignmentState)
         ? assignmentStateFromJSON(object.assignmentState)
         : 0,
+      waveIndex: isSet(object.waveIndex)
+        ? globalThis.Number(object.waveIndex)
+        : 0,
     };
   },
 
@@ -1814,6 +1869,9 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     if (message.assignmentState !== 0) {
       obj.assignmentState = assignmentStateToJSON(message.assignmentState);
     }
+    if (message.waveIndex !== 0) {
+      obj.waveIndex = Math.round(message.waveIndex);
+    }
     return obj;
   },
 
@@ -1834,6 +1892,7 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     message.lastError = object.lastError ?? '';
     message.updatedAt = object.updatedAt ?? undefined;
     message.assignmentState = object.assignmentState ?? 0;
+    message.waveIndex = object.waveIndex ?? 0;
     return message;
   },
 };
@@ -1850,6 +1909,13 @@ function createBaseDeployment(): Deployment {
     createdBy: '',
     createdAt: undefined,
     updatedAt: undefined,
+    strategy: '',
+    canaryPercent: 0,
+    scheduledAt: undefined,
+    currentWave: 0,
+    totalWaves: 0,
+    pausedReason: '',
+    autoRollback: false,
   };
 }
 
@@ -1896,6 +1962,30 @@ export const Deployment: MessageFns<Deployment> = {
         toTimestamp(message.updatedAt),
         writer.uint32(82).fork(),
       ).join();
+    }
+    if (message.strategy !== '') {
+      writer.uint32(90).string(message.strategy);
+    }
+    if (message.canaryPercent !== 0) {
+      writer.uint32(96).uint32(message.canaryPercent);
+    }
+    if (message.scheduledAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.scheduledAt),
+        writer.uint32(106).fork(),
+      ).join();
+    }
+    if (message.currentWave !== 0) {
+      writer.uint32(112).uint32(message.currentWave);
+    }
+    if (message.totalWaves !== 0) {
+      writer.uint32(120).uint32(message.totalWaves);
+    }
+    if (message.pausedReason !== '') {
+      writer.uint32(130).string(message.pausedReason);
+    }
+    if (message.autoRollback !== false) {
+      writer.uint32(136).bool(message.autoRollback);
     }
     return writer;
   },
@@ -1994,6 +2084,64 @@ export const Deployment: MessageFns<Deployment> = {
           );
           continue;
         }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.strategy = reader.string();
+          continue;
+        }
+        case 12: {
+          if (tag !== 96) {
+            break;
+          }
+
+          message.canaryPercent = reader.uint32();
+          continue;
+        }
+        case 13: {
+          if (tag !== 106) {
+            break;
+          }
+
+          message.scheduledAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 14: {
+          if (tag !== 112) {
+            break;
+          }
+
+          message.currentWave = reader.uint32();
+          continue;
+        }
+        case 15: {
+          if (tag !== 120) {
+            break;
+          }
+
+          message.totalWaves = reader.uint32();
+          continue;
+        }
+        case 16: {
+          if (tag !== 130) {
+            break;
+          }
+
+          message.pausedReason = reader.string();
+          continue;
+        }
+        case 17: {
+          if (tag !== 136) {
+            break;
+          }
+
+          message.autoRollback = reader.bool();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2035,6 +2183,27 @@ export const Deployment: MessageFns<Deployment> = {
       updatedAt: isSet(object.updatedAt)
         ? fromJsonTimestamp(object.updatedAt)
         : undefined,
+      strategy: isSet(object.strategy)
+        ? globalThis.String(object.strategy)
+        : '',
+      canaryPercent: isSet(object.canaryPercent)
+        ? globalThis.Number(object.canaryPercent)
+        : 0,
+      scheduledAt: isSet(object.scheduledAt)
+        ? fromJsonTimestamp(object.scheduledAt)
+        : undefined,
+      currentWave: isSet(object.currentWave)
+        ? globalThis.Number(object.currentWave)
+        : 0,
+      totalWaves: isSet(object.totalWaves)
+        ? globalThis.Number(object.totalWaves)
+        : 0,
+      pausedReason: isSet(object.pausedReason)
+        ? globalThis.String(object.pausedReason)
+        : '',
+      autoRollback: isSet(object.autoRollback)
+        ? globalThis.Boolean(object.autoRollback)
+        : false,
     };
   },
 
@@ -2070,6 +2239,27 @@ export const Deployment: MessageFns<Deployment> = {
     if (message.updatedAt !== undefined) {
       obj.updatedAt = message.updatedAt.toISOString();
     }
+    if (message.strategy !== '') {
+      obj.strategy = message.strategy;
+    }
+    if (message.canaryPercent !== 0) {
+      obj.canaryPercent = Math.round(message.canaryPercent);
+    }
+    if (message.scheduledAt !== undefined) {
+      obj.scheduledAt = message.scheduledAt.toISOString();
+    }
+    if (message.currentWave !== 0) {
+      obj.currentWave = Math.round(message.currentWave);
+    }
+    if (message.totalWaves !== 0) {
+      obj.totalWaves = Math.round(message.totalWaves);
+    }
+    if (message.pausedReason !== '') {
+      obj.pausedReason = message.pausedReason;
+    }
+    if (message.autoRollback !== false) {
+      obj.autoRollback = message.autoRollback;
+    }
     return obj;
   },
 
@@ -2094,6 +2284,13 @@ export const Deployment: MessageFns<Deployment> = {
     message.createdBy = object.createdBy ?? '';
     message.createdAt = object.createdAt ?? undefined;
     message.updatedAt = object.updatedAt ?? undefined;
+    message.strategy = object.strategy ?? '';
+    message.canaryPercent = object.canaryPercent ?? 0;
+    message.scheduledAt = object.scheduledAt ?? undefined;
+    message.currentWave = object.currentWave ?? 0;
+    message.totalWaves = object.totalWaves ?? 0;
+    message.pausedReason = object.pausedReason ?? '';
+    message.autoRollback = object.autoRollback ?? false;
     return message;
   },
 };
@@ -2109,6 +2306,13 @@ function createBaseDeploymentSummaryItem(): DeploymentSummaryItem {
     createdBy: '',
     createdAt: undefined,
     updatedAt: undefined,
+    strategy: '',
+    canaryPercent: 0,
+    scheduledAt: undefined,
+    currentWave: 0,
+    totalWaves: 0,
+    pausedReason: '',
+    autoRollback: false,
   };
 }
 
@@ -2152,6 +2356,30 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
         toTimestamp(message.updatedAt),
         writer.uint32(74).fork(),
       ).join();
+    }
+    if (message.strategy !== '') {
+      writer.uint32(82).string(message.strategy);
+    }
+    if (message.canaryPercent !== 0) {
+      writer.uint32(88).uint32(message.canaryPercent);
+    }
+    if (message.scheduledAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.scheduledAt),
+        writer.uint32(98).fork(),
+      ).join();
+    }
+    if (message.currentWave !== 0) {
+      writer.uint32(104).uint32(message.currentWave);
+    }
+    if (message.totalWaves !== 0) {
+      writer.uint32(112).uint32(message.totalWaves);
+    }
+    if (message.pausedReason !== '') {
+      writer.uint32(122).string(message.pausedReason);
+    }
+    if (message.autoRollback !== false) {
+      writer.uint32(128).bool(message.autoRollback);
     }
     return writer;
   },
@@ -2243,6 +2471,64 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
           );
           continue;
         }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.strategy = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.canaryPercent = reader.uint32();
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.scheduledAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 13: {
+          if (tag !== 104) {
+            break;
+          }
+
+          message.currentWave = reader.uint32();
+          continue;
+        }
+        case 14: {
+          if (tag !== 112) {
+            break;
+          }
+
+          message.totalWaves = reader.uint32();
+          continue;
+        }
+        case 15: {
+          if (tag !== 122) {
+            break;
+          }
+
+          message.pausedReason = reader.string();
+          continue;
+        }
+        case 16: {
+          if (tag !== 128) {
+            break;
+          }
+
+          message.autoRollback = reader.bool();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2281,6 +2567,27 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
       updatedAt: isSet(object.updatedAt)
         ? fromJsonTimestamp(object.updatedAt)
         : undefined,
+      strategy: isSet(object.strategy)
+        ? globalThis.String(object.strategy)
+        : '',
+      canaryPercent: isSet(object.canaryPercent)
+        ? globalThis.Number(object.canaryPercent)
+        : 0,
+      scheduledAt: isSet(object.scheduledAt)
+        ? fromJsonTimestamp(object.scheduledAt)
+        : undefined,
+      currentWave: isSet(object.currentWave)
+        ? globalThis.Number(object.currentWave)
+        : 0,
+      totalWaves: isSet(object.totalWaves)
+        ? globalThis.Number(object.totalWaves)
+        : 0,
+      pausedReason: isSet(object.pausedReason)
+        ? globalThis.String(object.pausedReason)
+        : '',
+      autoRollback: isSet(object.autoRollback)
+        ? globalThis.Boolean(object.autoRollback)
+        : false,
     };
   },
 
@@ -2313,6 +2620,27 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
     if (message.updatedAt !== undefined) {
       obj.updatedAt = message.updatedAt.toISOString();
     }
+    if (message.strategy !== '') {
+      obj.strategy = message.strategy;
+    }
+    if (message.canaryPercent !== 0) {
+      obj.canaryPercent = Math.round(message.canaryPercent);
+    }
+    if (message.scheduledAt !== undefined) {
+      obj.scheduledAt = message.scheduledAt.toISOString();
+    }
+    if (message.currentWave !== 0) {
+      obj.currentWave = Math.round(message.currentWave);
+    }
+    if (message.totalWaves !== 0) {
+      obj.totalWaves = Math.round(message.totalWaves);
+    }
+    if (message.pausedReason !== '') {
+      obj.pausedReason = message.pausedReason;
+    }
+    if (message.autoRollback !== false) {
+      obj.autoRollback = message.autoRollback;
+    }
     return obj;
   },
 
@@ -2337,6 +2665,13 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
     message.createdBy = object.createdBy ?? '';
     message.createdAt = object.createdAt ?? undefined;
     message.updatedAt = object.updatedAt ?? undefined;
+    message.strategy = object.strategy ?? '';
+    message.canaryPercent = object.canaryPercent ?? 0;
+    message.scheduledAt = object.scheduledAt ?? undefined;
+    message.currentWave = object.currentWave ?? 0;
+    message.totalWaves = object.totalWaves ?? 0;
+    message.pausedReason = object.pausedReason ?? '';
+    message.autoRollback = object.autoRollback ?? false;
     return message;
   },
 };
@@ -2351,6 +2686,9 @@ function createBaseCreateDeploymentRequest(): CreateDeploymentRequest {
     canaryPercent: 0,
     strategy: '',
     scheduledAt: undefined,
+    autoRollback: false,
+    waveSize: 0,
+    failureThresholdPercent: 0,
   };
 }
 
@@ -2385,6 +2723,15 @@ export const CreateDeploymentRequest: MessageFns<CreateDeploymentRequest> = {
         toTimestamp(message.scheduledAt),
         writer.uint32(66).fork(),
       ).join();
+    }
+    if (message.autoRollback !== false) {
+      writer.uint32(72).bool(message.autoRollback);
+    }
+    if (message.waveSize !== 0) {
+      writer.uint32(80).uint32(message.waveSize);
+    }
+    if (message.failureThresholdPercent !== 0) {
+      writer.uint32(88).uint32(message.failureThresholdPercent);
     }
     return writer;
   },
@@ -2466,6 +2813,30 @@ export const CreateDeploymentRequest: MessageFns<CreateDeploymentRequest> = {
           );
           continue;
         }
+        case 9: {
+          if (tag !== 72) {
+            break;
+          }
+
+          message.autoRollback = reader.bool();
+          continue;
+        }
+        case 10: {
+          if (tag !== 80) {
+            break;
+          }
+
+          message.waveSize = reader.uint32();
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.failureThresholdPercent = reader.uint32();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2501,6 +2872,13 @@ export const CreateDeploymentRequest: MessageFns<CreateDeploymentRequest> = {
       scheduledAt: isSet(object.scheduledAt)
         ? fromJsonTimestamp(object.scheduledAt)
         : undefined,
+      autoRollback: isSet(object.autoRollback)
+        ? globalThis.Boolean(object.autoRollback)
+        : false,
+      waveSize: isSet(object.waveSize) ? globalThis.Number(object.waveSize) : 0,
+      failureThresholdPercent: isSet(object.failureThresholdPercent)
+        ? globalThis.Number(object.failureThresholdPercent)
+        : 0,
     };
   },
 
@@ -2530,6 +2908,15 @@ export const CreateDeploymentRequest: MessageFns<CreateDeploymentRequest> = {
     if (message.scheduledAt !== undefined) {
       obj.scheduledAt = message.scheduledAt.toISOString();
     }
+    if (message.autoRollback !== false) {
+      obj.autoRollback = message.autoRollback;
+    }
+    if (message.waveSize !== 0) {
+      obj.waveSize = Math.round(message.waveSize);
+    }
+    if (message.failureThresholdPercent !== 0) {
+      obj.failureThresholdPercent = Math.round(message.failureThresholdPercent);
+    }
     return obj;
   },
 
@@ -2550,6 +2937,9 @@ export const CreateDeploymentRequest: MessageFns<CreateDeploymentRequest> = {
     message.canaryPercent = object.canaryPercent ?? 0;
     message.strategy = object.strategy ?? '';
     message.scheduledAt = object.scheduledAt ?? undefined;
+    message.autoRollback = object.autoRollback ?? false;
+    message.waveSize = object.waveSize ?? 0;
+    message.failureThresholdPercent = object.failureThresholdPercent ?? 0;
     return message;
   },
 };
@@ -3271,6 +3661,8 @@ function createBasePolicy(): Policy {
     createdBy: '',
     createdAt: undefined,
     updatedAt: undefined,
+    selectorCel: '',
+    priority: 0,
   };
 }
 
@@ -3311,6 +3703,12 @@ export const Policy: MessageFns<Policy> = {
         toTimestamp(message.updatedAt),
         writer.uint32(66).fork(),
       ).join();
+    }
+    if (message.selectorCel !== '') {
+      writer.uint32(74).string(message.selectorCel);
+    }
+    if (message.priority !== 0) {
+      writer.uint32(80).int32(message.priority);
     }
     return writer;
   },
@@ -3394,6 +3792,22 @@ export const Policy: MessageFns<Policy> = {
           );
           continue;
         }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.selectorCel = reader.string();
+          continue;
+        }
+        case 10: {
+          if (tag !== 80) {
+            break;
+          }
+
+          message.priority = reader.int32();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -3433,6 +3847,10 @@ export const Policy: MessageFns<Policy> = {
       updatedAt: isSet(object.updatedAt)
         ? fromJsonTimestamp(object.updatedAt)
         : undefined,
+      selectorCel: isSet(object.selectorCel)
+        ? globalThis.String(object.selectorCel)
+        : '',
+      priority: isSet(object.priority) ? globalThis.Number(object.priority) : 0,
     };
   },
 
@@ -3468,6 +3886,12 @@ export const Policy: MessageFns<Policy> = {
     if (message.updatedAt !== undefined) {
       obj.updatedAt = message.updatedAt.toISOString();
     }
+    if (message.selectorCel !== '') {
+      obj.selectorCel = message.selectorCel;
+    }
+    if (message.priority !== 0) {
+      obj.priority = Math.round(message.priority);
+    }
     return obj;
   },
 
@@ -3491,6 +3915,8 @@ export const Policy: MessageFns<Policy> = {
     message.createdBy = object.createdBy ?? '';
     message.createdAt = object.createdAt ?? undefined;
     message.updatedAt = object.updatedAt ?? undefined;
+    message.selectorCel = object.selectorCel ?? '';
+    message.priority = object.priority ?? 0;
     return message;
   },
 };
@@ -4704,6 +5130,8 @@ function createBaseUpdatePolicyRequest(): UpdatePolicyRequest {
     selectorCel: '',
     priority: 0,
     remediationScript: '',
+    clearSelectorCel: false,
+    hasPriority: false,
   };
 }
 
@@ -4741,6 +5169,12 @@ export const UpdatePolicyRequest: MessageFns<UpdatePolicyRequest> = {
     }
     if (message.remediationScript !== '') {
       writer.uint32(74).string(message.remediationScript);
+    }
+    if (message.clearSelectorCel !== false) {
+      writer.uint32(80).bool(message.clearSelectorCel);
+    }
+    if (message.hasPriority !== false) {
+      writer.uint32(88).bool(message.hasPriority);
     }
     return writer;
   },
@@ -4834,6 +5268,22 @@ export const UpdatePolicyRequest: MessageFns<UpdatePolicyRequest> = {
           message.remediationScript = reader.string();
           continue;
         }
+        case 10: {
+          if (tag !== 80) {
+            break;
+          }
+
+          message.clearSelectorCel = reader.bool();
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.hasPriority = reader.bool();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -4874,6 +5324,12 @@ export const UpdatePolicyRequest: MessageFns<UpdatePolicyRequest> = {
       remediationScript: isSet(object.remediationScript)
         ? globalThis.String(object.remediationScript)
         : '',
+      clearSelectorCel: isSet(object.clearSelectorCel)
+        ? globalThis.Boolean(object.clearSelectorCel)
+        : false,
+      hasPriority: isSet(object.hasPriority)
+        ? globalThis.Boolean(object.hasPriority)
+        : false,
     };
   },
 
@@ -4912,6 +5368,12 @@ export const UpdatePolicyRequest: MessageFns<UpdatePolicyRequest> = {
     if (message.remediationScript !== '') {
       obj.remediationScript = message.remediationScript;
     }
+    if (message.clearSelectorCel !== false) {
+      obj.clearSelectorCel = message.clearSelectorCel;
+    }
+    if (message.hasPriority !== false) {
+      obj.hasPriority = message.hasPriority;
+    }
     return obj;
   },
 
@@ -4940,6 +5402,8 @@ export const UpdatePolicyRequest: MessageFns<UpdatePolicyRequest> = {
     message.selectorCel = object.selectorCel ?? '';
     message.priority = object.priority ?? 0;
     message.remediationScript = object.remediationScript ?? '';
+    message.clearSelectorCel = object.clearSelectorCel ?? false;
+    message.hasPriority = object.hasPriority ?? false;
     return message;
   },
 };

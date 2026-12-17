@@ -48,6 +48,7 @@ export interface GetAgentRuntimeResponse {
   advertisedCapabilities: string[];
   availableComponents?: RuntimeComponentInventory | undefined;
   hostTags: { [key: string]: string };
+  configuredEnvKeys: string[];
 }
 
 export interface GetAgentRuntimeResponse_HostTagsEntry {
@@ -58,12 +59,14 @@ export interface GetAgentRuntimeResponse_HostTagsEntry {
 export interface CheckCompatibilityRequest {
   agentId: string;
   requiredComponents: RuntimeComponentRef[];
+  requiredEnvVars: string[];
 }
 
 export interface CheckCompatibilityResponse {
   compatible: boolean;
   reason: string;
   missing: RuntimeComponentRef[];
+  missingEnvVars: string[];
 }
 
 function createBaseRuntimeComponentRef(): RuntimeComponentRef {
@@ -369,6 +372,7 @@ function createBaseGetAgentRuntimeResponse(): GetAgentRuntimeResponse {
     advertisedCapabilities: [],
     availableComponents: undefined,
     hostTags: {},
+    configuredEnvKeys: [],
   };
 }
 
@@ -410,6 +414,9 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
         writer.uint32(74).fork(),
       ).join();
     });
+    for (const v of message.configuredEnvKeys) {
+      writer.uint32(82).string(v!);
+    }
     return writer;
   },
 
@@ -505,6 +512,14 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
           }
           continue;
         }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.configuredEnvKeys.push(reader.string());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -543,6 +558,9 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
             {},
           )
         : {},
+      configuredEnvKeys: globalThis.Array.isArray(object?.configuredEnvKeys)
+        ? object.configuredEnvKeys.map((e: any) => globalThis.String(e))
+        : [],
     };
   },
 
@@ -583,6 +601,9 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
         });
       }
     }
+    if (message.configuredEnvKeys?.length) {
+      obj.configuredEnvKeys = message.configuredEnvKeys;
+    }
     return obj;
   },
 
@@ -616,6 +637,7 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
       }
       return acc;
     }, {});
+    message.configuredEnvKeys = object.configuredEnvKeys?.map((e) => e) || [];
     return message;
   },
 };
@@ -711,7 +733,7 @@ export const GetAgentRuntimeResponse_HostTagsEntry: MessageFns<GetAgentRuntimeRe
   };
 
 function createBaseCheckCompatibilityRequest(): CheckCompatibilityRequest {
-  return { agentId: '', requiredComponents: [] };
+  return { agentId: '', requiredComponents: [], requiredEnvVars: [] };
 }
 
 export const CheckCompatibilityRequest: MessageFns<CheckCompatibilityRequest> =
@@ -725,6 +747,9 @@ export const CheckCompatibilityRequest: MessageFns<CheckCompatibilityRequest> =
       }
       for (const v of message.requiredComponents) {
         RuntimeComponentRef.encode(v!, writer.uint32(18).fork()).join();
+      }
+      for (const v of message.requiredEnvVars) {
+        writer.uint32(26).string(v!);
       }
       return writer;
     },
@@ -758,6 +783,14 @@ export const CheckCompatibilityRequest: MessageFns<CheckCompatibilityRequest> =
             );
             continue;
           }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.requiredEnvVars.push(reader.string());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -775,6 +808,9 @@ export const CheckCompatibilityRequest: MessageFns<CheckCompatibilityRequest> =
               RuntimeComponentRef.fromJSON(e),
             )
           : [],
+        requiredEnvVars: globalThis.Array.isArray(object?.requiredEnvVars)
+          ? object.requiredEnvVars.map((e: any) => globalThis.String(e))
+          : [],
       };
     },
 
@@ -787,6 +823,9 @@ export const CheckCompatibilityRequest: MessageFns<CheckCompatibilityRequest> =
         obj.requiredComponents = message.requiredComponents.map((e) =>
           RuntimeComponentRef.toJSON(e),
         );
+      }
+      if (message.requiredEnvVars?.length) {
+        obj.requiredEnvVars = message.requiredEnvVars;
       }
       return obj;
     },
@@ -805,12 +844,13 @@ export const CheckCompatibilityRequest: MessageFns<CheckCompatibilityRequest> =
         object.requiredComponents?.map((e) =>
           RuntimeComponentRef.fromPartial(e),
         ) || [];
+      message.requiredEnvVars = object.requiredEnvVars?.map((e) => e) || [];
       return message;
     },
   };
 
 function createBaseCheckCompatibilityResponse(): CheckCompatibilityResponse {
-  return { compatible: false, reason: '', missing: [] };
+  return { compatible: false, reason: '', missing: [], missingEnvVars: [] };
 }
 
 export const CheckCompatibilityResponse: MessageFns<CheckCompatibilityResponse> =
@@ -827,6 +867,9 @@ export const CheckCompatibilityResponse: MessageFns<CheckCompatibilityResponse> 
       }
       for (const v of message.missing) {
         RuntimeComponentRef.encode(v!, writer.uint32(26).fork()).join();
+      }
+      for (const v of message.missingEnvVars) {
+        writer.uint32(34).string(v!);
       }
       return writer;
     },
@@ -868,6 +911,14 @@ export const CheckCompatibilityResponse: MessageFns<CheckCompatibilityResponse> 
             );
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.missingEnvVars.push(reader.string());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -886,6 +937,9 @@ export const CheckCompatibilityResponse: MessageFns<CheckCompatibilityResponse> 
         missing: globalThis.Array.isArray(object?.missing)
           ? object.missing.map((e: any) => RuntimeComponentRef.fromJSON(e))
           : [],
+        missingEnvVars: globalThis.Array.isArray(object?.missingEnvVars)
+          ? object.missingEnvVars.map((e: any) => globalThis.String(e))
+          : [],
       };
     },
 
@@ -899,6 +953,9 @@ export const CheckCompatibilityResponse: MessageFns<CheckCompatibilityResponse> 
       }
       if (message.missing?.length) {
         obj.missing = message.missing.map((e) => RuntimeComponentRef.toJSON(e));
+      }
+      if (message.missingEnvVars?.length) {
+        obj.missingEnvVars = message.missingEnvVars;
       }
       return obj;
     },
@@ -916,6 +973,7 @@ export const CheckCompatibilityResponse: MessageFns<CheckCompatibilityResponse> 
       message.reason = object.reason ?? '';
       message.missing =
         object.missing?.map((e) => RuntimeComponentRef.fromPartial(e)) || [];
+      message.missingEnvVars = object.missingEnvVars?.map((e) => e) || [];
       return message;
     },
   };

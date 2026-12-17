@@ -168,9 +168,12 @@ export class CreateDeploymentBodyDto extends createZodDto(
         .default([]),
       force_override: z.boolean().optional(),
       target_query: z.string().optional(),
-      canary_percent: z.number().int().min(0).max(100).optional(),
-      strategy: z.string().max(64).optional(),
+      canary_percent: z.number().int().min(0).max(50).optional(),
+      strategy: z.enum(['immediate', 'canary', 'rolling']).optional(),
       scheduled_at: z.string().datetime().optional(),
+      auto_rollback: z.boolean().optional(),
+      wave_size: z.number().int().min(1).max(1000).optional(),
+      failure_threshold_percent: z.number().int().min(0).max(100).optional(),
       ...branchGuardFields,
     })
     .strict(),
@@ -182,7 +185,14 @@ export class ListDeploymentsQueryDto extends createZodDto(
       cursor: boundedCursor,
       limit: boundedLimit,
       status: z
-        .enum(['IN_PROGRESS', 'COMPLETED', 'COMPLETED_WITH_FAILURES'])
+        .enum([
+          'IN_PROGRESS',
+          'COMPLETED',
+          'COMPLETED_WITH_FAILURES',
+          'SCHEDULED',
+          'PAUSED',
+          'ROLLED_BACK',
+        ])
         .optional(),
     })
     .strict(),
@@ -204,8 +214,8 @@ export class CreatePolicyBodyDto extends createZodDto(
       selector: z.record(z.string(), z.string()).default({}),
       desired_revision_id: z.string().regex(CANONICAL_UUID),
       enabled: z.boolean().default(true),
-      selector_cel: z.string().optional(),
-      priority: z.number().int().optional(),
+      selector_cel: z.string().trim().max(512).optional(),
+      priority: z.number().int().min(-1000).max(10000).optional(),
       remediation_script: z.string().optional(),
       ...branchGuardFields,
     })
@@ -233,8 +243,9 @@ export class UpdatePolicyBodyDto extends createZodDto(
       clear_selector: z.boolean().optional(),
       desired_revision_id: z.string().regex(CANONICAL_UUID).optional(),
       enabled: z.boolean().optional(),
-      selector_cel: z.string().optional(),
-      priority: z.number().int().optional(),
+      selector_cel: z.string().trim().max(512).optional(),
+      clear_selector_cel: z.boolean().optional(),
+      priority: z.number().int().min(-1000).max(10000).optional(),
       remediation_script: z.string().optional(),
       ...branchGuardFields,
     })

@@ -5,7 +5,9 @@ import {
   NotFoundException,
   Param,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { createPaginatedResult } from '@platform/http/api/pagination/paginated-result';
 import {
@@ -15,6 +17,10 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { AuditRecordView } from '../domain/audit-query';
+import {
+  formatAuditRecordsAsCef,
+  formatAuditRecordsAsNdjson,
+} from '../domain/audit-hash-chain';
 import { GetAuditEventUseCase } from '../application/get-audit-event.use-case';
 import { ListAuditEventsUseCase } from '../application/list-audit-events.use-case';
 import {
@@ -54,7 +60,10 @@ export class AuditController {
   ) {}
 
   @Get()
-  async list(@Query() rawQuery: AuditEventListQueryRequestDto) {
+  async list(
+    @Query() rawQuery: AuditEventListQueryRequestDto,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
     let query;
     try {
       query = auditEventListQuerySchema.parse(rawQuery);
@@ -63,6 +72,9 @@ export class AuditController {
         throw new BadRequestException({ message: 'Invalid audit query' });
       }
       throw error;
+    }
+    if (query.verify_hash_chain === 'true') {
+      return this.listEvents.verifyHashChain();
     }
     let cursor;
     try {
@@ -89,6 +101,32 @@ export class AuditController {
         requestId: query.request_id,
       },
     });
+    if (query.export !== undefined) {
+      const fmt = query.export.toLowerCase();
+      if (fmt !== 'ndjson' && fmt !== 'cef') {
+        throw new BadRequestException({
+          code: 'INVALID_AUDIT_EXPORT_FORMAT',
+          message: 'Supported export formats are ndjson and cef.',
+        });
+      }
+      if (fmt === 'ndjson') {
+        response?.setHeader(
+          'Content-Type',
+          'application/x-ndjson; charset=utf-8',
+        );
+        response?.setHeader(
+          'Content-Disposition',
+          'attachment; filename="audit-events.ndjson"',
+        );
+        return formatAuditRecordsAsNdjson(page.items);
+      }
+      response?.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      response?.setHeader(
+        'Content-Disposition',
+        'attachment; filename="audit-events.cef"',
+      );
+      return formatAuditRecordsAsCef(page.items);
+    }
     return createPaginatedResult(page.items.map(serializeAuditRecord), {
       type: 'cursor',
       next_cursor: page.nextCursor ? encodeAuditCursor(page.nextCursor) : null,

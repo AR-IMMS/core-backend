@@ -229,6 +229,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             policy_id: polId,
             name: input.name,
             selector: input.selector,
+            priority: input.priority ?? 0,
             desired_revision_id: input.desiredRevisionId,
             enabled: input.enabled,
             created_by: 'admin-1',
@@ -494,13 +495,15 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       branchTag: 'BRANCH[G07-P01-ComplexCELSelector]',
     });
 
-    const exportErr = await request(server)
+    await request(server)
       .get('/api/v1/fleet/audit-events?export=siem')
       .set(adminAuth)
-      .expect(501);
-    expect((exportErr.body as { branchTag?: string }).branchTag).toBe(
-      'BRANCH[G08-P02-ExternalSIEMAuditExport]',
-    );
+      .expect(400);
+
+    await request(server)
+      .get('/api/v1/fleet/audit-events?export=ndjson')
+      .set(adminAuth)
+      .expect(200);
 
     await request(server)
       .post(`/api/v1/fleet/agents/${agentId}/restart`)
