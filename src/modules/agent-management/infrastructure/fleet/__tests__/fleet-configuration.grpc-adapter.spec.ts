@@ -129,7 +129,7 @@ describe('FleetConfigurationGrpcAdapter', () => {
           draftJson: '{"schema_version":"v1","pipelines":[]}',
           rawYamlPreview: 'receivers:\n  redis:\n',
           requiredComponents: [
-            { kind: 'receiver', type: 'filelog' },
+            { kind: 'receiver', type: 'file_log' },
             { kind: 'receiver', type: 'redis' },
           ],
           referencedEnvVars: ['REDIS_PASSWORD'],

@@ -134,7 +134,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         draft_json: { schema_version: 'v1', pipelines: [] },
         raw_yaml_preview: 'receivers:\n  redis:\n',
         required_components: [
-          { kind: 'receiver', type: 'filelog' },
+          { kind: 'receiver', type: 'file_log' },
           { kind: 'receiver', type: 'redis' },
         ],
         referenced_env_vars: ['REDIS_PASSWORD'],
