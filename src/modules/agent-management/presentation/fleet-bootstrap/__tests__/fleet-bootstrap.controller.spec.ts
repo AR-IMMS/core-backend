@@ -152,7 +152,11 @@ describe('FleetBootstrapController', () => {
     expect(ps1).toContain('$coreOrigin/api/v1/fleet/bootstrap/ca/fleet.crt');
     expect(ps1).toContain('$coreOrigin/api/v1/fleet/bootstrap/ca/ingress.crt');
     expect(ps1).toContain('Get-FileHash -Path $agentctlPath -Algorithm SHA256');
+    expect(ps1).toContain('--opamp-credential-source fleet');
     expect(ps1).toContain('--provision-supervisor');
+    expect(ps1).not.toContain('exit $LASTEXITCODE');
+    expect(ps1).toContain('throw "agentctl install failed');
+    expect(ps1).toContain('throw "agentctl enroll failed');
     expect(setHeader).toHaveBeenCalledWith(
       'Content-Type',
       'text/plain; charset=utf-8',
@@ -163,6 +167,7 @@ describe('FleetBootstrapController', () => {
     const sh = controller.getLinuxInstaller(request, response);
     expect(sh).not.toContain('\r\n');
     expect(sh).toContain('#!/usr/bin/env bash');
+    expect(sh).toContain('--opamp-credential-source fleet');
     expect(sh).toContain('sha256sum -c -');
     expect(sh).toContain('https://ar-imms-ovh-sg-01.tailfd1840.ts.net:14319');
     expect(setHeader).toHaveBeenCalledWith(
@@ -170,6 +175,25 @@ describe('FleetBootstrapController', () => {
       'text/x-shellscript; charset=utf-8',
     );
     expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+  });
+
+  test('defaults agentVersion to v0.2.2 when FLEET_BOOTSTRAP_AGENT_VERSION is omitted', () => {
+    const controller = new FleetBootstrapController(
+      createMockConfig({
+        FLEET_BOOTSTRAP_PUBLIC_ORIGIN: 'https://fleet.example.com:28081',
+        FLEET_BOOTSTRAP_OPAMP_ENDPOINT:
+          'wss://fleet.example.com:28082/v1/opamp',
+        FLEET_BOOTSTRAP_OTLP_ENDPOINT: 'https://otlp.example.com:14319',
+      }),
+    );
+    const response = { setHeader: jest.fn() } as unknown as ServerResponse;
+    const ps1 = controller.getWindowsInstaller(
+      { headers: { host: 'core.example.com' } },
+      response,
+    );
+    expect(ps1).toContain(
+      'https://github.com/AR-IMMS/telemetry-agent/releases/download/v0.2.2',
+    );
   });
 
   test('returns 503 when bootstrap installer endpoints are not configured', () => {
