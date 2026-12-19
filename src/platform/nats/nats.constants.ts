@@ -2,11 +2,14 @@ export const FLEET_EVENTS_STREAM = 'FLEET_EVENTS';
 
 export const FLEET_SUBJECT_ENROLLMENT_COMPLETED = 'fleet.enrollment.completed';
 export const FLEET_SUBJECT_AGENT_REVOKED = 'fleet.agent.revoked';
+export const FLEET_SUBJECT_AGENT_HARDWARE_UPDATED =
+  'fleet.agent.hardware_updated';
 export const FLEET_SUBJECT_AUDIT_WILD = 'fleet.audit.>';
 
 export const FLEET_EVENTS_SUBJECTS = [
   FLEET_SUBJECT_ENROLLMENT_COMPLETED,
   FLEET_SUBJECT_AGENT_REVOKED,
+  FLEET_SUBJECT_AGENT_HARDWARE_UPDATED,
   FLEET_SUBJECT_AUDIT_WILD,
 ] as const;
 

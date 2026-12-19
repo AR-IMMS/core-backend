@@ -49,6 +49,13 @@ export interface GetAgentRuntimeResponse {
   availableComponents?: RuntimeComponentInventory | undefined;
   hostTags: { [key: string]: string };
   configuredEnvKeys: string[];
+  cpuArch: string;
+  osVersion: string;
+  vendor: string;
+  serialNumber: string;
+  primaryIp: string;
+  ipAddresses: string[];
+  hostname: string;
 }
 
 export interface GetAgentRuntimeResponse_HostTagsEntry {
@@ -373,6 +380,13 @@ function createBaseGetAgentRuntimeResponse(): GetAgentRuntimeResponse {
     availableComponents: undefined,
     hostTags: {},
     configuredEnvKeys: [],
+    cpuArch: '',
+    osVersion: '',
+    vendor: '',
+    serialNumber: '',
+    primaryIp: '',
+    ipAddresses: [],
+    hostname: '',
   };
 }
 
@@ -416,6 +430,27 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
     });
     for (const v of message.configuredEnvKeys) {
       writer.uint32(82).string(v!);
+    }
+    if (message.cpuArch !== '') {
+      writer.uint32(90).string(message.cpuArch);
+    }
+    if (message.osVersion !== '') {
+      writer.uint32(98).string(message.osVersion);
+    }
+    if (message.vendor !== '') {
+      writer.uint32(106).string(message.vendor);
+    }
+    if (message.serialNumber !== '') {
+      writer.uint32(114).string(message.serialNumber);
+    }
+    if (message.primaryIp !== '') {
+      writer.uint32(122).string(message.primaryIp);
+    }
+    for (const v of message.ipAddresses) {
+      writer.uint32(130).string(v!);
+    }
+    if (message.hostname !== '') {
+      writer.uint32(138).string(message.hostname);
     }
     return writer;
   },
@@ -520,6 +555,62 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
           message.configuredEnvKeys.push(reader.string());
           continue;
         }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.cpuArch = reader.string();
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.osVersion = reader.string();
+          continue;
+        }
+        case 13: {
+          if (tag !== 106) {
+            break;
+          }
+
+          message.vendor = reader.string();
+          continue;
+        }
+        case 14: {
+          if (tag !== 114) {
+            break;
+          }
+
+          message.serialNumber = reader.string();
+          continue;
+        }
+        case 15: {
+          if (tag !== 122) {
+            break;
+          }
+
+          message.primaryIp = reader.string();
+          continue;
+        }
+        case 16: {
+          if (tag !== 130) {
+            break;
+          }
+
+          message.ipAddresses.push(reader.string());
+          continue;
+        }
+        case 17: {
+          if (tag !== 138) {
+            break;
+          }
+
+          message.hostname = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -561,6 +652,23 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
       configuredEnvKeys: globalThis.Array.isArray(object?.configuredEnvKeys)
         ? object.configuredEnvKeys.map((e: any) => globalThis.String(e))
         : [],
+      cpuArch: isSet(object.cpuArch) ? globalThis.String(object.cpuArch) : '',
+      osVersion: isSet(object.osVersion)
+        ? globalThis.String(object.osVersion)
+        : '',
+      vendor: isSet(object.vendor) ? globalThis.String(object.vendor) : '',
+      serialNumber: isSet(object.serialNumber)
+        ? globalThis.String(object.serialNumber)
+        : '',
+      primaryIp: isSet(object.primaryIp)
+        ? globalThis.String(object.primaryIp)
+        : '',
+      ipAddresses: globalThis.Array.isArray(object?.ipAddresses)
+        ? object.ipAddresses.map((e: any) => globalThis.String(e))
+        : [],
+      hostname: isSet(object.hostname)
+        ? globalThis.String(object.hostname)
+        : '',
     };
   },
 
@@ -604,6 +712,27 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
     if (message.configuredEnvKeys?.length) {
       obj.configuredEnvKeys = message.configuredEnvKeys;
     }
+    if (message.cpuArch !== '') {
+      obj.cpuArch = message.cpuArch;
+    }
+    if (message.osVersion !== '') {
+      obj.osVersion = message.osVersion;
+    }
+    if (message.vendor !== '') {
+      obj.vendor = message.vendor;
+    }
+    if (message.serialNumber !== '') {
+      obj.serialNumber = message.serialNumber;
+    }
+    if (message.primaryIp !== '') {
+      obj.primaryIp = message.primaryIp;
+    }
+    if (message.ipAddresses?.length) {
+      obj.ipAddresses = message.ipAddresses;
+    }
+    if (message.hostname !== '') {
+      obj.hostname = message.hostname;
+    }
     return obj;
   },
 
@@ -638,6 +767,13 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
       return acc;
     }, {});
     message.configuredEnvKeys = object.configuredEnvKeys?.map((e) => e) || [];
+    message.cpuArch = object.cpuArch ?? '';
+    message.osVersion = object.osVersion ?? '';
+    message.vendor = object.vendor ?? '';
+    message.serialNumber = object.serialNumber ?? '';
+    message.primaryIp = object.primaryIp ?? '';
+    message.ipAddresses = object.ipAddresses?.map((e) => e) || [];
+    message.hostname = object.hostname ?? '';
     return message;
   },
 };

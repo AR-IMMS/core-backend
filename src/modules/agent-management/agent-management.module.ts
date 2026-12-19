@@ -86,6 +86,7 @@ import { MongoFleetBindingReadStore } from './infrastructure/mongodb/mongo-fleet
 import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-adapter.module';
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
 import { FleetEnrollmentNatsConsumer } from './infrastructure/nats/fleet-enrollment-nats.consumer';
+import { FleetAgentHardwareNatsConsumer } from './infrastructure/nats/fleet-agent-hardware-nats.consumer';
 
 @Module({
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
@@ -286,6 +287,7 @@ import { FleetEnrollmentNatsConsumer } from './infrastructure/nats/fleet-enrollm
         { token: NatsJetStreamService, optional: true },
       ],
     },
+    FleetAgentHardwareNatsConsumer,
     {
       provide: AGENT_BINDING_QUERIES_PORT,
       useFactory: (

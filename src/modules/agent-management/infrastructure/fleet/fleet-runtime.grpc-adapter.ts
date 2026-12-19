@@ -50,6 +50,15 @@ export class FleetRuntimeGrpcAdapter
       agent_id: res.agentId,
       live: res.live,
       ...(res.os ? { os: res.os } : {}),
+      ...(res.osVersion ? { os_version: res.osVersion } : {}),
+      ...(res.cpuArch ? { cpu_arch: res.cpuArch } : {}),
+      ...(res.vendor ? { vendor: res.vendor } : {}),
+      ...(res.serialNumber ? { serial_number: res.serialNumber } : {}),
+      ...(res.primaryIp ? { primary_ip: res.primaryIp } : {}),
+      ...(res.ipAddresses?.length
+        ? { ip_addresses: [...res.ipAddresses] }
+        : {}),
+      ...(res.hostname ? { hostname: res.hostname } : {}),
       ...(res.env ? { env: res.env } : {}),
       ...(res.serviceName ? { service_name: res.serviceName } : {}),
       ...(res.serviceVersion ? { service_version: res.serviceVersion } : {}),

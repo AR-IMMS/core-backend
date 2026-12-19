@@ -29,6 +29,42 @@ describe('AssetReadController', () => {
       id: 'asset-1',
       asset_type: 'NODE',
       current_placement: null,
+      hardware: null,
+    });
+    get.execute.mockResolvedValueOnce({
+      id: 'asset-2',
+      name: 'Node 2',
+      assetTypeId: 'type-node',
+      lifecycleState: 'ACTIVE',
+      agentId: '53f483f1-41e8-478f-97b5-2a408dddeaa7',
+      currentPlacement: null,
+      hardware: {
+        serialNumber: 'PF3A9K21',
+        cpuArch: 'amd64',
+        primaryIp: '192.168.1.45',
+        ipAddresses: ['192.168.1.45'],
+        os: 'windows',
+        osVersion: 'Windows 11 Pro 23H2',
+        vendor: 'LENOVO',
+        hostname: 'DESKTOP-WIN11',
+        observedAt: '2026-12-19T09:12:34.000Z',
+      },
+    });
+    await expect(
+      controller.get({ asset_id: 'asset-2' }),
+    ).resolves.toMatchObject({
+      id: 'asset-2',
+      hardware: {
+        serial_number: 'PF3A9K21',
+        cpu_arch: 'amd64',
+        primary_ip: '192.168.1.45',
+        ip_addresses: ['192.168.1.45'],
+        os: 'windows',
+        os_version: 'Windows 11 Pro 23H2',
+        vendor: 'LENOVO',
+        hostname: 'DESKTOP-WIN11',
+        observed_at: '2026-12-19T09:12:34.000Z',
+      },
     });
     await expect(
       controller.list({ cursor: 'not-json' } as never),

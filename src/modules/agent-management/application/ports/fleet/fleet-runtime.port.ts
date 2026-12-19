@@ -5,6 +5,13 @@ export interface AgentRuntimeView {
   readonly agent_id: string;
   readonly live: boolean;
   readonly os?: string;
+  readonly os_version?: string;
+  readonly cpu_arch?: string;
+  readonly vendor?: string;
+  readonly serial_number?: string;
+  readonly primary_ip?: string;
+  readonly ip_addresses?: readonly string[];
+  readonly hostname?: string;
   readonly env?: string;
   readonly service_name?: string;
   readonly service_version?: string;

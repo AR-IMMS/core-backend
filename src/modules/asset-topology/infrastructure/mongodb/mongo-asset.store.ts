@@ -6,7 +6,7 @@ import type { AssetCatalogStorePort } from '../../application/assets/asset-catal
 import type { AssetModelCatalogEntry } from '../../application/assets/asset-catalog.port';
 import type { AssetPurgeStorePort } from '../../application/assets/asset-store.port';
 import type { AssetAgentProjectionCommands } from '../../contracts/asset-agent-projection.contract';
-import { Asset } from '../../domain/asset/asset';
+import { Asset, type AssetHardwareInfo } from '../../domain/asset/asset';
 import type {
   AssetModelReference,
   AssetTypeReference,
@@ -43,6 +43,7 @@ interface AssetDocument {
   agentId?: string;
   agentBindingGeneration?: string;
   agentBindingRevision?: number;
+  hardware?: AssetHardwareInfo | null;
 }
 interface CatalogDocument {
   id: string;
@@ -223,6 +224,35 @@ export class MongoAssetStore
       .exec();
   }
 
+  async updateHardwareByAgentId(input: {
+    readonly agentId: string;
+    readonly hardware: AssetHardwareInfo;
+  }): Promise<boolean> {
+    const updated = await this.assets
+      .findOneAndUpdate(
+        { agentId: input.agentId },
+        {
+          $set: {
+            hardware: {
+              serialNumber: input.hardware.serialNumber,
+              cpuArch: input.hardware.cpuArch,
+              primaryIp: input.hardware.primaryIp,
+              ipAddresses: [...input.hardware.ipAddresses],
+              os: input.hardware.os,
+              osVersion: input.hardware.osVersion,
+              vendor: input.hardware.vendor,
+              hostname: input.hardware.hostname,
+              observedAt: input.hardware.observedAt,
+            },
+          },
+        },
+        { new: true },
+      )
+      .lean()
+      .exec();
+    return Boolean(updated);
+  }
+
   async purge(
     assetId: string,
     context: UnitOfWorkContext,
@@ -317,5 +347,6 @@ function toAsset(document: AssetDocument): Asset {
   return Asset.restore({
     ...document,
     agentId: document.agentId ?? null,
+    hardware: document.hardware ?? null,
   });
 }
