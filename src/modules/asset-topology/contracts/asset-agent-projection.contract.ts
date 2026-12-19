@@ -1,5 +1,5 @@
 import type { UnitOfWorkContext } from '@platform/events';
-import type { AssetHardwareInfo } from '../domain/asset/asset';
+import type { AssetHardwareInfo } from './asset-topology.contract';
 
 /** Cross-module port for maintaining Asset.agentId projection atomically. */
 export const ASSET_TOPOLOGY_AGENT_PROJECTION_PORT = Symbol(
