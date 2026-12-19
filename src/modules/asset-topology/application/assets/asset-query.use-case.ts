@@ -182,5 +182,6 @@ function toReference(
     lifecycleState: asset.lifecycleState,
     currentPlacement,
     agentId: asset.agentId,
+    hardware: asset.hardware ?? null,
   };
 }

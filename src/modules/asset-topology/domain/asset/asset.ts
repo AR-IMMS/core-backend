@@ -49,6 +49,18 @@ export interface RegisterAssetProps {
   readonly serialNumber?: string;
 }
 
+export interface AssetHardwareInfo {
+  readonly serialNumber: string | null;
+  readonly cpuArch: string | null;
+  readonly primaryIp: string | null;
+  readonly ipAddresses: readonly string[];
+  readonly os: string | null;
+  readonly osVersion: string | null;
+  readonly vendor: string | null;
+  readonly hostname: string | null;
+  readonly observedAt: string;
+}
+
 export interface RestoreAssetProps {
   readonly id: string;
   readonly name: string;
@@ -57,6 +69,7 @@ export interface RestoreAssetProps {
   readonly serialNumber?: string;
   readonly lifecycleState: AssetLifecycleState;
   readonly agentId?: string | null;
+  readonly hardware?: AssetHardwareInfo | null;
 }
 
 /**
@@ -72,6 +85,7 @@ export class Asset {
     public readonly serialNumber: string | undefined,
     public readonly lifecycleState: AssetLifecycleState,
     public readonly agentId: string | null = null,
+    public readonly hardware: AssetHardwareInfo | null = null,
   ) {}
 
   /**
@@ -144,6 +158,7 @@ export class Asset {
       asset.serialNumber,
       props.lifecycleState,
       props.agentId ?? null,
+      props.hardware ?? null,
     );
   }
 
@@ -173,6 +188,7 @@ export class Asset {
       this.serialNumber,
       this.lifecycleState,
       this.agentId,
+      this.hardware,
     );
   }
 
@@ -208,6 +224,7 @@ export class Asset {
       serialNumber,
       this.lifecycleState,
       this.agentId,
+      this.hardware,
     );
   }
 
@@ -229,6 +246,7 @@ export class Asset {
       this.serialNumber,
       target,
       this.agentId,
+      this.hardware,
     );
   }
 
@@ -250,6 +268,7 @@ export class Asset {
       this.serialNumber,
       'RETIRED',
       this.agentId,
+      this.hardware,
     );
   }
 
@@ -271,6 +290,7 @@ export class Asset {
       this.serialNumber,
       'ACTIVE',
       this.agentId,
+      this.hardware,
     );
   }
 

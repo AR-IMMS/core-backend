@@ -66,6 +66,19 @@ export class AssetEntry {
   @Prop({ required: true, type: Number, min: 0, default: 0 })
   agentBindingRevision!: number;
 
+  @Prop({ type: Object, default: null })
+  hardware?: {
+    serialNumber: string | null;
+    cpuArch: string | null;
+    primaryIp: string | null;
+    ipAddresses: string[];
+    os: string | null;
+    osVersion: string | null;
+    vendor: string | null;
+    hostname: string | null;
+    observedAt: string;
+  } | null;
+
   createdAt!: Date;
   updatedAt!: Date;
 }

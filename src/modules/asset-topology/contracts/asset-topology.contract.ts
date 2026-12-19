@@ -1,4 +1,7 @@
-import type { AssetLifecycleState } from '../domain/asset/asset';
+import type {
+  AssetHardwareInfo,
+  AssetLifecycleState,
+} from '../domain/asset/asset';
 
 /** Opaque canonical Asset identity exposed to module consumers. */
 export type AssetId = string & { readonly __assetTopologyId: 'AssetId' };
@@ -15,7 +18,10 @@ export type AssetTypeId = string & {
 };
 
 /** Lifecycle states relevant to Asset consumers. */
-export type { AssetLifecycleState } from '../domain/asset/asset';
+export type {
+  AssetHardwareInfo,
+  AssetLifecycleState,
+} from '../domain/asset/asset';
 
 /** Asset lifecycle states Maintenance may request through its public contract. */
 export type AssetTopologyMaintenanceState = 'ACTIVE' | 'MAINTENANCE';
@@ -40,6 +46,7 @@ export interface AssetReference {
   readonly lifecycleState: AssetLifecycleState;
   readonly currentPlacement: AssetCurrentPlacement | null;
   readonly agentId?: string | null;
+  readonly hardware?: AssetHardwareInfo | null;
 }
 
 export interface AssetTopologyBatchQueries {

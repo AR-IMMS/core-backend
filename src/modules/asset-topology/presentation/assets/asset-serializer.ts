@@ -1,9 +1,28 @@
-import type { Asset } from '../../domain/asset/asset';
+import type { Asset, AssetHardwareInfo } from '../../domain/asset/asset';
 import { assetTypeCodeFromId } from './asset-type-code';
 
 export interface SerializedPlacement {
   readonly rackId: string;
   readonly uPosition: number;
+}
+
+export function serializeAssetHardware(
+  hardware: AssetHardwareInfo | null | undefined,
+) {
+  if (!hardware) {
+    return null;
+  }
+  return {
+    serial_number: hardware.serialNumber ?? null,
+    cpu_arch: hardware.cpuArch ?? null,
+    primary_ip: hardware.primaryIp ?? null,
+    ip_addresses: [...hardware.ipAddresses],
+    os: hardware.os ?? null,
+    os_version: hardware.osVersion ?? null,
+    vendor: hardware.vendor ?? null,
+    hostname: hardware.hostname ?? null,
+    observed_at: hardware.observedAt,
+  };
 }
 
 export function serializeAsset(
@@ -24,5 +43,6 @@ export function serializeAsset(
           u_position: currentPlacement.uPosition,
         }
       : null,
+    hardware: serializeAssetHardware(asset.hardware),
   };
 }
