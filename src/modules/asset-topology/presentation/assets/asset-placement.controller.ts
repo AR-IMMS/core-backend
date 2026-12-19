@@ -124,7 +124,7 @@ export class AssetPlacementController {
   @HttpCode(204)
   @ApiOperation({
     summary:
-      'Unmap an Asset while retaining placement history and revoking any active Fleet Agent binding',
+      'Unmap an Asset while retaining placement history and preserving any active Fleet Agent binding',
   })
   @ApiParam({ name: 'asset_id', required: true, type: String })
   @ApiNoContentResponse({ description: 'Asset unmapped.' })
