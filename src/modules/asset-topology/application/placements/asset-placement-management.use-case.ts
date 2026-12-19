@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { UnitOfWorkContext } from '@platform/events';
 import {
@@ -10,10 +10,6 @@ import {
   type OutboxWriterPort,
   type UnitOfWorkPort,
 } from '@platform/events';
-import {
-  AGENT_BINDING_COMMANDS_PORT,
-  type AgentBindingCommands,
-} from '@modules/agent-management/contracts';
 import { AssetPlacement } from '../../domain/placement/asset-placement';
 import { AssetPlacementPolicy } from '../../domain/placement/asset-placement-policy';
 import type { AssetStorePort } from '../assets/asset-store.port';
@@ -41,9 +37,6 @@ export class AssetPlacementManagementUseCases {
     @Inject(ASSET_CLOCK) private readonly now: () => Date = () => new Date(),
     @Inject(ASSET_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
-    @Optional()
-    @Inject(AGENT_BINDING_COMMANDS_PORT)
-    private readonly agentBindings?: AgentBindingCommands,
   ) {}
 
   place(
@@ -175,18 +168,6 @@ export class AssetPlacementManagementUseCases {
           { field: 'u_position', before: current.uPosition.value },
         ],
       );
-      if (this.agentBindings) {
-        await this.agentBindings.revokeNodeAgentInTx(
-          {
-            nodeId: assetId,
-            reason: 'ASSET_UNMAPPED',
-            actorId: actor.id,
-            requestId: actor.context?.request_id ?? this.generateId(),
-            clearAssetAgentProjection: true,
-          },
-          context,
-        );
-      }
     });
   }
 

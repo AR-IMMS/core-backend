@@ -128,6 +128,27 @@ describe('HandleEnrollmentCompletedUseCase', () => {
     );
   });
 
+  test('binds normally when asset is active but temporarily unmapped during rack move', async () => {
+    nodes.getEligibility.mockResolvedValueOnce({
+      exists: true,
+      active: true,
+      hasActivePlacement: false,
+      lifecycleState: 'ACTIVE',
+    });
+    await expect(useCase.executeEvent(event)).resolves.toEqual({
+      outcome: 'BOUND',
+    });
+    expect(bindings.upsert).toHaveBeenCalled();
+    expect(assetAgentProjection.setActiveAgent).toHaveBeenCalledWith(
+      {
+        assetId: 'node-1',
+        agentId: event.data.installation_id,
+        bindingGeneration: event.data.fleet_binding_id,
+      },
+      ctx,
+    );
+  });
+
   test('throws FleetConflictError when binding upsert detects identity conflict', async () => {
     bindings.upsert.mockResolvedValueOnce('CONFLICT');
     await expect(useCase.executeEvent(event)).rejects.toBeInstanceOf(

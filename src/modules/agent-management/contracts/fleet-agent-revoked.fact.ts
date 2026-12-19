@@ -7,6 +7,10 @@ export const FLEET_AGENT_REVOKED_EVENT_TYPE =
   'agent-management.fleet.agent.revoked' as const;
 export const FLEET_AGENT_REVOKED_EVENT_VERSION = businessFactVersion(1);
 
+/**
+ * Canonical revocation reasons for Fleet Agent bindings.
+ * Note: 'ASSET_UNMAPPED' is retained for legacy/historical event compatibility (no longer emitted by rack unmap).
+ */
 export type FleetRevocationReason =
   'MANUAL_UNLINK' | 'ASSET_UNMAPPED' | 'ASSET_RETIRED' | 'ASSET_PURGED';
 

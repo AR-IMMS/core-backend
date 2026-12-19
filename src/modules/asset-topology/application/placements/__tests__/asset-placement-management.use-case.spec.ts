@@ -26,7 +26,6 @@ describe('AssetPlacementManagementUseCases', () => {
   };
   let unitOfWork: { run: jest.Mock };
   let outbox: { append: jest.Mock };
-  let agentBindings: { revokeNodeAgentInTx: jest.Mock };
   let useCases: AssetPlacementManagementUseCases;
 
   const asset = Asset.register({
@@ -53,14 +52,6 @@ describe('AssetPlacementManagementUseCases', () => {
     };
     unitOfWork = { run: jest.fn((callback) => callback(context)) };
     outbox = { append: jest.fn().mockResolvedValue(undefined) };
-    agentBindings = {
-      revokeNodeAgentInTx: jest.fn().mockResolvedValue({
-        hadActiveBinding: false,
-        bindingId: null,
-        agentId: null,
-        enrollmentId: null,
-      }),
-    };
     useCases = new AssetPlacementManagementUseCases(
       assets as never,
       racks as never,
@@ -69,7 +60,6 @@ describe('AssetPlacementManagementUseCases', () => {
       outbox as never,
       () => currentTime,
       () => 'generated-id',
-      agentBindings,
     );
   });
 
@@ -189,7 +179,7 @@ describe('AssetPlacementManagementUseCases', () => {
     expect(outbox.append).not.toHaveBeenCalled();
   });
 
-  it('unmaps by closing the active location, revoking any active agent binding in tx, and recording the change', async () => {
+  it('unmaps by closing the active location, preserving any active agent binding, and recording the change', async () => {
     const previous = AssetPlacement.start({
       id: 'placement-old',
       assetId: 'asset-1',
@@ -204,16 +194,6 @@ describe('AssetPlacementManagementUseCases', () => {
     expect(placements.closeActive).toHaveBeenCalledWith(
       'asset-1',
       currentTime,
-      context,
-    );
-    expect(agentBindings.revokeNodeAgentInTx).toHaveBeenCalledWith(
-      {
-        nodeId: 'asset-1',
-        reason: 'ASSET_UNMAPPED',
-        actorId: 'admin-1',
-        requestId: 'req-1',
-        clearAssetAgentProjection: true,
-      },
       context,
     );
     expect(outbox.append).toHaveBeenCalledWith(

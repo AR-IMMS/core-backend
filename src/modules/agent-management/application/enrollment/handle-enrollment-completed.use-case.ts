@@ -163,10 +163,7 @@ function classifyZombieEnrollment(node: {
   readonly active: boolean;
   readonly hasActivePlacement: boolean;
   readonly lifecycleState?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED' | null;
-}): Extract<
-  FleetRevocationReason,
-  'ASSET_PURGED' | 'ASSET_RETIRED' | 'ASSET_UNMAPPED'
-> | null {
+}): Extract<FleetRevocationReason, 'ASSET_PURGED' | 'ASSET_RETIRED'> | null {
   if (!node.exists) return 'ASSET_PURGED';
   if (
     node.lifecycleState === 'RETIRED' ||
@@ -174,6 +171,5 @@ function classifyZombieEnrollment(node: {
   ) {
     return 'ASSET_RETIRED';
   }
-  if (!node.hasActivePlacement) return 'ASSET_UNMAPPED';
   return null;
 }
