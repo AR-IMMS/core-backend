@@ -3,7 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
-import { IngestGrafanaAlertsUseCase } from './application/ingest-grafana-alerts.use-case';
+import { IngestAlertsUseCase } from './application/ingest-alerts.use-case';
 import { ListAlertsUseCase } from './application/list-alerts.use-case';
 import {
   MONITORING_ALERT_STORE,
@@ -39,7 +39,7 @@ import { MonitoringController } from './presentation/monitoring.controller';
     { provide: MONITORING_CLOCK, useValue: () => new Date() },
     { provide: MONITORING_ID_GENERATOR, useValue: randomUUID },
     GrafanaWebhookGuard,
-    IngestGrafanaAlertsUseCase,
+    IngestAlertsUseCase,
     ListAlertsUseCase,
   ],
 })

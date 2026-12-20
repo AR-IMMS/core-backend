@@ -135,6 +135,7 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
       [
         {
           alertId: input.alertId,
+          source: input.source ?? 'grafana',
           fingerprint: input.fingerprint,
           ruleUid: input.ruleUid,
           signalClass: input.signalClass,
@@ -225,7 +226,11 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
     return {
       key: found.key,
       payloadHash: found.payloadHash,
-      result: found.result,
+      result: {
+        ...found.result,
+        suppressed: found.result.suppressed ?? 0,
+        ignored: found.result.ignored ?? 0,
+      },
     };
   }
 
@@ -251,6 +256,7 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
 function toRecord(doc: MonitoringAlertEntry): NormalizedAlertRecord {
   return {
     alertId: doc.alertId,
+    source: doc.source ?? 'grafana',
     fingerprint: doc.fingerprint,
     ruleUid: doc.ruleUid,
     signalClass: doc.signalClass,
