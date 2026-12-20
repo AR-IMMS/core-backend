@@ -1,0 +1,29 @@
+export class MaintenanceNotFoundError extends Error {
+  constructor(activityId: string) {
+    super(`Maintenance Activity '${activityId}' was not found`);
+    this.name = 'MaintenanceNotFoundError';
+  }
+}
+
+export class MaintenanceStepNotFoundError extends Error {
+  constructor(activityId: string, stepId: string) {
+    super(
+      `Step '${stepId}' was not found on Maintenance Activity '${activityId}'`,
+    );
+    this.name = 'MaintenanceStepNotFoundError';
+  }
+}
+
+export class MaintenanceStateConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MaintenanceStateConflictError';
+  }
+}
+
+export class MaintenanceValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MaintenanceValidationError';
+  }
+}
