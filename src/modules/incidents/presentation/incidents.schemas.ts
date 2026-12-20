@@ -45,6 +45,11 @@ export const submitInvestigationSchema = z.strictObject({
   investigation_id: z.string().trim().min(1).max(128),
   model: z.string().trim().min(1).max(200),
   graph_version: z.string().trim().min(1).max(128).nullable().default(null),
+  status: z.enum(['ok', 'degraded', 'abstain']).optional(),
+  snapshot_id: z.string().trim().min(1).max(200).nullable().optional(),
+  summary: z.string().trim().max(4000).nullable().optional(),
+  worklog_draft: z.string().trim().max(8000).nullable().optional(),
+  release_id: z.string().trim().min(1).max(200).nullable().optional(),
   hypotheses: z.array(
     z.strictObject({
       root_asset_ref: z.string().trim().min(1).max(256),
@@ -92,6 +97,29 @@ export const closeIncidentSchema = z.strictObject({
   closure_note: z.string().trim().max(2000).optional(),
 });
 
+export const submitFeedbackSchema = z.strictObject({
+  investigation_id: z.string().trim().min(1).max(128).nullable().optional(),
+  label: z.enum([
+    'accurate',
+    'false_positive',
+    'wrong_rca',
+    'unhelpful_checklist',
+  ]),
+  confirmed_root_cause: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .nullable()
+    .optional(),
+  effective_steps: z
+    .array(z.string().trim().min(1).max(500))
+    .max(50)
+    .optional(),
+  verified_by_engineer: z.boolean().default(false),
+  notes: z.string().trim().max(4000).nullable().optional(),
+});
+
 export class IncidentParamsDto extends createZodDto(incidentParamsSchema) {}
 export class ListIncidentsQueryDto extends createZodDto(
   listIncidentsQuerySchema,
@@ -107,6 +135,7 @@ export class PrepareTicketDraftDto extends createZodDto(
 ) {}
 export class ResolveIncidentDto extends createZodDto(resolveIncidentSchema) {}
 export class CloseIncidentDto extends createZodDto(closeIncidentSchema) {}
+export class SubmitFeedbackDto extends createZodDto(submitFeedbackSchema) {}
 
 export function parseIncidentRequest<TSchema extends z.ZodType>(
   schema: TSchema,
@@ -117,7 +146,14 @@ export function parseIncidentRequest<TSchema extends z.ZodType>(
     return schema.parse(value);
   } catch (error) {
     if (error instanceof ZodError) {
-      throw new BadRequestException({ message });
+      throw new BadRequestException({
+        message,
+        errors: error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          code: issue.code,
+          message: issue.message,
+        })),
+      });
     }
     throw error;
   }

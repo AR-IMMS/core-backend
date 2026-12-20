@@ -29,6 +29,11 @@ export function serializeIncidentDetail(
 ) {
   return {
     ...serializeIncidentSummary(incident),
+    severity_overridden: incident.severityOverridden,
+    dismiss_reason: incident.dismissReason,
+    resolution_summary: incident.resolutionSummary,
+    closure_note: incident.closureNote,
+    last_alert_at: incident.lastAlertAt.toISOString(),
     alerts: incident.alerts.map((alert) =>
       serializeLinkedAlert(alert, incident.incidentId),
     ),

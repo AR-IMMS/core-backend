@@ -2,8 +2,16 @@
 import type { ConfigService } from '@nestjs/config';
 import type { AssetGraphQueriesPort } from '@modules/asset-topology';
 import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
-import { INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE } from '../../contracts';
+import {
+  INCIDENT_FEEDBACK_SUBMITTED_EVENT_TYPE,
+  INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+} from '../../contracts';
 import type { IncidentRecord } from '../../domain/incident';
+import { IncidentStateConflictError } from '../../domain/incident.errors';
+import {
+  parseIncidentRequest,
+  submitFeedbackSchema,
+} from '../../presentation/incidents.schemas';
 import { IncidentEventBusService } from '../incident-event-bus.service';
 import { IncidentLifecycleUseCases } from '../incident-lifecycle.use-cases';
 import type { IncidentStorePort } from '../incident-store.port';
@@ -271,5 +279,104 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
     });
     expect(retryPublishSpy).toHaveBeenCalledTimes(1);
     expect(useCases).toBeDefined();
+  });
+
+  it('supports proactive resolve from OPEN and exposes detail fields', async () => {
+    const deps = makeDeps(false);
+    await deps.useCases.confirmIncident('inc-101', 'confirmed', undefined, {
+      type: 'user',
+      id: 'op-1',
+    });
+    const resolved = await deps.useCases.resolveIncident(
+      'inc-101',
+      'Cleared stuck worker pool',
+      'idem-res-1',
+      { type: 'user', id: 'op-1' },
+    );
+    expect(resolved.status).toBe('RESOLVED');
+    expect(resolved.resolution_summary).toBe('Cleared stuck worker pool');
+    expect(resolved.severity_overridden).toBe(false);
+    expect(resolved.dismiss_reason).toBeNull();
+    expect(resolved.closure_note).toBeNull();
+    expect(resolved.last_alert_at).toBe('2026-12-12T10:00:00.000Z');
+  });
+
+  it('retryInvestigation queues a new run only in OPEN or INVESTIGATING', async () => {
+    const deps = makeDeps(false);
+    await expect(
+      deps.useCases.retryInvestigation('inc-101', undefined, {
+        type: 'user',
+        id: 'op-1',
+      }),
+    ).rejects.toThrow(IncidentStateConflictError);
+
+    await deps.useCases.confirmIncident('inc-101', undefined, undefined, {
+      type: 'user',
+      id: 'op-1',
+    });
+    const retried = await deps.useCases.retryInvestigation(
+      'inc-101',
+      'idem-retry-1',
+      { type: 'user', id: 'op-1' },
+    );
+    expect(
+      (retried.investigation_runs as Array<{ status: string }>)[0].status,
+    ).toBe('REQUESTED');
+    const eventTypes = deps.outbox.append.mock.calls.map(
+      (call) => call[0].event_type,
+    );
+    expect(eventTypes).toContain(INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE);
+  });
+
+  it('submitFeedback emits incidents.feedback.submitted v1 aligned with OperatorFeedbackV1', async () => {
+    const deps = makeDeps(false);
+    const ack = await deps.useCases.submitFeedback(
+      'inc-101',
+      {
+        investigation_id: 'inv-42',
+        label: 'accurate',
+        confirmed_root_cause: 'CRAC-01 compressor trip',
+        effective_steps: ['Switch to backup cooling unit'],
+        verified_by_engineer: true,
+        notes: 'Confirmed on site',
+      },
+      'idem-fb-1',
+      { type: 'user', id: 'op-1' },
+    );
+    expect(ack.incident_id).toBe('inc-101');
+    expect(ack.verified_by_engineer).toBe(true);
+    const feedbackCall = deps.outbox.append.mock.calls.find(
+      (call) => call[0].event_type === INCIDENT_FEEDBACK_SUBMITTED_EVENT_TYPE,
+    );
+    expect(feedbackCall).toBeDefined();
+    expect(feedbackCall![0].event_version).toBe(1);
+    expect(feedbackCall![0].payload).toMatchObject({
+      incident_id: 'inc-101',
+      investigation_id: 'inv-42',
+      label: 'accurate',
+      confirmed_root_cause: 'CRAC-01 compressor trip',
+      effective_steps: ['Switch to backup cooling unit'],
+      verified_by_engineer: true,
+      notes: 'Confirmed on site',
+      submitted_at: '2026-12-12T10:01:00.000Z',
+    });
+  });
+
+  it('parseIncidentRequest returns field-level Zod errors', () => {
+    try {
+      parseIncidentRequest(
+        submitFeedbackSchema,
+        { label: 'invalid-label' },
+        'Invalid feedback payload',
+      );
+      fail('Expected BadRequestException');
+    } catch (error: unknown) {
+      const response = (
+        error as { getResponse: () => { message: string; errors: unknown[] } }
+      ).getResponse();
+      expect(response.message).toBe('Invalid feedback payload');
+      expect(Array.isArray(response.errors)).toBe(true);
+      expect(response.errors.length).toBeGreaterThan(0);
+    }
   });
 });

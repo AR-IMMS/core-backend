@@ -26,3 +26,14 @@ export type {
   IncidentInvestigationRequestedFact,
   IncidentInvestigationRequestedPayload,
 } from './investigation-events.contract';
+export {
+  INCIDENT_FEEDBACK_SUBMITTED_EVENT_TYPE,
+  INCIDENT_FEEDBACK_SUBMITTED_EVENT_VERSION,
+} from './v1/feedback-events.v1';
+export type {
+  IncidentFeedbackLabel,
+  IncidentFeedbackSubmittedFact,
+  IncidentFeedbackSubmittedPayload,
+} from './v1/feedback-events.v1';
+export { INCIDENT_TICKET_LINKS_PORT } from './v1/incident-ticket-links.contract';
+export type { IncidentTicketLinksPort } from './v1/incident-ticket-links.contract';

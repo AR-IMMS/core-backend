@@ -5,6 +5,7 @@ import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.modu
 import {
   INCIDENT_ALERT_CORRELATOR_PORT,
   INCIDENT_LIFECYCLE_COMMANDS_PORT,
+  INCIDENT_TICKET_LINKS_PORT,
   PAIRWISE_ADJUDICATOR_PORT,
 } from './contracts';
 import { CorrelateAlertUseCase } from './application/correlate-alert.use-case';
@@ -92,11 +93,16 @@ import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
     IncidentInvestigationIngressService,
     IncidentInvestigationWorkflow,
     IncidentTicketLinksAdapter,
+    {
+      provide: INCIDENT_TICKET_LINKS_PORT,
+      useExisting: IncidentTicketLinksAdapter,
+    },
     SreAgentTokenGuard,
   ],
   exports: [
     INCIDENT_ALERT_CORRELATOR_PORT,
     INCIDENT_LIFECYCLE_COMMANDS_PORT,
+    INCIDENT_TICKET_LINKS_PORT,
     PAIRWISE_ADJUDICATOR_PORT,
     InvestigationContextBuilder,
     InvestigationDispatchConsumer,

@@ -23,6 +23,12 @@ import {
   type IncidentInvestigationRequestedFact,
 } from '../contracts/investigation-events.contract';
 import {
+  INCIDENT_FEEDBACK_SUBMITTED_EVENT_TYPE,
+  INCIDENT_FEEDBACK_SUBMITTED_EVENT_VERSION,
+  type IncidentFeedbackLabel,
+  type IncidentFeedbackSubmittedFact,
+} from '../contracts/v1/feedback-events.v1';
+import {
   assertTransition,
   canAcceptInvestigation,
   canCreateTicketDraft,
@@ -388,6 +394,159 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     }
 
     return serialized;
+  }
+
+  /**
+   * Queues a new AI investigation run for an active `OPEN` or `INVESTIGATING` Incident.
+   * Useful when an earlier run failed, timed out, or the operator wants a fresh brief.
+   */
+  async retryInvestigation(
+    incidentId: string,
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.runIdempotentOperation(
+      'investigate',
+      idempotencyKey,
+      { incidentId },
+      async (context, enqueueEvent) => {
+        const current = await this.requireIncident(incidentId, context);
+        if (!canAcceptInvestigation(current.status)) {
+          throw new IncidentStateConflictError(
+            `Cannot request investigation while Incident is in status ${current.status}`,
+          );
+        }
+        const currentNow = this.now();
+        const investigationId = `inv-${this.generateId()}`;
+        const nextRecord = requestInvestigation(
+          current,
+          investigationId,
+          currentNow,
+        );
+        const saved = await this.store.saveIncident(nextRecord, context);
+        const reqEvent = await this.store.appendEvent(
+          {
+            eventId: this.generateId(),
+            type: 'incident.investigation_requested',
+            incidentId: saved.incidentId,
+            occurredAt: currentNow,
+            payload: { investigation_id: investigationId, retry: true },
+          },
+          context,
+        );
+        await this.outbox.append(
+          this.auditFact(
+            saved,
+            actor,
+            'incidents.investigation.retry_requested',
+            [{ field: 'investigation_id', after: investigationId }],
+            currentNow,
+          ),
+          context,
+        );
+        await this.outbox.append(
+          this.investigationRequestedFact(
+            saved,
+            investigationId,
+            currentNow,
+            actor,
+          ),
+          context,
+        );
+        enqueueEvent(reqEvent);
+        const blast = await this.computeBlastRefs(saved);
+        return serializeIncidentDetail(saved, blast);
+      },
+    );
+  }
+
+  /**
+   * Records engineer feedback for an Incident investigation and emits
+   * `incidents.feedback.submitted` (v1) to the outbox for the knowledge flywheel.
+   */
+  async submitFeedback(
+    incidentId: string,
+    input: {
+      readonly investigation_id?: string | null;
+      readonly label: IncidentFeedbackLabel;
+      readonly confirmed_root_cause?: string | null;
+      readonly effective_steps?: readonly string[];
+      readonly verified_by_engineer?: boolean;
+      readonly notes?: string | null;
+    },
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    return this.runIdempotentOperation(
+      'feedback',
+      idempotencyKey,
+      { incidentId, ...input },
+      async (context) => {
+        const current = await this.requireIncident(incidentId, context);
+        const currentNow = this.now();
+        const submittedAt = currentNow.toISOString();
+        const eventId = this.generateId();
+        const investigationId = input.investigation_id ?? null;
+        const confirmedRootCause = input.confirmed_root_cause ?? null;
+        const effectiveSteps = input.effective_steps ?? [];
+        const verifiedByEngineer = input.verified_by_engineer ?? false;
+        const notes = input.notes ?? null;
+
+        const feedbackFact: IncidentFeedbackSubmittedFact = {
+          event_id: eventId,
+          event_type: INCIDENT_FEEDBACK_SUBMITTED_EVENT_TYPE,
+          event_version: INCIDENT_FEEDBACK_SUBMITTED_EVENT_VERSION,
+          producer: 'incidents',
+          occurred_at: submittedAt,
+          resource: {
+            type: 'incidents.incident',
+            id: current.incidentId,
+            sequence: current.auditSequence,
+          },
+          payload: {
+            incident_id: current.incidentId,
+            investigation_id: investigationId,
+            label: input.label,
+            confirmed_root_cause: confirmedRootCause,
+            effective_steps: effectiveSteps,
+            verified_by_engineer: verifiedByEngineer,
+            notes,
+            submitted_at: submittedAt,
+          },
+          context: actor.context ?? {},
+        };
+
+        await this.outbox.append(feedbackFact, context);
+        await this.outbox.append(
+          this.auditFact(
+            current,
+            actor,
+            'incidents.feedback.submitted',
+            [
+              { field: 'label', after: input.label },
+              {
+                field: 'verified_by_engineer',
+                after: verifiedByEngineer,
+              },
+              ...(investigationId
+                ? [{ field: 'investigation_id', after: investigationId }]
+                : []),
+            ],
+            currentNow,
+          ),
+          context,
+        );
+
+        return {
+          incident_id: current.incidentId,
+          investigation_id: investigationId,
+          label: input.label,
+          verified_by_engineer: verifiedByEngineer,
+          submitted_at: submittedAt,
+          event_id: eventId,
+        };
+      },
+    );
   }
 
   async startInvestigationRun(

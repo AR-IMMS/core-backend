@@ -81,10 +81,17 @@ export interface InvestigationCost {
   readonly wall_clock_ms: number;
 }
 
+export type InvestigationBriefStatus = 'ok' | 'degraded' | 'abstain';
+
 export interface InvestigationReportRecord {
   readonly investigation_id: string;
   readonly model: string;
   readonly graph_version: string | null;
+  readonly status?: InvestigationBriefStatus;
+  readonly snapshot_id?: string | null;
+  readonly summary?: string | null;
+  readonly worklog_draft?: string | null;
+  readonly release_id?: string | null;
   readonly hypotheses: readonly InvestigationHypothesis[];
   readonly missing_data: readonly InvestigationMissingDataFlag[];
   readonly checklist_draft: readonly InvestigationChecklistDraftItem[];
@@ -150,9 +157,9 @@ const ALLOWED_TRANSITIONS: Readonly<
 > = {
   CANDIDATE: ['OPEN', 'DISMISSED'],
   DISMISSED: [],
-  OPEN: ['INVESTIGATING', 'REMEDIATING', 'VERIFYING'],
-  INVESTIGATING: ['REMEDIATING', 'VERIFYING'],
-  REMEDIATING: ['VERIFYING'],
+  OPEN: ['INVESTIGATING', 'REMEDIATING', 'VERIFYING', 'RESOLVED'],
+  INVESTIGATING: ['REMEDIATING', 'VERIFYING', 'RESOLVED'],
+  REMEDIATING: ['VERIFYING', 'RESOLVED'],
   VERIFYING: ['RESOLVED'],
   RESOLVED: ['CLOSED'],
   CLOSED: [],
