@@ -1,0 +1,197 @@
+/* eslint-disable @typescript-eslint/unbound-method */
+import type { AssetTopologyMaintenanceCommands } from '@modules/asset-topology';
+import type { IncidentLifecycleCommandsPort } from '@modules/incidents';
+import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
+import type { MaintenanceActivityRecord } from '../../domain/maintenance-activity';
+import { MaintenanceValidationError } from '../../domain/maintenance.errors';
+import { MaintenanceActivityUseCases } from '../maintenance-activity.use-cases';
+import type { MaintenanceStorePort } from '../maintenance-store.port';
+
+function makeHarness(otherLockingCount = 0) {
+  let stored: MaintenanceActivityRecord | null = null;
+  const store: jest.Mocked<MaintenanceStorePort> = {
+    findById: jest.fn().mockImplementation(() => Promise.resolve(stored)),
+    save: jest.fn().mockImplementation((rec: MaintenanceActivityRecord) => {
+      stored = { ...rec, auditSequence: rec.auditSequence + 1 };
+      return Promise.resolve(stored);
+    }),
+    list: jest
+      .fn()
+      .mockResolvedValue({ activities: [], nextCursorActivityId: null }),
+    countOtherInProgressLockingActivities: jest
+      .fn()
+      .mockResolvedValue(otherLockingCount),
+  };
+  const assetMaintenance: jest.Mocked<AssetTopologyMaintenanceCommands> = {
+    requestMaintenanceStateChange: jest.fn().mockResolvedValue(undefined),
+  };
+  const incidentLifecycle: jest.Mocked<IncidentLifecycleCommandsPort> = {
+    markRemediating: jest.fn().mockResolvedValue(undefined),
+  };
+  const outbox: jest.Mocked<OutboxWriterPort> = {
+    append: jest.fn().mockResolvedValue(undefined),
+  };
+  const uow: UnitOfWorkPort = { run: (work) => work({} as never) };
+  let idSeq = 0;
+  const useCases = new MaintenanceActivityUseCases(
+    store,
+    assetMaintenance,
+    incidentLifecycle,
+    uow,
+    outbox,
+    () => new Date('2026-12-21T01:00:00Z'),
+    () => `id-${++idSeq}`,
+  );
+  return { useCases, store, assetMaintenance, incidentLifecycle, outbox };
+}
+
+describe('MaintenanceActivityUseCases', () => {
+  it('links incident to REMEDIATING on create and enforces asset lock requirement', async () => {
+    const h = makeHarness();
+    await expect(
+      h.useCases.create(
+        {
+          ticket_id: 77,
+          title: 'Bad lock config',
+          asset_ids: [],
+          requires_asset_lock: true,
+        },
+        { type: 'user', id: 'op-1' },
+      ),
+    ).rejects.toThrow(MaintenanceValidationError);
+
+    const created = await h.useCases.create(
+      {
+        ticket_id: 77,
+        incident_id: 'inc-55',
+        title: 'Replace PSU fan',
+        asset_ids: ['asset-srv-01'],
+        requires_asset_lock: true,
+        steps: [{ title: 'Drain traffic', runbook_ref: 'rb-high-cpu' }],
+      },
+      { type: 'user', id: 'op-1' },
+    );
+
+    expect(created.status).toBe('PLANNED');
+    expect(created.activity_id).toBe('maint-id-1');
+    expect(h.incidentLifecycle.markRemediating).toHaveBeenCalledWith(
+      'inc-55',
+      'maint-id-1',
+      77,
+      { type: 'user', id: 'op-1' },
+      expect.anything(),
+    );
+    expect(
+      h.assetMaintenance.requestMaintenanceStateChange,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('locks asset on start and unlocks on complete only when no other locking activity remains', async () => {
+    const exclusive = makeHarness(0);
+    const created = await exclusive.useCases.create(
+      {
+        ticket_id: 77,
+        title: 'Thermal check',
+        asset_ids: ['asset-crac-01'],
+        requires_asset_lock: true,
+      },
+      { type: 'user', id: 'op-1' },
+    );
+    await exclusive.useCases.start(created.activity_id, {
+      type: 'user',
+      id: 'tech-1',
+    });
+    expect(
+      exclusive.assetMaintenance.requestMaintenanceStateChange,
+    ).toHaveBeenCalledWith(
+      {
+        assetId: 'asset-crac-01',
+        targetState: 'MAINTENANCE',
+        source: { type: 'maintenance_activity', id: created.activity_id },
+      },
+      { type: 'user', id: 'tech-1' },
+    );
+
+    const completed = await exclusive.useCases.complete(
+      created.activity_id,
+      'RESOLVED_CONFIRMED',
+      'Done',
+      { type: 'user', id: 'tech-1' },
+    );
+    expect(completed.status).toBe('COMPLETED');
+    expect(
+      exclusive.assetMaintenance.requestMaintenanceStateChange,
+    ).toHaveBeenLastCalledWith(
+      {
+        assetId: 'asset-crac-01',
+        targetState: 'ACTIVE',
+        source: { type: 'maintenance_activity', id: created.activity_id },
+      },
+      { type: 'user', id: 'tech-1' },
+    );
+
+    // Concurrent locking activity prevents auto-unlock
+    const shared = makeHarness(1);
+    const c2 = await shared.useCases.create(
+      {
+        ticket_id: 78,
+        title: 'Parallel work',
+        asset_ids: ['asset-crac-01'],
+        requires_asset_lock: true,
+      },
+      { type: 'user', id: 'op-1' },
+    );
+    await shared.useCases.start(c2.activity_id, { type: 'user', id: 'tech-2' });
+    shared.assetMaintenance.requestMaintenanceStateChange.mockClear();
+    await shared.useCases.complete(c2.activity_id, 'PARTIAL', null, {
+      type: 'user',
+      id: 'tech-2',
+    });
+    expect(
+      shared.assetMaintenance.requestMaintenanceStateChange,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('never auto-unlocks on abort and never touches asset state on cancel', async () => {
+    const h = makeHarness(0);
+    const a1 = await h.useCases.create(
+      {
+        ticket_id: 80,
+        title: 'Risky swap',
+        asset_ids: ['asset-srv-02'],
+        requires_asset_lock: true,
+      },
+      { type: 'user', id: 'op-1' },
+    );
+    await h.useCases.start(a1.activity_id, { type: 'user', id: 'tech-1' });
+    h.assetMaintenance.requestMaintenanceStateChange.mockClear();
+    const aborted = await h.useCases.abort(
+      a1.activity_id,
+      'Missing spare part',
+      { type: 'user', id: 'op-1' },
+    );
+    expect(aborted.status).toBe('ABORTED');
+    expect(
+      h.assetMaintenance.requestMaintenanceStateChange,
+    ).not.toHaveBeenCalled();
+
+    const h2 = makeHarness(0);
+    const a2 = await h2.useCases.create(
+      {
+        ticket_id: 81,
+        title: 'Planned inspection',
+        asset_ids: ['asset-srv-03'],
+        requires_asset_lock: true,
+      },
+      { type: 'user', id: 'op-1' },
+    );
+    const cancelled = await h2.useCases.cancel(a2.activity_id, 'Not needed', {
+      type: 'user',
+      id: 'op-1',
+    });
+    expect(cancelled.status).toBe('CANCELLED');
+    expect(
+      h2.assetMaintenance.requestMaintenanceStateChange,
+    ).not.toHaveBeenCalled();
+  });
+});
