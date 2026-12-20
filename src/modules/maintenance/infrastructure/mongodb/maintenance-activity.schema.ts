@@ -3,6 +3,9 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 export const MAINTENANCE_ACTIVITY_MODEL = 'MaintenanceActivityDocument';
 export const MAINTENANCE_ACTIVITY_COLLECTION = 'maintenance_activities';
 
+export const MAINTENANCE_IDEMPOTENCY_MODEL = 'MaintenanceIdempotencyDocument';
+export const MAINTENANCE_IDEMPOTENCY_COLLECTION = 'maintenance_idempotency';
+
 @Schema({
   collection: MAINTENANCE_ACTIVITY_COLLECTION,
   versionKey: false,
@@ -93,4 +96,30 @@ export class MaintenanceActivityEntry {
 
 export const MaintenanceActivitySchema = SchemaFactory.createForClass(
   MaintenanceActivityEntry,
+);
+
+@Schema({
+  collection: MAINTENANCE_IDEMPOTENCY_COLLECTION,
+  versionKey: false,
+  timestamps: false,
+})
+export class MaintenanceIdempotencyEntry {
+  @Prop({ required: true, type: String, immutable: true })
+  key!: string;
+
+  @Prop({ required: true, type: String, immutable: true })
+  operation!: string;
+
+  @Prop({ required: true, type: String, immutable: true })
+  payloadHash!: string;
+
+  @Prop({ required: true, type: Object })
+  responsePayload!: Record<string, unknown>;
+
+  @Prop({ required: true, type: Date, immutable: true })
+  createdAt!: Date;
+}
+
+export const MaintenanceIdempotencySchema = SchemaFactory.createForClass(
+  MaintenanceIdempotencyEntry,
 );

@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   NotFoundException,
@@ -18,6 +19,7 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -37,6 +39,7 @@ import {
 } from '../application/maintenance-activity.use-cases';
 import { serializeMaintenanceActivity } from '../application/maintenance-serializer';
 import {
+  MaintenanceIdempotencyConflictError,
   MaintenanceNotFoundError,
   MaintenanceStateConflictError,
   MaintenanceStepNotFoundError,
@@ -138,10 +141,13 @@ export class MaintenanceController {
   @ApiOperation({
     summary: 'Create a Ticket-driven Maintenance Activity (`PLANNED`)',
   })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ApiCreatedResponse({ description: 'Maintenance Activity created.' })
   @ApiBadRequestResponse({ description: 'Invalid payload.' })
+  @ApiConflictResponse({ description: 'Idempotency conflict.' })
   async create(
     @Body() rawBody: CreateMaintenanceDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: RequestWithCorrelation,
   ) {
@@ -154,6 +160,7 @@ export class MaintenanceController {
       return await this.activities.create(
         body,
         this.humanActor(principal, request),
+        idempotencyKeyHeader?.trim() || undefined,
       );
     } catch (error) {
       throw mapDomainError(error);
@@ -167,11 +174,15 @@ export class MaintenanceController {
     summary:
       'Start Maintenance Activity (`PLANNED` -> `IN_PROGRESS`; locks assets when `requires_asset_lock=true`)',
   })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ApiOkResponse({ description: 'Maintenance Activity started.' })
   @ApiNotFoundResponse({ description: 'Maintenance Activity was not found.' })
-  @ApiConflictResponse({ description: 'Invalid state transition.' })
+  @ApiConflictResponse({
+    description: 'Invalid state transition or idempotency conflict.',
+  })
   async start(
     @Param() rawParams: MaintenanceParamsDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: RequestWithCorrelation,
   ) {
@@ -184,6 +195,7 @@ export class MaintenanceController {
       return await this.activities.start(
         params.activity_id,
         this.humanActor(principal, request),
+        idempotencyKeyHeader?.trim() || undefined,
       );
     } catch (error) {
       throw mapDomainError(error);
@@ -237,12 +249,16 @@ export class MaintenanceController {
     summary:
       'Complete Maintenance Activity with qualified outcome (`IN_PROGRESS` -> `COMPLETED`)',
   })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ApiOkResponse({ description: 'Maintenance Activity completed.' })
   @ApiNotFoundResponse({ description: 'Maintenance Activity was not found.' })
-  @ApiConflictResponse({ description: 'Invalid state transition.' })
+  @ApiConflictResponse({
+    description: 'Invalid state transition or idempotency conflict.',
+  })
   async complete(
     @Param() rawParams: MaintenanceParamsDto,
     @Body() rawBody: CompleteMaintenanceDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: RequestWithCorrelation,
   ) {
@@ -262,6 +278,7 @@ export class MaintenanceController {
         body.outcome,
         body.outcome_note,
         this.humanActor(principal, request),
+        idempotencyKeyHeader?.trim() || undefined,
       );
     } catch (error) {
       throw mapDomainError(error);
@@ -275,12 +292,16 @@ export class MaintenanceController {
     summary:
       'Abort Maintenance Activity (`IN_PROGRESS` -> `ABORTED`; never auto-unlocks assets)',
   })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ApiOkResponse({ description: 'Maintenance Activity aborted.' })
   @ApiNotFoundResponse({ description: 'Maintenance Activity was not found.' })
-  @ApiConflictResponse({ description: 'Invalid state transition.' })
+  @ApiConflictResponse({
+    description: 'Invalid state transition or idempotency conflict.',
+  })
   async abort(
     @Param() rawParams: MaintenanceParamsDto,
     @Body() rawBody: ReasonMaintenanceDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: RequestWithCorrelation,
   ) {
@@ -299,6 +320,7 @@ export class MaintenanceController {
         params.activity_id,
         body.reason,
         this.humanActor(principal, request),
+        idempotencyKeyHeader?.trim() || undefined,
       );
     } catch (error) {
       throw mapDomainError(error);
@@ -312,12 +334,16 @@ export class MaintenanceController {
     summary:
       'Cancel planned Maintenance Activity (`PLANNED` -> `CANCELLED`; never touches assets)',
   })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ApiOkResponse({ description: 'Maintenance Activity cancelled.' })
   @ApiNotFoundResponse({ description: 'Maintenance Activity was not found.' })
-  @ApiConflictResponse({ description: 'Invalid state transition.' })
+  @ApiConflictResponse({
+    description: 'Invalid state transition or idempotency conflict.',
+  })
   async cancel(
     @Param() rawParams: MaintenanceParamsDto,
     @Body() rawBody: ReasonMaintenanceDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
     @Req() request: RequestWithCorrelation,
   ) {
@@ -336,6 +362,7 @@ export class MaintenanceController {
         params.activity_id,
         body.reason,
         this.humanActor(principal, request),
+        idempotencyKeyHeader?.trim() || undefined,
       );
     } catch (error) {
       throw mapDomainError(error);
@@ -364,7 +391,10 @@ function mapDomainError(error: unknown): unknown {
   ) {
     return new NotFoundException({ message: error.message });
   }
-  if (error instanceof MaintenanceStateConflictError) {
+  if (
+    error instanceof MaintenanceStateConflictError ||
+    error instanceof MaintenanceIdempotencyConflictError
+  ) {
     return new ConflictException({ message: error.message });
   }
   if (error instanceof MaintenanceValidationError) {

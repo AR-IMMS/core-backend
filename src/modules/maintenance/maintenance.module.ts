@@ -12,7 +12,9 @@ import {
 } from './application/maintenance-store.token';
 import {
   MAINTENANCE_ACTIVITY_MODEL,
+  MAINTENANCE_IDEMPOTENCY_MODEL,
   MaintenanceActivitySchema,
+  MaintenanceIdempotencySchema,
 } from './infrastructure/mongodb/maintenance-activity.schema';
 import { MaintenanceTicketLinksAdapter } from './infrastructure/mongodb/maintenance-ticket-links.adapter';
 import { MongoMaintenanceStore } from './infrastructure/mongodb/mongo-maintenance.store';
@@ -26,6 +28,10 @@ import { MaintenanceController } from './presentation/maintenance.controller';
       {
         name: MAINTENANCE_ACTIVITY_MODEL,
         schema: MaintenanceActivitySchema,
+      },
+      {
+        name: MAINTENANCE_IDEMPOTENCY_MODEL,
+        schema: MaintenanceIdempotencySchema,
       },
     ]),
   ],

@@ -18,6 +18,14 @@ export interface ListMaintenancePage {
   readonly nextCursorActivityId: string | null;
 }
 
+/** Stored idempotency entry for safely retrying Maintenance mutations. */
+export interface MaintenanceIdempotencyRecord {
+  readonly key: string;
+  readonly operation: string;
+  readonly payloadHash: string;
+  readonly responsePayload: Readonly<Record<string, unknown>>;
+}
+
 /** Persistence port owned by MaintenanceModule. */
 export interface MaintenanceStorePort {
   findById(
@@ -38,4 +46,12 @@ export interface MaintenanceStorePort {
     excludeActivityId: string,
     context?: UnitOfWorkContext,
   ): Promise<number>;
+  findIdempotency(
+    key: string,
+    context?: UnitOfWorkContext,
+  ): Promise<MaintenanceIdempotencyRecord | null>;
+  saveIdempotency(
+    record: MaintenanceIdempotencyRecord,
+    context: UnitOfWorkContext,
+  ): Promise<void>;
 }

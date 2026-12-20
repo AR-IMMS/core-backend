@@ -3,12 +3,19 @@ import type { AssetTopologyMaintenanceCommands } from '@modules/asset-topology';
 import type { IncidentLifecycleCommandsPort } from '@modules/incidents';
 import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
 import type { MaintenanceActivityRecord } from '../../domain/maintenance-activity';
-import { MaintenanceValidationError } from '../../domain/maintenance.errors';
+import {
+  MaintenanceIdempotencyConflictError,
+  MaintenanceValidationError,
+} from '../../domain/maintenance.errors';
 import { MaintenanceActivityUseCases } from '../maintenance-activity.use-cases';
-import type { MaintenanceStorePort } from '../maintenance-store.port';
+import type {
+  MaintenanceIdempotencyRecord,
+  MaintenanceStorePort,
+} from '../maintenance-store.port';
 
 function makeHarness(otherLockingCount = 0) {
   let stored: MaintenanceActivityRecord | null = null;
+  const idem = new Map<string, MaintenanceIdempotencyRecord>();
   const store: jest.Mocked<MaintenanceStorePort> = {
     findById: jest.fn().mockImplementation(() => Promise.resolve(stored)),
     save: jest.fn().mockImplementation((rec: MaintenanceActivityRecord) => {
@@ -21,6 +28,17 @@ function makeHarness(otherLockingCount = 0) {
     countOtherInProgressLockingActivities: jest
       .fn()
       .mockResolvedValue(otherLockingCount),
+    findIdempotency: jest
+      .fn()
+      .mockImplementation((key: string) =>
+        Promise.resolve(idem.get(key) ?? null),
+      ),
+    saveIdempotency: jest
+      .fn()
+      .mockImplementation((rec: MaintenanceIdempotencyRecord) => {
+        idem.set(rec.key, rec);
+        return Promise.resolve();
+      }),
   };
   const assetMaintenance: jest.Mocked<AssetTopologyMaintenanceCommands> = {
     requestMaintenanceStateChange: jest.fn().mockResolvedValue(undefined),
@@ -193,5 +211,79 @@ describe('MaintenanceActivityUseCases', () => {
     expect(
       h2.assetMaintenance.requestMaintenanceStateChange,
     ).not.toHaveBeenCalled();
+  });
+
+  it('rolls back locked assets and reverts activity to PLANNED if start locking fails mid-way', async () => {
+    const h = makeHarness(0);
+    const created = await h.useCases.create(
+      {
+        ticket_id: 90,
+        title: 'Dual asset maintenance',
+        asset_ids: ['asset-1', 'asset-2'],
+        requires_asset_lock: true,
+      },
+      { type: 'user', id: 'op-1' },
+    );
+
+    h.assetMaintenance.requestMaintenanceStateChange
+      .mockResolvedValueOnce(undefined) // asset-1 locked
+      .mockRejectedValueOnce(new Error('asset-2 unavailable')) // asset-2 fails
+      .mockResolvedValueOnce(undefined); // compensating unlock asset-1
+
+    await expect(
+      h.useCases.start(created.activity_id, {
+        type: 'user',
+        id: 'tech-1',
+      }),
+    ).rejects.toThrow('asset-2 unavailable');
+
+    expect(
+      h.assetMaintenance.requestMaintenanceStateChange,
+    ).toHaveBeenLastCalledWith(
+      {
+        assetId: 'asset-1',
+        targetState: 'ACTIVE',
+        source: { type: 'maintenance_activity', id: created.activity_id },
+      },
+      { type: 'user', id: 'tech-1' },
+    );
+    const reloaded = await h.useCases.getDetail(created.activity_id);
+    expect(reloaded.status).toBe('PLANNED');
+    expect(reloaded.started_at).toBeNull();
+  });
+
+  it('replays identical Idempotency-Key and rejects mismatched payload with conflict', async () => {
+    const h = makeHarness(0);
+    const first = await h.useCases.create(
+      {
+        ticket_id: 91,
+        title: 'Idempotent check',
+        asset_ids: ['asset-1'],
+      },
+      { type: 'user', id: 'op-1' },
+      'idem-maint-1',
+    );
+    const second = await h.useCases.create(
+      {
+        ticket_id: 91,
+        title: 'Idempotent check',
+        asset_ids: ['asset-1'],
+      },
+      { type: 'user', id: 'op-1' },
+      'idem-maint-1',
+    );
+    expect(second.activity_id).toBe(first.activity_id);
+
+    await expect(
+      h.useCases.create(
+        {
+          ticket_id: 92,
+          title: 'Different payload',
+          asset_ids: ['asset-1'],
+        },
+        { type: 'user', id: 'op-1' },
+        'idem-maint-1',
+      ),
+    ).rejects.toThrow(MaintenanceIdempotencyConflictError);
   });
 });

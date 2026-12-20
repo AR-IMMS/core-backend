@@ -5,6 +5,7 @@ import type { UnitOfWorkContext } from '@platform/events';
 import type {
   ListMaintenanceFilter,
   ListMaintenancePage,
+  MaintenanceIdempotencyRecord,
   MaintenanceStorePort,
 } from '../../application/maintenance-store.port';
 import type {
@@ -18,7 +19,9 @@ import type {
 } from '../../domain/maintenance-activity';
 import {
   MAINTENANCE_ACTIVITY_MODEL,
+  MAINTENANCE_IDEMPOTENCY_MODEL,
   type MaintenanceActivityEntry,
+  type MaintenanceIdempotencyEntry,
 } from './maintenance-activity.schema';
 
 interface LeanExec<TResult> {
@@ -53,11 +56,23 @@ interface MaintenanceModel {
   ): LeanExec<number>;
 }
 
+interface IdempotencyModel {
+  findOne(
+    filter: Record<string, unknown>,
+  ): MongoQuery<MaintenanceIdempotencyEntry | null>;
+  create(
+    docs: readonly MaintenanceIdempotencyEntry[],
+    options?: { readonly session?: ClientSession },
+  ): Promise<MaintenanceIdempotencyEntry[]>;
+}
+
 @Injectable()
 export class MongoMaintenanceStore implements MaintenanceStorePort {
   constructor(
     @InjectModel(MAINTENANCE_ACTIVITY_MODEL)
     private readonly model: MaintenanceModel,
+    @InjectModel(MAINTENANCE_IDEMPOTENCY_MODEL)
+    private readonly idempotency: IdempotencyModel,
   ) {}
 
   async findById(
@@ -171,6 +186,45 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
       ? { session: context as unknown as ClientSession }
       : undefined;
     return this.model.countDocuments(filter, options).exec();
+  }
+
+  async findIdempotency(
+    key: string,
+    context?: UnitOfWorkContext,
+  ): Promise<MaintenanceIdempotencyRecord | null> {
+    let query = this.idempotency.findOne({ key });
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const found = await query.lean().exec();
+    if (!found) {
+      return null;
+    }
+    return {
+      key: found.key,
+      operation: found.operation,
+      payloadHash: found.payloadHash,
+      responsePayload: found.responsePayload,
+    };
+  }
+
+  async saveIdempotency(
+    record: MaintenanceIdempotencyRecord,
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    const session = context as unknown as ClientSession;
+    await this.idempotency.create(
+      [
+        {
+          key: record.key,
+          operation: record.operation,
+          payloadHash: record.payloadHash,
+          responsePayload: { ...record.responsePayload },
+          createdAt: new Date(),
+        },
+      ],
+      { session },
+    );
   }
 }
 
