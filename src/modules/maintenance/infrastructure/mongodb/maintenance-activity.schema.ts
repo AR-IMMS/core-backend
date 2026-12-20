@@ -1,0 +1,96 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+
+export const MAINTENANCE_ACTIVITY_MODEL = 'MaintenanceActivityDocument';
+export const MAINTENANCE_ACTIVITY_COLLECTION = 'maintenance_activities';
+
+@Schema({
+  collection: MAINTENANCE_ACTIVITY_COLLECTION,
+  versionKey: false,
+  timestamps: false,
+})
+export class MaintenanceActivityEntry {
+  @Prop({ required: true, type: String, immutable: true })
+  activityId!: string;
+
+  @Prop({ required: true, type: Number, immutable: true })
+  ticketId!: number;
+
+  @Prop({ required: false, type: String, default: null, immutable: true })
+  incidentId!: string | null;
+
+  @Prop({ required: true, type: String })
+  title!: string;
+
+  @Prop({ required: false, type: String, default: null })
+  description!: string | null;
+
+  @Prop({
+    required: true,
+    type: String,
+    enum: ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'ABORTED', 'CANCELLED'],
+  })
+  status!: string;
+
+  @Prop({ required: true, type: [String], default: [] })
+  assetIds!: string[];
+
+  @Prop({ required: true, type: Boolean, default: false })
+  requiresAssetLock!: boolean;
+
+  @Prop({ required: true, type: [Object], default: [] })
+  steps!: Record<string, unknown>[];
+
+  @Prop({
+    required: false,
+    type: String,
+    enum: [
+      'RESOLVED_CONFIRMED',
+      'PARTIAL',
+      'UNRESOLVED',
+      'INSPECTION_ONLY',
+      'NO_ACTION',
+    ],
+    default: null,
+  })
+  outcome!: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  outcomeNote!: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  abortReason!: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  cancelReason!: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  assignedTo!: string | null;
+
+  @Prop({ required: true, type: String, immutable: true })
+  createdBy!: string;
+
+  @Prop({ required: false, type: String, default: null })
+  startedBy!: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  completedBy!: string | null;
+
+  @Prop({ required: true, type: Date, immutable: true })
+  createdAt!: Date;
+
+  @Prop({ required: false, type: Date, default: null })
+  startedAt!: Date | null;
+
+  @Prop({ required: false, type: Date, default: null })
+  completedAt!: Date | null;
+
+  @Prop({ required: true, type: Date })
+  updatedAt!: Date;
+
+  @Prop({ required: true, type: Number, default: 1 })
+  auditSequence!: number;
+}
+
+export const MaintenanceActivitySchema = SchemaFactory.createForClass(
+  MaintenanceActivityEntry,
+);
