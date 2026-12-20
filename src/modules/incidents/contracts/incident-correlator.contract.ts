@@ -25,6 +25,25 @@ export type IncidentSignalClass =
 
 export type IncidentAlertLinkStatus = 'LINKED' | 'UNRESOLVED';
 
+export type CorrelateAlertDisposition =
+  'CREATED' | 'ATTACHED' | 'IGNORED_ORPHAN_RESOLVED';
+
+export interface IncidentCommittedEvent {
+  readonly seq: number;
+  readonly eventId: string;
+  readonly type:
+    | 'incident.candidate_created'
+    | 'incident.status_changed'
+    | 'incident.investigation_requested'
+    | 'incident.investigation_started'
+    | 'incident.investigation_ready'
+    | 'incident.investigation_failed'
+    | 'incident.recovery_observed';
+  readonly incidentId: string;
+  readonly occurredAt: Date;
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
 export interface CorrelatableAlertInput {
   readonly alertId: string;
   readonly fingerprint: string;
@@ -32,6 +51,7 @@ export interface CorrelatableAlertInput {
   readonly signalClass: IncidentSignalClass;
   readonly assetRef: string | null;
   readonly linkStatus: IncidentAlertLinkStatus;
+  readonly correlationScopeKey?: string;
   readonly severity: IncidentSeverity;
   readonly status: 'firing' | 'resolved';
   readonly startsAt: Date;
@@ -42,9 +62,11 @@ export interface CorrelatableAlertInput {
 }
 
 export interface CorrelateAlertResult {
-  readonly incidentId: string;
+  readonly incidentId: string | null;
   readonly created: boolean;
   readonly recoveryTriggered: boolean;
+  readonly disposition?: CorrelateAlertDisposition;
+  readonly pendingEvents?: readonly IncidentCommittedEvent[];
 }
 
 export interface IncidentAlertCorrelatorPort {
@@ -52,6 +74,7 @@ export interface IncidentAlertCorrelatorPort {
     alert: CorrelatableAlertInput,
     context: UnitOfWorkContext,
   ): Promise<CorrelateAlertResult>;
+  publishCommittedEvents?(events: readonly IncidentCommittedEvent[]): void;
 }
 
 export interface PairwiseAdjudicationCandidate {

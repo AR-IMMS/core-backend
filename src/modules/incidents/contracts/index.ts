@@ -5,9 +5,11 @@ export {
 } from './incident-correlator.contract';
 export type {
   CorrelatableAlertInput,
+  CorrelateAlertDisposition,
   CorrelateAlertResult,
   IncidentAlertCorrelatorPort,
   IncidentAlertLinkStatus,
+  IncidentCommittedEvent,
   IncidentLifecycleCommandsPort,
   IncidentSeverity,
   IncidentSignalClass,

@@ -30,6 +30,10 @@ export interface IncidentIdempotencyRecord {
 }
 
 export interface IncidentStorePort {
+  acquireCorrelationLock?(
+    scopeKey: string,
+    context: UnitOfWorkContext,
+  ): Promise<void>;
   findById(
     incidentId: string,
     context?: UnitOfWorkContext,

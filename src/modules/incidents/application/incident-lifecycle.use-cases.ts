@@ -30,6 +30,7 @@ import {
   failInvestigationRun,
   requestInvestigation,
   startInvestigation,
+  type IncidentEventRecord,
   type IncidentRecord,
   type IncidentSeverity,
   type IncidentTicketDraftRecord,
@@ -120,7 +121,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       'confirm',
       idempotencyKey,
       { incidentId, reason: reason ?? null },
-      async (context) => {
+      async (context, enqueueEvent) => {
         const current = await this.requireIncident(incidentId, context);
         assertTransition(current.status, 'OPEN');
         const currentNow = this.now();
@@ -194,7 +195,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         }
 
         for (const ev of eventsToPublish) {
-          this.eventBus.publish(ev);
+          enqueueEvent(ev);
         }
         const blast = await this.computeBlastRefs(saved);
         return serializeIncidentDetail(saved, blast);
@@ -212,7 +213,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       'dismiss',
       idempotencyKey,
       { incidentId, reason },
-      async (context) => {
+      async (context, enqueueEvent) => {
         const current = await this.requireIncident(incidentId, context);
         assertTransition(current.status, 'DISMISSED');
         const currentNow = this.now();
@@ -248,7 +249,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
           ),
           context,
         );
-        this.eventBus.publish(event);
+        enqueueEvent(event);
         const blast = await this.computeBlastRefs(saved);
         return serializeIncidentDetail(saved, blast);
       },
@@ -305,7 +306,9 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     report: InvestigationReportRecord,
     actor: IncidentActor,
   ): Promise<Readonly<Record<string, unknown>>> {
+    let committedEvents: IncidentEventRecord[] = [];
     const serialized = await this.unitOfWork.run(async (context) => {
+      const txEvents: IncidentEventRecord[] = [];
       const current = await this.requireIncident(incidentId, context);
       if (!canAcceptInvestigation(current.status)) {
         throw new IncidentStateConflictError(
@@ -359,10 +362,15 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         ),
         context,
       );
-      this.eventBus.publish(event);
+      txEvents.push(event);
       const blast = await this.computeBlastRefs(saved);
-      return serializeIncidentDetail(saved, blast);
+      const result = serializeIncidentDetail(saved, blast);
+      committedEvents = txEvents;
+      return result;
     });
+    for (const ev of committedEvents) {
+      this.eventBus.publish(ev);
+    }
 
     if (this.workflowSignal) {
       try {
@@ -386,7 +394,8 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     incidentId: string,
     investigationId: string,
   ): Promise<{ readonly status: 'STARTED' | 'SKIPPED' }> {
-    return this.unitOfWork.run(async (context) => {
+    let committedEvents: IncidentEventRecord[] = [];
+    const result = await this.unitOfWork.run(async (context) => {
       const current = await this.requireIncident(incidentId, context);
       const currentNow = this.now();
       const transition = startInvestigation(
@@ -443,11 +452,13 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
           context,
         );
       }
-      for (const ev of toPublish) {
-        this.eventBus.publish(ev);
-      }
+      committedEvents = toPublish;
       return { status: 'STARTED' as const };
     });
+    for (const ev of committedEvents) {
+      this.eventBus.publish(ev);
+    }
+    return result;
   }
 
   async recordInvestigationFailure(
@@ -455,6 +466,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     investigationId: string,
     failureCode: string,
   ): Promise<void> {
+    let committedEvents: IncidentEventRecord[] = [];
     await this.unitOfWork.run(async (context) => {
       const current = await this.store.findById(incidentId, context);
       if (!current) return;
@@ -493,8 +505,11 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         ),
         context,
       );
-      this.eventBus.publish(ev);
+      committedEvents = [ev];
     });
+    for (const ev of committedEvents) {
+      this.eventBus.publish(ev);
+    }
   }
 
   async prepareTicketDraft(
@@ -565,7 +580,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       'resolve',
       idempotencyKey,
       { incidentId, resolutionSummary },
-      async (context) => {
+      async (context, enqueueEvent) => {
         const current = await this.requireIncident(incidentId, context);
         assertTransition(current.status, 'RESOLVED');
         const currentNow = this.now();
@@ -601,7 +616,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
           ),
           context,
         );
-        this.eventBus.publish(event);
+        enqueueEvent(event);
         const blast = await this.computeBlastRefs(saved);
         return serializeIncidentDetail(saved, blast);
       },
@@ -618,7 +633,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       'close',
       idempotencyKey,
       { incidentId, closureNote: closureNote ?? null },
-      async (context) => {
+      async (context, enqueueEvent) => {
         const current = await this.requireIncident(incidentId, context);
         assertTransition(current.status, 'CLOSED');
         const currentNow = this.now();
@@ -656,7 +671,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
           ),
           context,
         );
-        this.eventBus.publish(event);
+        enqueueEvent(event);
         const blast = await this.computeBlastRefs(saved);
         return serializeIncidentDetail(saved, blast);
       },
@@ -724,10 +739,21 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     payloadInput: unknown,
     handler: (
       context: UnitOfWorkContext,
+      enqueueEvent: (event: IncidentEventRecord) => void,
     ) => Promise<Readonly<Record<string, unknown>>>,
   ): Promise<Readonly<Record<string, unknown>>> {
     if (!idempotencyKey) {
-      return this.unitOfWork.run(handler);
+      let committedEvents: IncidentEventRecord[] = [];
+      const result = await this.unitOfWork.run(async (context) => {
+        const txEvents: IncidentEventRecord[] = [];
+        const res = await handler(context, (ev) => txEvents.push(ev));
+        committedEvents = txEvents;
+        return res;
+      });
+      for (const ev of committedEvents) {
+        this.eventBus.publish(ev);
+      }
+      return result;
     }
     const payloadHash = createHash('sha256')
       .update(JSON.stringify({ operation, payloadInput }))
@@ -744,7 +770,9 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       return cached.responsePayload;
     }
 
-    return this.unitOfWork.run(async (context) => {
+    let committedEvents: IncidentEventRecord[] = [];
+    const result = await this.unitOfWork.run(async (context) => {
+      const txEvents: IncidentEventRecord[] = [];
       const cachedInTx = await this.store.findIdempotency(
         idempotencyKey,
         context,
@@ -759,7 +787,7 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         return cachedInTx.responsePayload;
       }
 
-      const responsePayload = await handler(context);
+      const responsePayload = await handler(context, (ev) => txEvents.push(ev));
       await this.store.saveIdempotency(
         {
           key: idempotencyKey,
@@ -769,8 +797,13 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         },
         context,
       );
+      committedEvents = txEvents;
       return responsePayload;
     });
+    for (const ev of committedEvents) {
+      this.eventBus.publish(ev);
+    }
+    return result;
   }
 
   private async requireIncident(

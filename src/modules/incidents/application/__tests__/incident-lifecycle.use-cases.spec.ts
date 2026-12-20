@@ -74,6 +74,7 @@ function makeDeps(
     }),
     resolveTelemetryTarget: jest.fn(),
     computeUndirectedDistance: jest.fn(),
+    computeCausalDistance: jest.fn(),
     resolveLocationScope: jest.fn(),
   };
   const outbox: jest.Mocked<OutboxWriterPort> = {
@@ -98,7 +99,7 @@ function makeDeps(
     config,
     signalPort,
   );
-  return { useCases, store, outbox };
+  return { useCases, store, outbox, eventBus };
 }
 
 describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
@@ -182,5 +183,93 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
     expect(
       (detail.investigation_runs as Array<{ status: string }>)[0].status,
     ).toBe('COMPLETED');
+  });
+
+  it('publishes SSE events only after unitOfWork commits and avoids duplicates on retry', async () => {
+    const { useCases, store, eventBus } = makeDeps(true);
+    const publishSpy = jest.spyOn(eventBus, 'publish');
+
+    // Simulate rollback: uow runs callback, throws before commit
+    const rollbackUow: UnitOfWorkPort = {
+      run: async (work) => {
+        await work({} as never);
+        throw new Error('tx_aborted');
+      },
+    };
+    const rollbackUseCases = new IncidentLifecycleUseCases(
+      store,
+      {
+        getSnapshot: jest.fn(),
+        computeBlastRadius: jest.fn().mockResolvedValue({
+          root_asset_ref: 'workload:edge-gateway',
+          graph_version: 'agv1',
+          max_depth: 2,
+          impacted: [],
+        }),
+        resolveTelemetryTarget: jest.fn(),
+        computeUndirectedDistance: jest.fn(),
+        computeCausalDistance: jest.fn(),
+        resolveLocationScope: jest.fn(),
+      },
+      rollbackUow,
+      { append: jest.fn().mockResolvedValue(undefined) },
+      eventBus,
+      () => new Date('2026-12-12T10:01:00Z'),
+      () => 'ev-rb',
+    );
+
+    await expect(
+      rollbackUseCases.confirmIncident('inc-101', 'confirmed', undefined, {
+        type: 'human',
+        id: 'op-1',
+      }),
+    ).rejects.toThrow('tx_aborted');
+    expect(publishSpy).not.toHaveBeenCalled();
+
+    // Simulate 1 retry before commit on a fresh CANDIDATE incident: events from attempt 1 must be discarded
+    const retryDeps = makeDeps(true);
+    const retryPublishSpy = jest.spyOn(retryDeps.eventBus, 'publish');
+    const initialCandidate = await retryDeps.store.findById('inc-101');
+    let attempts = 0;
+    const retryUow: UnitOfWorkPort = {
+      run: async (work) => {
+        attempts += 1;
+        if (attempts === 1) {
+          await work({} as never);
+          // Roll back in-memory store before retry attempt 2
+          await retryDeps.store.saveIncident(initialCandidate!, {} as never);
+          return work({} as never);
+        }
+        return work({} as never);
+      },
+    };
+    const retryUseCases = new IncidentLifecycleUseCases(
+      retryDeps.store,
+      {
+        getSnapshot: jest.fn(),
+        computeBlastRadius: jest.fn().mockResolvedValue({
+          root_asset_ref: 'workload:edge-gateway',
+          graph_version: 'agv1',
+          max_depth: 2,
+          impacted: [],
+        }),
+        resolveTelemetryTarget: jest.fn(),
+        computeUndirectedDistance: jest.fn(),
+        computeCausalDistance: jest.fn(),
+        resolveLocationScope: jest.fn(),
+      },
+      retryUow,
+      { append: jest.fn().mockResolvedValue(undefined) },
+      retryDeps.eventBus,
+      () => new Date('2026-12-12T10:01:00Z'),
+      () => 'ev-retry',
+    );
+
+    await retryUseCases.dismissIncident('inc-101', 'false alarm', undefined, {
+      type: 'human',
+      id: 'op-1',
+    });
+    expect(retryPublishSpy).toHaveBeenCalledTimes(1);
+    expect(useCases).toBeDefined();
   });
 });

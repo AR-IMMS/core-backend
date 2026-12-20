@@ -19,6 +19,7 @@ import {
   type CorrelatableAlertInput,
   type CorrelateAlertResult,
   type IncidentAlertCorrelatorPort,
+  type IncidentCommittedEvent,
   type PairwiseAdjudicatorPort,
 } from '../contracts/incident-correlator.contract';
 import {
@@ -62,6 +63,16 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
     alert: CorrelatableAlertInput,
     context: UnitOfWorkContext,
   ): Promise<CorrelateAlertResult> {
+    const lockKey =
+      alert.correlationScopeKey?.trim() ||
+      (alert.assetRef
+        ? `ref:${alert.assetRef}`
+        : `unresolved:${deriveUnresolvedTargetKey(
+            alert.ruleUid,
+            alert.labels,
+            alert.fingerprint,
+          )}`);
+    await this.store.acquireCorrelationLock?.(lockKey, context);
     const currentNow = this.now();
     const existingByFp = await this.store.findByAlertFingerprint(
       alert.fingerprint,
@@ -69,6 +80,16 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
     );
     if (existingByFp) {
       return this.attachToIncident(existingByFp, alert, currentNow, context);
+    }
+
+    if (alert.status === 'resolved') {
+      return {
+        incidentId: null,
+        created: false,
+        recoveryTriggered: false,
+        disposition: 'IGNORED_ORPHAN_RESOLVED',
+        pendingEvents: [],
+      };
     }
 
     const windowSeconds =
@@ -113,22 +134,34 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
     return this.createCandidateIncident(alert, currentNow, context);
   }
 
+  publishCommittedEvents(events: readonly IncidentCommittedEvent[]): void {
+    for (const ev of events) {
+      this.eventBus.publish(ev);
+    }
+  }
+
   private async findClosestLinkedIncident(
     alert: CorrelatableAlertInput,
     alertRef: AssetRef,
     candidates: readonly IncidentRecord[],
   ): Promise<IncidentRecord | null> {
     const linkedCandidates = candidates.filter((c) => c.assetRefs.length > 0);
+    if (linkedCandidates.length === 0) {
+      return null;
+    }
+
+    const snapshot = await this.assetGraph.getSnapshot();
     let bestCandidate: IncidentRecord | null = null;
     let bestDistance = Number.POSITIVE_INFINITY;
 
     for (const candidate of linkedCandidates) {
       let minDist = Number.POSITIVE_INFINITY;
       for (const ref of candidate.assetRefs) {
-        const dist = await this.assetGraph.computeUndirectedDistance(
+        const dist = await this.assetGraph.computeCausalDistance(
           alertRef,
           ref as AssetRef,
           MAX_GRAPH_DISTANCE_HOPS,
+          snapshot,
         );
         if (dist !== null && dist < minDist) {
           minDist = dist;
@@ -144,19 +177,17 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
       return bestCandidate;
     }
 
-    if (linkedCandidates.length > 0) {
-      const decision = await this.adjudicator.adjudicate(
-        alert,
-        linkedCandidates.map((c) => ({
-          incidentId: c.incidentId,
-          title: c.title,
-          assetRefs: c.assetRefs,
-          lastAlertAt: c.lastAlertAt,
-        })),
-      );
-      if (decision.shouldMerge) {
-        return linkedCandidates[0];
-      }
+    const decision = await this.adjudicator.adjudicate(
+      alert,
+      linkedCandidates.map((c) => ({
+        incidentId: c.incidentId,
+        title: c.title,
+        assetRefs: c.assetRefs,
+        lastAlertAt: c.lastAlertAt,
+      })),
+    );
+    if (decision.shouldMerge) {
+      return linkedCandidates[0];
     }
 
     return null;
@@ -227,6 +258,7 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
 
     const saved = await this.store.saveIncident(updatedRecord, context);
 
+    const pendingEvents: IncidentCommittedEvent[] = [];
     if (recoveryTriggered) {
       const recoveryEvent = await this.store.appendEvent(
         {
@@ -268,14 +300,15 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
         ),
         context,
       );
-      this.eventBus.publish(recoveryEvent);
-      this.eventBus.publish(statusEvent);
+      pendingEvents.push(recoveryEvent, statusEvent);
     }
 
     return {
       incidentId: saved.incidentId,
       created: false,
       recoveryTriggered,
+      disposition: 'ATTACHED',
+      pendingEvents,
     };
   }
 
@@ -359,12 +392,12 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
       context,
     );
 
-    this.eventBus.publish(createdEvent);
-
     return {
       incidentId: saved.incidentId,
       created: true,
       recoveryTriggered: false,
+      disposition: 'CREATED',
+      pendingEvents: [createdEvent],
     };
   }
 
