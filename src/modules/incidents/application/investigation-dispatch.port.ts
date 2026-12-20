@@ -1,6 +1,8 @@
 export const SRE_AGENT_DISPATCH_PORT = Symbol('SRE_AGENT_DISPATCH_PORT');
 
+/** Telemetry join labels attached to each Asset Graph node for LGTM queries. */
 export interface InvestigationTelemetryHints {
+  readonly node_id?: string;
   readonly service_name?: string;
   readonly host_name?: string;
   readonly container_name?: string;
