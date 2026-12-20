@@ -74,6 +74,7 @@ paths:
       x-required-permissions: [maintenance:manage]
       parameters:
         - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
@@ -129,6 +130,7 @@ paths:
       x-required-permissions: [maintenance:execute]
       parameters:
         - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - $ref: '#/components/parameters/ActivityIdPath'
       responses:
         '200':
@@ -193,6 +195,7 @@ paths:
       x-required-permissions: [maintenance:execute]
       parameters:
         - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - $ref: '#/components/parameters/ActivityIdPath'
       requestBody:
         required: true
@@ -227,6 +230,7 @@ paths:
       x-required-permissions: [maintenance:manage]
       parameters:
         - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - $ref: '#/components/parameters/ActivityIdPath'
       requestBody:
         required: true
@@ -256,6 +260,7 @@ paths:
       x-required-permissions: [maintenance:manage]
       parameters:
         - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - $ref: '#/components/parameters/ActivityIdPath'
       requestBody:
         required: true
@@ -277,6 +282,12 @@ paths:
 
 components:
   parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional key for safely retrying Maintenance mutations (24h TTL; 409 on payload mismatch).
+      schema: { type: string, minLength: 1, maxLength: 255 }
     ActivityIdPath:
       name: activity_id
       in: path

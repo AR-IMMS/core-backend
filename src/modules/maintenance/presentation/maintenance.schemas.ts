@@ -1,5 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
-import { createZodDto } from 'nestjs-zod';
+import { createZodDto, ZodValidationException } from 'nestjs-zod';
 import { z, ZodError } from 'zod';
 
 const activityId = z.string().trim().min(1).max(128);
@@ -90,20 +89,14 @@ export class ReasonMaintenanceDto extends createZodDto(
 export function parseMaintenanceRequest<TSchema extends z.ZodType>(
   schema: TSchema,
   value: unknown,
-  message: string,
+  _message: string,
 ): z.output<TSchema> {
+  void _message;
   try {
     return schema.parse(value);
   } catch (error) {
     if (error instanceof ZodError) {
-      throw new BadRequestException({
-        message,
-        errors: error.issues.map((issue) => ({
-          path: issue.path.join('.'),
-          code: issue.code,
-          message: issue.message,
-        })),
-      });
+      throw new ZodValidationException(error);
     }
     throw error;
   }

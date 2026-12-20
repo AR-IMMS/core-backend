@@ -362,21 +362,21 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
     });
   });
 
-  it('parseIncidentRequest returns field-level Zod errors', () => {
+  it('parseIncidentRequest throws ZodValidationException mapped to RFC Problem Details', () => {
     try {
       parseIncidentRequest(
         submitFeedbackSchema,
         { label: 'invalid-label' },
         'Invalid feedback payload',
       );
-      fail('Expected BadRequestException');
+      fail('Expected ZodValidationException');
     } catch (error: unknown) {
-      const response = (
-        error as { getResponse: () => { message: string; errors: unknown[] } }
-      ).getResponse();
-      expect(response.message).toBe('Invalid feedback payload');
-      expect(Array.isArray(response.errors)).toBe(true);
-      expect(response.errors.length).toBeGreaterThan(0);
+      expect((error as Error).name).toBe('ZodValidationException');
+      const zodErr = (
+        error as { getZodError: () => { issues: unknown[] } }
+      ).getZodError();
+      expect(Array.isArray(zodErr.issues)).toBe(true);
+      expect(zodErr.issues.length).toBeGreaterThan(0);
     }
   });
 });

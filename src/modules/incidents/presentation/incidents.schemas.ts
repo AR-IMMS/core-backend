@@ -1,5 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
-import { createZodDto } from 'nestjs-zod';
+import { createZodDto, ZodValidationException } from 'nestjs-zod';
 import { z, ZodError } from 'zod';
 
 const incidentId = z.string().trim().min(1).max(128);
@@ -140,20 +139,14 @@ export class SubmitFeedbackDto extends createZodDto(submitFeedbackSchema) {}
 export function parseIncidentRequest<TSchema extends z.ZodType>(
   schema: TSchema,
   value: unknown,
-  message: string,
+  _message: string,
 ): z.output<TSchema> {
+  void _message;
   try {
     return schema.parse(value);
   } catch (error) {
     if (error instanceof ZodError) {
-      throw new BadRequestException({
-        message,
-        errors: error.issues.map((issue) => ({
-          path: issue.path.join('.'),
-          code: issue.code,
-          message: issue.message,
-        })),
-      });
+      throw new ZodValidationException(error);
     }
     throw error;
   }
