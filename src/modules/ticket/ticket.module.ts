@@ -8,6 +8,16 @@ import {
 } from '@modules/asset-topology';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import {
+  INCIDENT_TICKET_LINKS_PORT,
+  type IncidentTicketLinksPort,
+} from '@modules/incidents';
+import { IncidentsModule } from '@modules/incidents/incidents.module';
+import {
+  MAINTENANCE_TICKET_LINKS_PORT,
+  type MaintenanceTicketLinksPort,
+} from '@modules/maintenance';
+import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
+import {
   OUTBOX_WRITER_PORT,
   UNIT_OF_WORK_PORT,
   type OutboxWriterPort,
@@ -75,6 +85,8 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
     TicketIdentityModule,
     ZammadUserAccessModule,
     AssetTopologyModule,
+    IncidentsModule,
+    MaintenanceModule,
   ],
   controllers: [
     TicketNotificationsController,
@@ -145,6 +157,21 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
         await store.initialize();
         return store;
       },
+    },
+    {
+      provide: TICKET_WORKFLOW_LINKS_PORT,
+      inject: [INCIDENT_TICKET_LINKS_PORT, MAINTENANCE_TICKET_LINKS_PORT],
+      useFactory: (
+        incidents: IncidentTicketLinksPort,
+        maintenance: MaintenanceTicketLinksPort,
+      ): TicketWorkflowLinksPort => ({
+        confirmedIncident: (actor, incidentId) =>
+          incidents.confirmedIncident(actor, incidentId),
+        reviewedDraft: (actor, draftId, revision) =>
+          incidents.reviewedDraft(actor, draftId, revision),
+        maintenanceActivity: (actor, activityId, ticketId) =>
+          maintenance.maintenanceActivity(actor, activityId, ticketId),
+      }),
     },
     {
       provide: TicketWorkflow,

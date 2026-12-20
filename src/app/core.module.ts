@@ -9,6 +9,7 @@ import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-emai
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
+import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
 import { InvestigationDispatchConsumer } from '@modules/incidents/application/investigation-dispatch.consumer';
 import { IncidentInvestigationIngressService } from '@modules/incidents/presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
@@ -40,6 +41,7 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     IamModule,
     AssetTopologyModule,
     IncidentsModule,
+    MaintenanceModule,
     MonitoringModule,
     AgentManagementModule,
     HttpModule,
