@@ -11,6 +11,7 @@ import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.modu
 import { IncidentsModule } from '@modules/incidents/incidents.module';
 import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
 import { InvestigationDispatchConsumer } from '@modules/incidents/application/investigation-dispatch.consumer';
+import { FeedbackOutboxNatsConsumer } from '@modules/incidents/application/feedback-outbox-nats.consumer';
 import { IncidentInvestigationIngressService } from '@modules/incidents/presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
@@ -53,6 +54,7 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
         AuditEventConsumer,
         UserSetupEmailConsumer,
         InvestigationDispatchConsumer,
+        FeedbackOutboxNatsConsumer,
         FleetRevocationOutboxConsumer,
       ],
       optionalConsumers: [TicketIdentitySyncConsumer],

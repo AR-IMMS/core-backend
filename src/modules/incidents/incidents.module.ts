@@ -10,6 +10,7 @@ import {
 } from './contracts';
 import { CorrelateAlertUseCase } from './application/correlate-alert.use-case';
 import { DeterministicNoOpAdjudicator } from './application/deterministic-noop.adjudicator';
+import { FeedbackOutboxNatsConsumer } from './application/feedback-outbox-nats.consumer';
 import { IncidentEventBusService } from './application/incident-event-bus.service';
 import { IncidentLifecycleUseCases } from './application/incident-lifecycle.use-cases';
 import { InvestigationContextBuilder } from './application/investigation-context.builder';
@@ -92,6 +93,7 @@ import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
     InvestigationDispatchConsumer,
     IncidentInvestigationIngressService,
     IncidentInvestigationWorkflow,
+    FeedbackOutboxNatsConsumer,
     IncidentTicketLinksAdapter,
     {
       provide: INCIDENT_TICKET_LINKS_PORT,
@@ -108,6 +110,7 @@ import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
     InvestigationDispatchConsumer,
     IncidentInvestigationIngressService,
     IncidentInvestigationWorkflow,
+    FeedbackOutboxNatsConsumer,
     SRE_AGENT_DISPATCH_PORT,
     INVESTIGATION_WORKFLOW_SIGNAL_PORT,
     IncidentTicketLinksAdapter,
