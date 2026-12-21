@@ -47,10 +47,11 @@ function isHeartbeatAbsenceAlert(alert: IncidentLinkedAlert): boolean {
   );
 }
 
-function isExplicitHeartbeatRecovery(alert: CorrelatableAlertInput): boolean {
+function isNoDataSyntheticResolve(alert: IncidentLinkedAlert): boolean {
   return (
-    alert.labels['alertname'] !== 'DatasourceNoData' &&
-    alert.labels['heartbeat_restored'] === 'true'
+    alert.labels['alertname'] === 'DatasourceNoData' ||
+    alert.labels['__datasource_no_data__'] === 'true' ||
+    alert.labels['heartbeat_restored'] === 'false'
   );
 }
 
@@ -243,7 +244,9 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
     let recoveryObserved = incident.recoveryObserved;
     let recoveryTriggered = false;
 
-    const hasHeartbeatAbsence = updatedAlerts.some(isHeartbeatAbsenceAlert);
+    const hasUnconfirmedHeartbeatResolve = updatedAlerts.some(
+      (a) => isHeartbeatAbsenceAlert(a) && isNoDataSyntheticResolve(a),
+    );
     if (alert.status === 'firing' && incident.status === 'VERIFYING') {
       recoveryObserved = false;
     } else if (
@@ -252,7 +255,7 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
         incident.status === 'INVESTIGATING' ||
         incident.status === 'REMEDIATING') &&
       allAlertsResolved(updatedAlerts) &&
-      (!hasHeartbeatAbsence || isExplicitHeartbeatRecovery(alert))
+      !hasUnconfirmedHeartbeatResolve
     ) {
       nextStatus = 'VERIFYING';
       recoveryObserved = true;

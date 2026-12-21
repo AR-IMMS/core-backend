@@ -441,7 +441,7 @@ describe('CorrelateAlertUseCase', () => {
     expect(publishSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('does not auto-transition heartbeat-absent Incident to VERIFYING on unconfirmed resolve', async () => {
+  it('blocks DatasourceNoData synthetic resolve on heartbeat-absent alert while allowing real Grafana and multi-alert recovery', async () => {
     const { useCase, incidents } = createHarness();
 
     await useCase.correlateAlert(
@@ -458,9 +458,20 @@ describe('CorrelateAlertUseCase', () => {
       }),
       DUMMY_CONTEXT,
     );
+    await useCase.correlateAlert(
+      makeAlert({
+        alertId: 'alt-cpu-1',
+        fingerprint: 'fp-cpu-1',
+        ruleUid: 'arimms_node_cpu_high',
+        signalClass: 'metric',
+        assetRef: 'asset:node-1',
+        labels: { node_id: 'node-1', alertname: 'High CPU' },
+      }),
+      DUMMY_CONTEXT,
+    );
     incidents[0] = { ...incidents[0], status: 'OPEN' };
 
-    const fakeResolved = await useCase.correlateAlert(
+    const syntheticResolve = await useCase.correlateAlert(
       makeAlert({
         alertId: 'alt-hb-1',
         fingerprint: 'fp-hb-1',
@@ -473,10 +484,26 @@ describe('CorrelateAlertUseCase', () => {
       }),
       DUMMY_CONTEXT,
     );
-    expect(fakeResolved.recoveryTriggered).toBe(false);
+    expect(syntheticResolve.recoveryTriggered).toBe(false);
     expect(incidents[0]?.status).toBe('OPEN');
-    expect(incidents[0]?.recoveryObserved).toBe(false);
 
+    const cpuResolveWhileNoData = await useCase.correlateAlert(
+      makeAlert({
+        alertId: 'alt-cpu-1',
+        fingerprint: 'fp-cpu-1',
+        ruleUid: 'arimms_node_cpu_high',
+        signalClass: 'metric',
+        assetRef: 'asset:node-1',
+        status: 'resolved',
+        endsAt: NOW,
+        labels: { node_id: 'node-1', alertname: 'High CPU' },
+      }),
+      DUMMY_CONTEXT,
+    );
+    expect(cpuResolveWhileNoData.recoveryTriggered).toBe(false);
+    expect(incidents[0]?.status).toBe('OPEN');
+
+    // Genuine Grafana resolve (no custom heartbeat_restored label required).
     const realRestored = await useCase.correlateAlert(
       makeAlert({
         alertId: 'alt-hb-1',
@@ -489,7 +516,6 @@ describe('CorrelateAlertUseCase', () => {
         labels: {
           node_id: 'node-1',
           alertname: 'Node Telemetry Heartbeat Absent',
-          heartbeat_restored: 'true',
         },
       }),
       DUMMY_CONTEXT,

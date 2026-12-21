@@ -37,4 +37,34 @@ describe('TicketMaintenanceLinkConsumer', () => {
       'maint-1',
     );
   });
+
+  it('rethrows transient errors so the outbox relay retries linking', async () => {
+    const linkMaintenanceActivity = jest
+      .fn()
+      .mockRejectedValue(new Error('temporary mongo error'));
+    const workflow = { linkMaintenanceActivity } as unknown as TicketWorkflow;
+    const consumer = new TicketMaintenanceLinkConsumer(workflow);
+
+    await expect(
+      consumer.handle({
+        event_id: 'ev-m2',
+        event_type: MAINTENANCE_ACTIVITY_CREATED_EVENT_TYPE,
+        event_version: MAINTENANCE_ACTIVITY_CREATED_EVENT_VERSION,
+        producer: 'maintenance',
+        occurred_at: '2026-12-21T01:01:00Z',
+        resource: {
+          type: 'maintenance.activity',
+          id: 'maint-2',
+          sequence: 2,
+        },
+        payload: {
+          activity_id: 'maint-2',
+          ticket_id: 77,
+          incident_id: 'inc-55',
+          actor_id: 'op-1',
+        },
+        context: {},
+      }),
+    ).rejects.toThrow('temporary mongo error');
+  });
 });

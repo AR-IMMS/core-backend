@@ -2,9 +2,10 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { INCIDENT_STORE } from '../../application/incident-store.token';
 import type { IncidentStorePort } from '../../application/incident-store.port';
 import { IncidentLifecycleUseCases } from '../../application/incident-lifecycle.use-cases';
+import type { IncidentTicketLinksPort } from '../../contracts/v1/incident-ticket-links.contract';
 
 @Injectable()
-export class IncidentTicketLinksAdapter {
+export class IncidentTicketLinksAdapter implements IncidentTicketLinksPort {
   constructor(
     @Inject(INCIDENT_STORE) private readonly store: IncidentStorePort,
     @Optional()

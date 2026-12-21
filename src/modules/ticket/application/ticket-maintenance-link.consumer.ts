@@ -7,6 +7,8 @@ import {
 import type { EventConsumerPort } from '@platform/events';
 import type { TicketWorkflow } from './ticket-workflow';
 
+const RETRY_DELAYS_MS = [3_000, 6_000, 12_000] as const;
+
 /**
  * Links newly created Maintenance Activities back onto their parent Ticket
  * without introducing a circular module dependency from Maintenance to Ticket.
@@ -21,6 +23,7 @@ export class TicketMaintenanceLinkConsumer implements EventConsumerPort<Maintena
       eventVersion: MAINTENANCE_ACTIVITY_CREATED_EVENT_VERSION,
     },
   ] as const;
+  readonly retryPolicy = { maxAttempts: 4, retryDelaysMs: RETRY_DELAYS_MS };
 
   constructor(private readonly workflow: TicketWorkflow) {}
 
@@ -47,8 +50,9 @@ export class TicketMaintenanceLinkConsumer implements EventConsumerPort<Maintena
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.logger.warn(
-        `Deferred maintenance link activity=${activity_id} ticket=${ticket_id}: ${msg}`,
+        `Maintenance link failed activity=${activity_id} ticket=${ticket_id}; will retry: ${msg}`,
       );
+      throw error;
     }
   }
 }
