@@ -270,12 +270,19 @@ export class AssetWriteController {
         {
           assetId: params.asset_id as never,
           targetState: input.target_state,
+          reason: input.reason,
           source: {
             type: 'manual',
             ...(input.ticket_id ? { ticketId: input.ticket_id } : {}),
           },
         },
-        { type: 'user', id: userId },
+        {
+          type: 'user',
+          id: userId,
+          context: request.requestId
+            ? { request_id: request.requestId }
+            : undefined,
+        },
       );
       const reference = await this.getAsset.execute(params.asset_id as never);
       if (!reference) {

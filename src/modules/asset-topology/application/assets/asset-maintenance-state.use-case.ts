@@ -78,6 +78,9 @@ export class ChangeAssetMaintenanceStateUseCase implements AssetTopologyMaintena
               },
             ]
           : []),
+      ...(request.reason?.trim()
+        ? [{ field: 'reason', after: request.reason.trim() }]
+        : []),
     ];
     await this.outbox.append(
       {

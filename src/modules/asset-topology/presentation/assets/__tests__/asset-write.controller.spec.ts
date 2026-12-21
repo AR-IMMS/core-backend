@@ -92,7 +92,10 @@ describe('AssetWriteController', () => {
       permissions: ['maintenance:manage'],
     });
     const res = await controller.updateMaintenanceState(
-      { user: { userId: 'lead-1', role: 'OPERATOR' } },
+      {
+        user: { userId: 'lead-1', role: 'OPERATOR' },
+        requestId: 'req-unlock-1',
+      },
       { asset_id: 'asset-9' },
       {
         target_state: 'ACTIVE',
@@ -104,9 +107,10 @@ describe('AssetWriteController', () => {
       {
         assetId: 'asset-9',
         targetState: 'ACTIVE',
+        reason: 'Verified safe after abort',
         source: { type: 'manual', ticketId: '42' },
       },
-      { type: 'user', id: 'lead-1' },
+      { type: 'user', id: 'lead-1', context: { request_id: 'req-unlock-1' } },
     );
     expect(res).toMatchObject({
       id: 'asset-9',
