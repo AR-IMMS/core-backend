@@ -19,9 +19,12 @@ import {
   type UnitOfWorkContext,
   type UnitOfWorkPort,
 } from '@platform/events';
-import type {
-  MaintenanceOutcome,
-  MaintenanceStepStatus,
+import {
+  MAINTENANCE_ACTIVITY_CREATED_EVENT_TYPE,
+  MAINTENANCE_ACTIVITY_CREATED_EVENT_VERSION,
+  type MaintenanceActivityCreatedFact,
+  type MaintenanceOutcome,
+  type MaintenanceStepStatus,
 } from '../contracts/v1/maintenance-activity.v1';
 import {
   abortMaintenanceActivity,
@@ -186,6 +189,27 @@ export class MaintenanceActivityUseCases {
           );
         }
 
+        const createdFact: MaintenanceActivityCreatedFact = {
+          event_id: this.generateId(),
+          event_type: MAINTENANCE_ACTIVITY_CREATED_EVENT_TYPE,
+          event_version: MAINTENANCE_ACTIVITY_CREATED_EVENT_VERSION,
+          producer: 'maintenance',
+          occurred_at: currentNow.toISOString(),
+          resource: {
+            type: 'maintenance.activity',
+            id: saved.activityId,
+            sequence: saved.auditSequence,
+          },
+          payload: {
+            activity_id: saved.activityId,
+            ticket_id: saved.ticketId,
+            incident_id: saved.incidentId,
+            actor_id: actor.id,
+          },
+          context: actor.context ?? {},
+        };
+
+        await this.outbox.append(createdFact, context);
         await this.outbox.append(
           this.auditFact(
             saved,

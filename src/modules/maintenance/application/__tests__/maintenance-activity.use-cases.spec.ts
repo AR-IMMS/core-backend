@@ -102,6 +102,13 @@ describe('MaintenanceActivityUseCases', () => {
     expect(
       h.assetMaintenance.requestMaintenanceStateChange,
     ).not.toHaveBeenCalled();
+    expect(
+      h.outbox.append.mock.calls.some(
+        (call) =>
+          (call[0] as { event_type?: string }).event_type ===
+          'maintenance.activity.created',
+      ),
+    ).toBe(true);
   });
 
   it('locks asset on start and unlocks on complete only when no other locking activity remains', async () => {

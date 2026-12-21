@@ -7,6 +7,14 @@ export const INCIDENT_TICKET_LINKS_PORT = Symbol('INCIDENT_TICKET_LINKS_PORT');
  */
 export interface IncidentTicketLinksPort {
   confirmedIncident(actor: string, incidentId: string): Promise<boolean>;
+  /** Returns true for confirmed Incidents including historical VERIFYING/RESOLVED/CLOSED states. */
+  linkedIncidentVisible?(actor: string, incidentId: string): Promise<boolean>;
+  /** Idempotently attaches a created Ticket ID onto the Incident without changing its status. */
+  attachTicket?(
+    incidentId: string,
+    ticketId: number,
+    actor: { readonly type: string; readonly id: string },
+  ): Promise<void>;
   reviewedDraft(
     actor: string,
     draftId: string,

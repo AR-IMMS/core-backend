@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConditionalModule } from '@nestjs/config';
 import { TicketModule } from '@modules/ticket/ticket.module';
 import { TicketIdentitySyncConsumer } from '@modules/ticket/application/ticket-identity-sync.consumer';
+import { TicketMaintenanceLinkConsumer } from '@modules/ticket/application/ticket-maintenance-link.consumer';
 
 import { AuditEventConsumer } from '@modules/audit/application/audit-event.consumer';
 import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-email.consumer';
@@ -57,7 +58,10 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
         FeedbackOutboxNatsConsumer,
         FleetRevocationOutboxConsumer,
       ],
-      optionalConsumers: [TicketIdentitySyncConsumer],
+      optionalConsumers: [
+        TicketIdentitySyncConsumer,
+        TicketMaintenanceLinkConsumer,
+      ],
     }),
     PlatformOrchestrationModule.register({
       imports: [IncidentsModule],

@@ -704,6 +704,44 @@ describe('Ticket business workflow', () => {
     expect(api.confirmedIncident).toHaveBeenCalledWith(actor, 'confirmed-1');
     expect(upstream.create).toHaveBeenCalledTimes(1);
   });
+
+  it('attaches Ticket ID onto Incident and merges live Maintenance links while keeping history visible', async () => {
+    const api: TicketWorkflowLinksPort = {
+      reviewedDraft: jest.fn(async (_actor, _draft, revision) =>
+        revision === 'r1'
+          ? {
+              incidentId: 'inc-hist-1',
+              title: 'Historical link test',
+              description: 'Description',
+              assetIds: [],
+            }
+          : null,
+      ),
+      confirmedIncident: jest.fn(async () => true),
+      linkedIncidentVisible: jest.fn(async () => true),
+      attachTicket: jest.fn(async () => undefined),
+      maintenanceActivity: jest.fn(async (_actor, id) => id === 'maint-live-1'),
+      listMaintenanceActivityIds: jest.fn(async () => ['maint-live-1']),
+    };
+    const { workflow } = setup(api);
+    const created = await workflow.createReviewedDraft(operation(), {
+      draft_id: 'draft-h1',
+      revision: 'r1',
+      priority_id: 2,
+      business_owner_user_id: actor,
+      assignee_user_id: tech,
+    });
+    expect(api.attachTicket).toHaveBeenCalledWith(
+      'inc-hist-1',
+      created.externalTicketId,
+      { type: 'user', id: actor },
+    );
+
+    const links = await workflow.getLinks(actor, created.externalTicketId);
+    expect(api.linkedIncidentVisible).toHaveBeenCalledWith(actor, 'inc-hist-1');
+    expect(links.incidentId).toBe('inc-hist-1');
+    expect(links.maintenanceIds).toEqual(['maint-live-1']);
+  });
 });
 
 describe('Core archive visibility', () => {

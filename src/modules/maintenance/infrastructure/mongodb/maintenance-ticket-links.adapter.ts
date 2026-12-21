@@ -20,4 +20,9 @@ export class MaintenanceTicketLinksAdapter implements MaintenanceTicketLinksPort
     }
     return activity.ticketId === ticketId;
   }
+
+  async listActivityIdsForTicket(ticketId: number): Promise<readonly string[]> {
+    const page = await this.store.list({ ticketId, pageSize: 50 });
+    return [...new Set(page.activities.map((a) => a.activityId))].sort();
+  }
 }

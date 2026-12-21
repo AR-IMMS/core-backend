@@ -837,6 +837,38 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     );
   }
 
+  async attachTicket(
+    incidentId: string,
+    ticketId: number,
+    actor: { readonly type: string; readonly id: string },
+  ): Promise<void> {
+    await this.unitOfWork.run(async (context) => {
+      const current = await this.requireIncident(incidentId, context);
+      if (current.ticketId === ticketId) {
+        return;
+      }
+      const currentNow = this.now();
+      const saved = await this.store.saveIncident(
+        {
+          ...current,
+          ticketId,
+          updatedAt: currentNow,
+        },
+        context,
+      );
+      await this.outbox.append(
+        this.auditFact(
+          saved,
+          actor,
+          'incidents.incident.ticket_linked',
+          [{ field: 'ticket_id', before: current.ticketId, after: ticketId }],
+          currentNow,
+        ),
+        context,
+      );
+    });
+  }
+
   async markRemediating(
     incidentId: string,
     activityId: string,
