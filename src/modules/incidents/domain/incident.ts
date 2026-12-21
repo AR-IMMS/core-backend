@@ -83,12 +83,33 @@ export interface InvestigationCost {
 
 export type InvestigationBriefStatus = 'ok' | 'degraded' | 'abstain';
 
+export interface InvestigationTimelineItem {
+  readonly asset_ref: string;
+  readonly signal_type: 'metric' | 'log' | 'trace' | 'event';
+  readonly signal_name: string;
+  readonly onset_at: string;
+  readonly score: number;
+  readonly deviation: string;
+}
+
+export interface InvestigationCitation {
+  readonly doc_id: string;
+  readonly title?: string | null;
+  readonly source_uri?: string | null;
+  readonly score?: number | null;
+}
+
 export interface InvestigationReportRecord {
   readonly investigation_id: string;
   readonly model: string;
   readonly graph_version: string | null;
   readonly status?: InvestigationBriefStatus;
   readonly snapshot_id?: string | null;
+  readonly onset_at?: string | null;
+  readonly timeline?: readonly InvestigationTimelineItem[];
+  readonly rag_abstained?: boolean;
+  readonly abstain_reason?: string | null;
+  readonly citations?: readonly InvestigationCitation[];
   readonly summary?: string | null;
   readonly worklog_draft?: string | null;
   readonly release_id?: string | null;

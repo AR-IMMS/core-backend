@@ -46,6 +46,33 @@ export const submitInvestigationSchema = z.strictObject({
   graph_version: z.string().trim().min(1).max(128).nullable().default(null),
   status: z.enum(['ok', 'degraded', 'abstain']).optional(),
   snapshot_id: z.string().trim().min(1).max(200).nullable().optional(),
+  onset_at: z.string().trim().min(1).max(64).nullable().optional(),
+  timeline: z
+    .array(
+      z.strictObject({
+        asset_ref: z.string().trim().min(1).max(256),
+        signal_type: z.enum(['metric', 'log', 'trace', 'event']),
+        signal_name: z.string().trim().min(1).max(200),
+        onset_at: z.string().trim().min(1).max(64),
+        score: z.number().min(0).max(1),
+        deviation: z.string().max(500),
+      }),
+    )
+    .max(50)
+    .optional(),
+  rag_abstained: z.boolean().optional(),
+  abstain_reason: z.string().trim().max(500).nullable().optional(),
+  citations: z
+    .array(
+      z.strictObject({
+        doc_id: z.string().trim().min(1).max(256),
+        title: z.string().trim().max(300).nullable().optional(),
+        source_uri: z.string().trim().max(512).nullable().optional(),
+        score: z.number().nullable().optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
   summary: z.string().trim().max(4000).nullable().optional(),
   worklog_draft: z.string().trim().max(8000).nullable().optional(),
   release_id: z.string().trim().min(1).max(200).nullable().optional(),

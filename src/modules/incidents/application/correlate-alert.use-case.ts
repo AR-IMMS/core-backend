@@ -40,6 +40,20 @@ import {
 const DEFAULT_CORRELATION_WINDOW_SECONDS = 300;
 const MAX_GRAPH_DISTANCE_HOPS = 2;
 
+function isHeartbeatAbsenceAlert(alert: IncidentLinkedAlert): boolean {
+  return (
+    alert.signalClass === 'availability' ||
+    alert.ruleUid === 'arimms_node_heartbeat_absent'
+  );
+}
+
+function isExplicitHeartbeatRecovery(alert: CorrelatableAlertInput): boolean {
+  return (
+    alert.labels['alertname'] !== 'DatasourceNoData' &&
+    alert.labels['heartbeat_restored'] === 'true'
+  );
+}
+
 @Injectable()
 export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
   constructor(
@@ -229,6 +243,7 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
     let recoveryObserved = incident.recoveryObserved;
     let recoveryTriggered = false;
 
+    const hasHeartbeatAbsence = updatedAlerts.some(isHeartbeatAbsenceAlert);
     if (alert.status === 'firing' && incident.status === 'VERIFYING') {
       recoveryObserved = false;
     } else if (
@@ -236,7 +251,8 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
       (incident.status === 'OPEN' ||
         incident.status === 'INVESTIGATING' ||
         incident.status === 'REMEDIATING') &&
-      allAlertsResolved(updatedAlerts)
+      allAlertsResolved(updatedAlerts) &&
+      (!hasHeartbeatAbsence || isExplicitHeartbeatRecovery(alert))
     ) {
       nextStatus = 'VERIFYING';
       recoveryObserved = true;

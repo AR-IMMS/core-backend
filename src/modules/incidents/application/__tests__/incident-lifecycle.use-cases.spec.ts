@@ -11,6 +11,7 @@ import { IncidentStateConflictError } from '../../domain/incident.errors';
 import {
   parseIncidentRequest,
   submitFeedbackSchema,
+  submitInvestigationSchema,
 } from '../../presentation/incidents.schemas';
 import { IncidentEventBusService } from '../incident-event-bus.service';
 import { IncidentLifecycleUseCases } from '../incident-lifecycle.use-cases';
@@ -360,6 +361,69 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
       notes: 'Confirmed on site',
       submitted_at: '2026-12-12T10:01:00.000Z',
     });
+  });
+
+  it('submitInvestigation validates and persists onset_at, timeline, rag_abstained, and citations', async () => {
+    const deps = makeDeps(false);
+    await deps.useCases.confirmIncident('inc-101', undefined, undefined, {
+      type: 'user',
+      id: 'op-1',
+    });
+    const parsed = parseIncidentRequest(
+      submitInvestigationSchema,
+      {
+        investigation_id: 'inv-detail-1',
+        model: 'gemini-2.5-flash',
+        graph_version: 'g-1',
+        status: 'ok',
+        snapshot_id: 'snap-1',
+        onset_at: '2026-12-12T09:59:10Z',
+        timeline: [
+          {
+            asset_ref: 'asset:node-1',
+            signal_type: 'metric',
+            signal_name: 'cpu.util',
+            onset_at: '2026-12-12T09:59:10Z',
+            score: 0.9,
+            deviation: 'z=6.10',
+          },
+        ],
+        rag_abstained: true,
+        abstain_reason: 'No matching runbook found',
+        citations: [
+          {
+            doc_id: 'rb-cpu-1',
+            title: 'High CPU',
+            source_uri: 'docs/rb-cpu-1.md',
+            score: 0.88,
+          },
+        ],
+        summary: 'CPU spike detected without matching runbook.',
+        hypotheses: [],
+        missing_data: [],
+        checklist_draft: [],
+        cost: {
+          tool_calls: 2,
+          prompt_tokens: 0,
+          completion_tokens: 0,
+          wall_clock_ms: 150,
+        },
+        generated_at: '2026-12-12T10:01:00Z',
+      },
+      'Invalid investigation payload',
+    );
+    const detail = await deps.useCases.submitInvestigation('inc-101', parsed, {
+      type: 'service',
+      id: 'sre-agent',
+    });
+    const stored = (detail.investigations as Array<Record<string, unknown>>)[0];
+    expect(stored.onset_at).toBe('2026-12-12T09:59:10Z');
+    expect(stored.rag_abstained).toBe(true);
+    expect(stored.abstain_reason).toBe('No matching runbook found');
+    expect((stored.timeline as Array<unknown>).length).toBe(1);
+    expect((stored.citations as Array<{ doc_id: string }>)[0].doc_id).toBe(
+      'rb-cpu-1',
+    );
   });
 
   it('parseIncidentRequest throws ZodValidationException mapped to RFC Problem Details', () => {

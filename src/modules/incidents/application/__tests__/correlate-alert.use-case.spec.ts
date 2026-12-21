@@ -440,4 +440,62 @@ describe('CorrelateAlertUseCase', () => {
     useCase.publishCommittedEvents(result.pendingEvents ?? []);
     expect(publishSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('does not auto-transition heartbeat-absent Incident to VERIFYING on unconfirmed resolve', async () => {
+    const { useCase, incidents } = createHarness();
+
+    await useCase.correlateAlert(
+      makeAlert({
+        alertId: 'alt-hb-1',
+        fingerprint: 'fp-hb-1',
+        ruleUid: 'arimms_node_heartbeat_absent',
+        signalClass: 'availability',
+        assetRef: 'asset:node-1',
+        labels: {
+          node_id: 'node-1',
+          alertname: 'Node Telemetry Heartbeat Absent',
+        },
+      }),
+      DUMMY_CONTEXT,
+    );
+    incidents[0] = { ...incidents[0], status: 'OPEN' };
+
+    const fakeResolved = await useCase.correlateAlert(
+      makeAlert({
+        alertId: 'alt-hb-1',
+        fingerprint: 'fp-hb-1',
+        ruleUid: 'arimms_node_heartbeat_absent',
+        signalClass: 'availability',
+        assetRef: 'asset:node-1',
+        status: 'resolved',
+        endsAt: NOW,
+        labels: { node_id: 'node-1', alertname: 'DatasourceNoData' },
+      }),
+      DUMMY_CONTEXT,
+    );
+    expect(fakeResolved.recoveryTriggered).toBe(false);
+    expect(incidents[0]?.status).toBe('OPEN');
+    expect(incidents[0]?.recoveryObserved).toBe(false);
+
+    const realRestored = await useCase.correlateAlert(
+      makeAlert({
+        alertId: 'alt-hb-1',
+        fingerprint: 'fp-hb-1',
+        ruleUid: 'arimms_node_heartbeat_absent',
+        signalClass: 'availability',
+        assetRef: 'asset:node-1',
+        status: 'resolved',
+        endsAt: NOW,
+        labels: {
+          node_id: 'node-1',
+          alertname: 'Node Telemetry Heartbeat Absent',
+          heartbeat_restored: 'true',
+        },
+      }),
+      DUMMY_CONTEXT,
+    );
+    expect(realRestored.recoveryTriggered).toBe(true);
+    expect(incidents[0]?.status).toBe('VERIFYING');
+    expect(incidents[0]?.recoveryObserved).toBe(true);
+  });
 });
