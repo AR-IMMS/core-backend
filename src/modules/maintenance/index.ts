@@ -1,2 +1,6 @@
-export { MAINTENANCE_TICKET_LINKS_PORT } from './contracts';
+export {
+  MAINTENANCE_ACTIVITY_CREATED_EVENT_TYPE,
+  MAINTENANCE_ACTIVITY_CREATED_EVENT_VERSION,
+  MAINTENANCE_TICKET_LINKS_PORT,
+} from './contracts';
 export type * from './contracts';

@@ -491,6 +491,8 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         const effectiveSteps = input.effective_steps ?? [];
         const verifiedByEngineer = input.verified_by_engineer ?? false;
         const notes = input.notes ?? null;
+        const { assetType, service } =
+          await this.resolveFeedbackAssetContext(current);
 
         const feedbackFact: IncidentFeedbackSubmittedFact = {
           event_id: eventId,
@@ -510,6 +512,8 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
             confirmed_root_cause: confirmedRootCause,
             effective_steps: effectiveSteps,
             verified_by_engineer: verifiedByEngineer,
+            asset_type: assetType,
+            service,
             notes,
             submitted_at: submittedAt,
           },
@@ -1006,6 +1010,50 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       throw new IncidentNotFoundError(incidentId);
     }
     return found;
+  }
+
+  private async resolveFeedbackAssetContext(
+    incident: IncidentRecord,
+  ): Promise<{ assetType: string; service: string | null }> {
+    const primaryRef = incident.rootAssetRef ?? incident.assetRefs[0] ?? null;
+    const alertService =
+      incident.alerts
+        .map((a) => a.labels['service_name'] ?? a.labels['service'] ?? null)
+        .find((s): s is string => Boolean(s && s.trim())) ?? null;
+
+    if (primaryRef) {
+      try {
+        const snapshot = await this.assetGraph.getSnapshot(
+          incident.siteId ? { site_id: incident.siteId } : undefined,
+        );
+        const node = snapshot?.nodes.find((n) => n.ref === primaryRef);
+        if (node) {
+          const rawType = (node.asset_type ?? node.kind).toUpperCase();
+          const normalized = rawType === 'ASSET' ? 'NODE' : rawType;
+          const nodeService =
+            node.labels['service_name'] ?? node.labels['service'] ?? null;
+          return {
+            assetType: normalized,
+            service: nodeService ?? alertService,
+          };
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Asset graph lookup skipped for feedback incident=${incident.incidentId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    const refLower = (primaryRef ?? '').toLowerCase();
+    const prefix = refLower.split(':', 1)[0];
+    let inferred = 'NODE';
+    if (prefix === 'workload') inferred = 'WORKLOAD';
+    else if (prefix === 'rack') inferred = 'RACK';
+    else if (prefix === 'room') inferred = 'ROOM';
+    else if (prefix === 'site') inferred = 'SITE';
+    else if (refLower.includes('crac') || refLower.includes('cool'))
+      inferred = 'COOLING';
+    return { assetType: inferred, service: alertService };
   }
 
   private async computeBlastRefs(

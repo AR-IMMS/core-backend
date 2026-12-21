@@ -26,6 +26,8 @@ export interface IncidentFeedbackSubmittedPayload {
   readonly confirmed_root_cause: string | null;
   readonly effective_steps: readonly string[];
   readonly verified_by_engineer: boolean;
+  readonly asset_type?: string | null;
+  readonly service?: string | null;
   readonly notes: string | null;
   readonly submitted_at: string;
 }

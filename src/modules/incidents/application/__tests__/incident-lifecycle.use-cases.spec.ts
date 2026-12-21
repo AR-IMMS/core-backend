@@ -108,7 +108,7 @@ function makeDeps(
     config,
     signalPort,
   );
-  return { useCases, store, outbox, eventBus };
+  return { useCases, store, assetGraph, outbox, eventBus };
 }
 
 describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
@@ -358,8 +358,48 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
       confirmed_root_cause: 'CRAC-01 compressor trip',
       effective_steps: ['Switch to backup cooling unit'],
       verified_by_engineer: true,
+      asset_type: 'WORKLOAD',
       notes: 'Confirmed on site',
       submitted_at: '2026-12-12T10:01:00.000Z',
+    });
+  });
+
+  it('submitFeedback resolves asset_type and service from asset graph snapshot when available', async () => {
+    const deps = makeDeps(false);
+    deps.assetGraph.getSnapshot.mockResolvedValueOnce({
+      graph_version: 'g-fb',
+      generated_at: '2026-12-12T10:00:00Z',
+      node_count: 1,
+      edge_count: 0,
+      nodes: [
+        {
+          ref: 'workload:edge-gateway',
+          kind: 'workload',
+          id: 'edge-gateway',
+          name: 'Edge Gateway',
+          status: 'ACTIVE',
+          asset_type: 'WORKLOAD',
+          labels: { service_name: 'edge-gw' },
+        },
+      ],
+      edges: [],
+    });
+    await deps.useCases.submitFeedback(
+      'inc-101',
+      {
+        label: 'accurate',
+        confirmed_root_cause: 'Connection pool saturation',
+        verified_by_engineer: true,
+      },
+      'idem-fb-graph',
+      { type: 'user', id: 'op-1' },
+    );
+    const feedbackCall = deps.outbox.append.mock.calls.find(
+      (call) => call[0].event_type === INCIDENT_FEEDBACK_SUBMITTED_EVENT_TYPE,
+    );
+    expect(feedbackCall![0].payload).toMatchObject({
+      asset_type: 'WORKLOAD',
+      service: 'edge-gw',
     });
   });
 
