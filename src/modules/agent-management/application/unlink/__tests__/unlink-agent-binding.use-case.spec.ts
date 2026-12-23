@@ -154,4 +154,74 @@ describe('UnlinkAgentBindingUseCase', () => {
       ctx,
     );
   });
+
+  test('executeByBindingId invokes best-effort sync Fleet revocation after commit and tolerates failure', async () => {
+    const order: string[] = [];
+    const fleetRevocations = {
+      revokeAgent: jest.fn(() => {
+        order.push('sync_revoke');
+        return Promise.resolve();
+      }),
+    };
+    const onSyncRevokeError = jest.fn();
+    const uow = {
+      run: jest.fn(async (work: (c: UnitOfWorkContext) => Promise<unknown>) => {
+        const res = await work(ctx);
+        order.push('tx_commit');
+        return res;
+      }),
+    };
+    const syncUseCase = new UnlinkAgentBindingUseCase(
+      bindings,
+      uow as unknown as UnitOfWorkPort,
+      outbox,
+      () => new Date('2026-12-13T00:00:00.000Z'),
+      () => `evt-${++seq}`,
+      assetAgentProjection,
+      fleetRevocations,
+      2_500,
+      onSyncRevokeError,
+    );
+
+    bindings.findByBindingId.mockResolvedValueOnce(activeBinding);
+    await syncUseCase.executeByBindingId('fleet:inv-1', {
+      actorId: 'admin-1',
+      requestId: 'req-sync-ok',
+    });
+    expect(order).toEqual(['tx_commit', 'sync_revoke']);
+    expect(fleetRevocations.revokeAgent).toHaveBeenCalledWith({
+      agentId: activeBinding.installationId,
+      enrollmentId: activeBinding.fleetBindingId,
+      nodeId: 'node-1',
+      reason: 'MANUAL_UNLINK',
+      actor: { actorId: 'admin-1', requestId: 'req-sync-ok' },
+      timeoutMs: 2_500,
+      retryable: false,
+    });
+    expect(onSyncRevokeError).not.toHaveBeenCalled();
+
+    // Already-revoked binding does not trigger sync revocation.
+    fleetRevocations.revokeAgent.mockClear();
+    bindings.findByBindingId.mockResolvedValueOnce({
+      ...activeBinding,
+      status: 'revoked',
+    });
+    await syncUseCase.executeByBindingId('fleet:inv-1', {
+      actorId: 'admin-1',
+      requestId: 'req-already',
+    });
+    expect(fleetRevocations.revokeAgent).not.toHaveBeenCalled();
+
+    // Transient sync revocation error is swallowed because outbox event is already committed.
+    const syncErr = new Error('timeout');
+    fleetRevocations.revokeAgent.mockRejectedValueOnce(syncErr);
+    bindings.findByBindingId.mockResolvedValueOnce(activeBinding);
+    await expect(
+      syncUseCase.executeByBindingId('fleet:inv-1', {
+        actorId: 'admin-1',
+        requestId: 'req-sync-fail',
+      }),
+    ).resolves.toBeUndefined();
+    expect(onSyncRevokeError).toHaveBeenCalledWith(activeBinding, syncErr);
+  });
 });
