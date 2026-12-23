@@ -22,6 +22,135 @@ import { Timestamp } from '../../../google/protobuf/timestamp';
 
 export const protobufPackage = 'arimms.fleet.v1';
 
+export enum ConnectivityStatus {
+  CONNECTIVITY_STATUS_UNSPECIFIED = 0,
+  CONNECTIVITY_STATUS_ONLINE = 1,
+  CONNECTIVITY_STATUS_OFFLINE = 2,
+  UNRECOGNIZED = -1,
+}
+
+export function connectivityStatusFromJSON(object: any): ConnectivityStatus {
+  switch (object) {
+    case 0:
+    case 'CONNECTIVITY_STATUS_UNSPECIFIED':
+      return ConnectivityStatus.CONNECTIVITY_STATUS_UNSPECIFIED;
+    case 1:
+    case 'CONNECTIVITY_STATUS_ONLINE':
+      return ConnectivityStatus.CONNECTIVITY_STATUS_ONLINE;
+    case 2:
+    case 'CONNECTIVITY_STATUS_OFFLINE':
+      return ConnectivityStatus.CONNECTIVITY_STATUS_OFFLINE;
+    case -1:
+    case 'UNRECOGNIZED':
+    default:
+      return ConnectivityStatus.UNRECOGNIZED;
+  }
+}
+
+export function connectivityStatusToJSON(object: ConnectivityStatus): string {
+  switch (object) {
+    case ConnectivityStatus.CONNECTIVITY_STATUS_UNSPECIFIED:
+      return 'CONNECTIVITY_STATUS_UNSPECIFIED';
+    case ConnectivityStatus.CONNECTIVITY_STATUS_ONLINE:
+      return 'CONNECTIVITY_STATUS_ONLINE';
+    case ConnectivityStatus.CONNECTIVITY_STATUS_OFFLINE:
+      return 'CONNECTIVITY_STATUS_OFFLINE';
+    case ConnectivityStatus.UNRECOGNIZED:
+    default:
+      return 'UNRECOGNIZED';
+  }
+}
+
+export enum ManagedByStatus {
+  MANAGED_BY_STATUS_UNSPECIFIED = 0,
+  MANAGED_BY_STATUS_MANUAL = 1,
+  MANAGED_BY_STATUS_POLICY = 2,
+  UNRECOGNIZED = -1,
+}
+
+export function managedByStatusFromJSON(object: any): ManagedByStatus {
+  switch (object) {
+    case 0:
+    case 'MANAGED_BY_STATUS_UNSPECIFIED':
+      return ManagedByStatus.MANAGED_BY_STATUS_UNSPECIFIED;
+    case 1:
+    case 'MANAGED_BY_STATUS_MANUAL':
+      return ManagedByStatus.MANAGED_BY_STATUS_MANUAL;
+    case 2:
+    case 'MANAGED_BY_STATUS_POLICY':
+      return ManagedByStatus.MANAGED_BY_STATUS_POLICY;
+    case -1:
+    case 'UNRECOGNIZED':
+    default:
+      return ManagedByStatus.UNRECOGNIZED;
+  }
+}
+
+export function managedByStatusToJSON(object: ManagedByStatus): string {
+  switch (object) {
+    case ManagedByStatus.MANAGED_BY_STATUS_UNSPECIFIED:
+      return 'MANAGED_BY_STATUS_UNSPECIFIED';
+    case ManagedByStatus.MANAGED_BY_STATUS_MANUAL:
+      return 'MANAGED_BY_STATUS_MANUAL';
+    case ManagedByStatus.MANAGED_BY_STATUS_POLICY:
+      return 'MANAGED_BY_STATUS_POLICY';
+    case ManagedByStatus.UNRECOGNIZED:
+    default:
+      return 'UNRECOGNIZED';
+  }
+}
+
+export enum ConfigState {
+  CONFIG_STATE_UNSPECIFIED = 0,
+  CONFIG_STATE_UNASSIGNED = 1,
+  CONFIG_STATE_PENDING = 2,
+  CONFIG_STATE_CONVERGED = 3,
+  CONFIG_STATE_ERROR = 4,
+  UNRECOGNIZED = -1,
+}
+
+export function configStateFromJSON(object: any): ConfigState {
+  switch (object) {
+    case 0:
+    case 'CONFIG_STATE_UNSPECIFIED':
+      return ConfigState.CONFIG_STATE_UNSPECIFIED;
+    case 1:
+    case 'CONFIG_STATE_UNASSIGNED':
+      return ConfigState.CONFIG_STATE_UNASSIGNED;
+    case 2:
+    case 'CONFIG_STATE_PENDING':
+      return ConfigState.CONFIG_STATE_PENDING;
+    case 3:
+    case 'CONFIG_STATE_CONVERGED':
+      return ConfigState.CONFIG_STATE_CONVERGED;
+    case 4:
+    case 'CONFIG_STATE_ERROR':
+      return ConfigState.CONFIG_STATE_ERROR;
+    case -1:
+    case 'UNRECOGNIZED':
+    default:
+      return ConfigState.UNRECOGNIZED;
+  }
+}
+
+export function configStateToJSON(object: ConfigState): string {
+  switch (object) {
+    case ConfigState.CONFIG_STATE_UNSPECIFIED:
+      return 'CONFIG_STATE_UNSPECIFIED';
+    case ConfigState.CONFIG_STATE_UNASSIGNED:
+      return 'CONFIG_STATE_UNASSIGNED';
+    case ConfigState.CONFIG_STATE_PENDING:
+      return 'CONFIG_STATE_PENDING';
+    case ConfigState.CONFIG_STATE_CONVERGED:
+      return 'CONFIG_STATE_CONVERGED';
+    case ConfigState.CONFIG_STATE_ERROR:
+      return 'CONFIG_STATE_ERROR';
+    case ConfigState.UNRECOGNIZED:
+    default:
+      return 'UNRECOGNIZED';
+  }
+}
+
 /** Public operation vocabulary; stored REDEEMED maps to EXCHANGED. */
 export enum EnrollmentOperationStatus {
   ENROLLMENT_OPERATION_STATUS_UNSPECIFIED = 0,
@@ -167,6 +296,34 @@ export interface CancelInvitationRequest {
  */
 export interface CancelInvitationResponse {}
 
+export interface ListInvitationsRequest {
+  /** Exclusive Invitation ID cursor from the previous page; omit for first page. */
+  cursor?: string | undefined;
+  /** Absent defaults to 20; allowed 1..50. */
+  limit?: number | undefined;
+  /** Absent means all statuses. */
+  status?: EnrollmentOperationStatus | undefined;
+  /** Filters invitations associated with a Node. */
+  nodeId?: string | undefined;
+}
+
+export interface InvitationSummary {
+  invitationId: string;
+  nodeId: string;
+  status: EnrollmentOperationStatus;
+  expiresAt?: Date | undefined;
+  targetAgentId?: string | undefined;
+  agentId?: string | undefined;
+  enrollmentId?: string | undefined;
+  createdBy: string;
+  createdAt?: Date | undefined;
+}
+
+export interface ListInvitationsResponse {
+  items: InvitationSummary[];
+  nextCursor?: string | undefined;
+}
+
 export interface GetAgentRequest {
   /** Canonical lowercase UUID, stable across authorized re-enrollment. */
   agentId: string;
@@ -174,6 +331,11 @@ export interface GetAgentRequest {
 
 export interface GetAgentResponse {
   agent?: AgentView | undefined;
+}
+
+export interface AgentPolicyRef {
+  id: string;
+  name: string;
 }
 
 export interface AgentView {
@@ -186,6 +348,18 @@ export interface AgentView {
   /** Node associated with the representative enrollment, if any. */
   nodeId?: string | undefined;
   trustStatus: TrustStatus;
+  connectivity?: ConnectivityStatus | undefined;
+  os?: string | undefined;
+  env?: string | undefined;
+  hostname?: string | undefined;
+  primaryIp?: string | undefined;
+  managedBy?: ManagedByStatus | undefined;
+  lastSeenAt?: Date | undefined;
+  configState?: ConfigState | undefined;
+  collectorVersion?: string | undefined;
+  startedAt?: Date | undefined;
+  osVersion?: string | undefined;
+  policy?: AgentPolicyRef | undefined;
 }
 
 export interface ListAgentsRequest {
@@ -197,6 +371,15 @@ export interface ListAgentsRequest {
   nodeId?: string | undefined;
   /** Absent means all trust states. Only ACTIVE and REVOKED are valid filters. */
   trustStatus?: TrustStatus | undefined;
+  /** Case-insensitive substring filter over agent_id, hostname, primary_ip, and ip_addresses. */
+  search?: string | undefined;
+  connectivity?: ConnectivityStatus | undefined;
+  os?: string | undefined;
+  env?: string | undefined;
+  managedBy?: ManagedByStatus | undefined;
+  /** Additional Node IDs matched by Core Asset name search; combined via OR with `search`. */
+  searchNodeIds: string[];
+  configState?: ConfigState | undefined;
 }
 
 export interface ListAgentsResponse {
@@ -254,6 +437,7 @@ export interface LifecycleSummary {
   activeNodes: string;
   recentlyEnrolled24h: string;
   byTrustStatus?: TrustStatusCounts | undefined;
+  pendingInvitations: string;
 }
 
 export interface ConnectivitySummary {
@@ -702,6 +886,460 @@ export const CancelInvitationResponse: MessageFns<CancelInvitationResponse> = {
   },
 };
 
+function createBaseListInvitationsRequest(): ListInvitationsRequest {
+  return {
+    cursor: undefined,
+    limit: undefined,
+    status: undefined,
+    nodeId: undefined,
+  };
+}
+
+export const ListInvitationsRequest: MessageFns<ListInvitationsRequest> = {
+  encode(
+    message: ListInvitationsRequest,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.cursor !== undefined) {
+      writer.uint32(10).string(message.cursor);
+    }
+    if (message.limit !== undefined) {
+      writer.uint32(16).uint32(message.limit);
+    }
+    if (message.status !== undefined) {
+      writer.uint32(24).int32(message.status);
+    }
+    if (message.nodeId !== undefined) {
+      writer.uint32(34).string(message.nodeId);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ListInvitationsRequest {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListInvitationsRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.cursor = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.limit = reader.uint32();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.status = reader.int32() as any;
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.nodeId = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ListInvitationsRequest {
+    return {
+      cursor: isSet(object.cursor)
+        ? globalThis.String(object.cursor)
+        : undefined,
+      limit: isSet(object.limit) ? globalThis.Number(object.limit) : undefined,
+      status: isSet(object.status)
+        ? enrollmentOperationStatusFromJSON(object.status)
+        : undefined,
+      nodeId: isSet(object.nodeId)
+        ? globalThis.String(object.nodeId)
+        : undefined,
+    };
+  },
+
+  toJSON(message: ListInvitationsRequest): unknown {
+    const obj: any = {};
+    if (message.cursor !== undefined) {
+      obj.cursor = message.cursor;
+    }
+    if (message.limit !== undefined) {
+      obj.limit = Math.round(message.limit);
+    }
+    if (message.status !== undefined) {
+      obj.status = enrollmentOperationStatusToJSON(message.status);
+    }
+    if (message.nodeId !== undefined) {
+      obj.nodeId = message.nodeId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListInvitationsRequest>, I>>(
+    base?: I,
+  ): ListInvitationsRequest {
+    return ListInvitationsRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListInvitationsRequest>, I>>(
+    object: I,
+  ): ListInvitationsRequest {
+    const message = createBaseListInvitationsRequest();
+    message.cursor = object.cursor ?? undefined;
+    message.limit = object.limit ?? undefined;
+    message.status = object.status ?? undefined;
+    message.nodeId = object.nodeId ?? undefined;
+    return message;
+  },
+};
+
+function createBaseInvitationSummary(): InvitationSummary {
+  return {
+    invitationId: '',
+    nodeId: '',
+    status: 0,
+    expiresAt: undefined,
+    targetAgentId: undefined,
+    agentId: undefined,
+    enrollmentId: undefined,
+    createdBy: '',
+    createdAt: undefined,
+  };
+}
+
+export const InvitationSummary: MessageFns<InvitationSummary> = {
+  encode(
+    message: InvitationSummary,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.invitationId !== '') {
+      writer.uint32(10).string(message.invitationId);
+    }
+    if (message.nodeId !== '') {
+      writer.uint32(18).string(message.nodeId);
+    }
+    if (message.status !== 0) {
+      writer.uint32(24).int32(message.status);
+    }
+    if (message.expiresAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.expiresAt),
+        writer.uint32(34).fork(),
+      ).join();
+    }
+    if (message.targetAgentId !== undefined) {
+      writer.uint32(42).string(message.targetAgentId);
+    }
+    if (message.agentId !== undefined) {
+      writer.uint32(50).string(message.agentId);
+    }
+    if (message.enrollmentId !== undefined) {
+      writer.uint32(58).string(message.enrollmentId);
+    }
+    if (message.createdBy !== '') {
+      writer.uint32(66).string(message.createdBy);
+    }
+    if (message.createdAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.createdAt),
+        writer.uint32(74).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): InvitationSummary {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseInvitationSummary();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.invitationId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.nodeId = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.status = reader.int32() as any;
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.expiresAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.targetAgentId = reader.string();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.agentId = reader.string();
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.enrollmentId = reader.string();
+          continue;
+        }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.createdBy = reader.string();
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.createdAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): InvitationSummary {
+    return {
+      invitationId: isSet(object.invitationId)
+        ? globalThis.String(object.invitationId)
+        : '',
+      nodeId: isSet(object.nodeId) ? globalThis.String(object.nodeId) : '',
+      status: isSet(object.status)
+        ? enrollmentOperationStatusFromJSON(object.status)
+        : 0,
+      expiresAt: isSet(object.expiresAt)
+        ? fromJsonTimestamp(object.expiresAt)
+        : undefined,
+      targetAgentId: isSet(object.targetAgentId)
+        ? globalThis.String(object.targetAgentId)
+        : undefined,
+      agentId: isSet(object.agentId)
+        ? globalThis.String(object.agentId)
+        : undefined,
+      enrollmentId: isSet(object.enrollmentId)
+        ? globalThis.String(object.enrollmentId)
+        : undefined,
+      createdBy: isSet(object.createdBy)
+        ? globalThis.String(object.createdBy)
+        : '',
+      createdAt: isSet(object.createdAt)
+        ? fromJsonTimestamp(object.createdAt)
+        : undefined,
+    };
+  },
+
+  toJSON(message: InvitationSummary): unknown {
+    const obj: any = {};
+    if (message.invitationId !== '') {
+      obj.invitationId = message.invitationId;
+    }
+    if (message.nodeId !== '') {
+      obj.nodeId = message.nodeId;
+    }
+    if (message.status !== 0) {
+      obj.status = enrollmentOperationStatusToJSON(message.status);
+    }
+    if (message.expiresAt !== undefined) {
+      obj.expiresAt = message.expiresAt.toISOString();
+    }
+    if (message.targetAgentId !== undefined) {
+      obj.targetAgentId = message.targetAgentId;
+    }
+    if (message.agentId !== undefined) {
+      obj.agentId = message.agentId;
+    }
+    if (message.enrollmentId !== undefined) {
+      obj.enrollmentId = message.enrollmentId;
+    }
+    if (message.createdBy !== '') {
+      obj.createdBy = message.createdBy;
+    }
+    if (message.createdAt !== undefined) {
+      obj.createdAt = message.createdAt.toISOString();
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<InvitationSummary>, I>>(
+    base?: I,
+  ): InvitationSummary {
+    return InvitationSummary.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<InvitationSummary>, I>>(
+    object: I,
+  ): InvitationSummary {
+    const message = createBaseInvitationSummary();
+    message.invitationId = object.invitationId ?? '';
+    message.nodeId = object.nodeId ?? '';
+    message.status = object.status ?? 0;
+    message.expiresAt = object.expiresAt ?? undefined;
+    message.targetAgentId = object.targetAgentId ?? undefined;
+    message.agentId = object.agentId ?? undefined;
+    message.enrollmentId = object.enrollmentId ?? undefined;
+    message.createdBy = object.createdBy ?? '';
+    message.createdAt = object.createdAt ?? undefined;
+    return message;
+  },
+};
+
+function createBaseListInvitationsResponse(): ListInvitationsResponse {
+  return { items: [], nextCursor: undefined };
+}
+
+export const ListInvitationsResponse: MessageFns<ListInvitationsResponse> = {
+  encode(
+    message: ListInvitationsResponse,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    for (const v of message.items) {
+      InvitationSummary.encode(v!, writer.uint32(10).fork()).join();
+    }
+    if (message.nextCursor !== undefined) {
+      writer.uint32(18).string(message.nextCursor);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ListInvitationsResponse {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListInvitationsResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.items.push(InvitationSummary.decode(reader, reader.uint32()));
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.nextCursor = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ListInvitationsResponse {
+    return {
+      items: globalThis.Array.isArray(object?.items)
+        ? object.items.map((e: any) => InvitationSummary.fromJSON(e))
+        : [],
+      nextCursor: isSet(object.nextCursor)
+        ? globalThis.String(object.nextCursor)
+        : undefined,
+    };
+  },
+
+  toJSON(message: ListInvitationsResponse): unknown {
+    const obj: any = {};
+    if (message.items?.length) {
+      obj.items = message.items.map((e) => InvitationSummary.toJSON(e));
+    }
+    if (message.nextCursor !== undefined) {
+      obj.nextCursor = message.nextCursor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListInvitationsResponse>, I>>(
+    base?: I,
+  ): ListInvitationsResponse {
+    return ListInvitationsResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListInvitationsResponse>, I>>(
+    object: I,
+  ): ListInvitationsResponse {
+    const message = createBaseListInvitationsResponse();
+    message.items =
+      object.items?.map((e) => InvitationSummary.fromPartial(e)) || [];
+    message.nextCursor = object.nextCursor ?? undefined;
+    return message;
+  },
+};
+
 function createBaseGetAgentRequest(): GetAgentRequest {
   return { agentId: '' };
 }
@@ -841,12 +1479,108 @@ export const GetAgentResponse: MessageFns<GetAgentResponse> = {
   },
 };
 
+function createBaseAgentPolicyRef(): AgentPolicyRef {
+  return { id: '', name: '' };
+}
+
+export const AgentPolicyRef: MessageFns<AgentPolicyRef> = {
+  encode(
+    message: AgentPolicyRef,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.id !== '') {
+      writer.uint32(10).string(message.id);
+    }
+    if (message.name !== '') {
+      writer.uint32(18).string(message.name);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AgentPolicyRef {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseAgentPolicyRef();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.id = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): AgentPolicyRef {
+    return {
+      id: isSet(object.id) ? globalThis.String(object.id) : '',
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
+    };
+  },
+
+  toJSON(message: AgentPolicyRef): unknown {
+    const obj: any = {};
+    if (message.id !== '') {
+      obj.id = message.id;
+    }
+    if (message.name !== '') {
+      obj.name = message.name;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<AgentPolicyRef>, I>>(
+    base?: I,
+  ): AgentPolicyRef {
+    return AgentPolicyRef.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<AgentPolicyRef>, I>>(
+    object: I,
+  ): AgentPolicyRef {
+    const message = createBaseAgentPolicyRef();
+    message.id = object.id ?? '';
+    message.name = object.name ?? '';
+    return message;
+  },
+};
+
 function createBaseAgentView(): AgentView {
   return {
     agentId: '',
     enrollmentId: undefined,
     nodeId: undefined,
     trustStatus: 0,
+    connectivity: undefined,
+    os: undefined,
+    env: undefined,
+    hostname: undefined,
+    primaryIp: undefined,
+    managedBy: undefined,
+    lastSeenAt: undefined,
+    configState: undefined,
+    collectorVersion: undefined,
+    startedAt: undefined,
+    osVersion: undefined,
+    policy: undefined,
   };
 }
 
@@ -866,6 +1600,48 @@ export const AgentView: MessageFns<AgentView> = {
     }
     if (message.trustStatus !== 0) {
       writer.uint32(32).int32(message.trustStatus);
+    }
+    if (message.connectivity !== undefined) {
+      writer.uint32(40).int32(message.connectivity);
+    }
+    if (message.os !== undefined) {
+      writer.uint32(50).string(message.os);
+    }
+    if (message.env !== undefined) {
+      writer.uint32(58).string(message.env);
+    }
+    if (message.hostname !== undefined) {
+      writer.uint32(66).string(message.hostname);
+    }
+    if (message.primaryIp !== undefined) {
+      writer.uint32(74).string(message.primaryIp);
+    }
+    if (message.managedBy !== undefined) {
+      writer.uint32(80).int32(message.managedBy);
+    }
+    if (message.lastSeenAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.lastSeenAt),
+        writer.uint32(90).fork(),
+      ).join();
+    }
+    if (message.configState !== undefined) {
+      writer.uint32(96).int32(message.configState);
+    }
+    if (message.collectorVersion !== undefined) {
+      writer.uint32(106).string(message.collectorVersion);
+    }
+    if (message.startedAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.startedAt),
+        writer.uint32(114).fork(),
+      ).join();
+    }
+    if (message.osVersion !== undefined) {
+      writer.uint32(122).string(message.osVersion);
+    }
+    if (message.policy !== undefined) {
+      AgentPolicyRef.encode(message.policy, writer.uint32(130).fork()).join();
     }
     return writer;
   },
@@ -910,6 +1686,106 @@ export const AgentView: MessageFns<AgentView> = {
           message.trustStatus = reader.int32() as any;
           continue;
         }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.connectivity = reader.int32() as any;
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.os = reader.string();
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.env = reader.string();
+          continue;
+        }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.hostname = reader.string();
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.primaryIp = reader.string();
+          continue;
+        }
+        case 10: {
+          if (tag !== 80) {
+            break;
+          }
+
+          message.managedBy = reader.int32() as any;
+          continue;
+        }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.lastSeenAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 12: {
+          if (tag !== 96) {
+            break;
+          }
+
+          message.configState = reader.int32() as any;
+          continue;
+        }
+        case 13: {
+          if (tag !== 106) {
+            break;
+          }
+
+          message.collectorVersion = reader.string();
+          continue;
+        }
+        case 14: {
+          if (tag !== 114) {
+            break;
+          }
+
+          message.startedAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 15: {
+          if (tag !== 122) {
+            break;
+          }
+
+          message.osVersion = reader.string();
+          continue;
+        }
+        case 16: {
+          if (tag !== 130) {
+            break;
+          }
+
+          message.policy = AgentPolicyRef.decode(reader, reader.uint32());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -931,6 +1807,38 @@ export const AgentView: MessageFns<AgentView> = {
       trustStatus: isSet(object.trustStatus)
         ? trustStatusFromJSON(object.trustStatus)
         : 0,
+      connectivity: isSet(object.connectivity)
+        ? connectivityStatusFromJSON(object.connectivity)
+        : undefined,
+      os: isSet(object.os) ? globalThis.String(object.os) : undefined,
+      env: isSet(object.env) ? globalThis.String(object.env) : undefined,
+      hostname: isSet(object.hostname)
+        ? globalThis.String(object.hostname)
+        : undefined,
+      primaryIp: isSet(object.primaryIp)
+        ? globalThis.String(object.primaryIp)
+        : undefined,
+      managedBy: isSet(object.managedBy)
+        ? managedByStatusFromJSON(object.managedBy)
+        : undefined,
+      lastSeenAt: isSet(object.lastSeenAt)
+        ? fromJsonTimestamp(object.lastSeenAt)
+        : undefined,
+      configState: isSet(object.configState)
+        ? configStateFromJSON(object.configState)
+        : undefined,
+      collectorVersion: isSet(object.collectorVersion)
+        ? globalThis.String(object.collectorVersion)
+        : undefined,
+      startedAt: isSet(object.startedAt)
+        ? fromJsonTimestamp(object.startedAt)
+        : undefined,
+      osVersion: isSet(object.osVersion)
+        ? globalThis.String(object.osVersion)
+        : undefined,
+      policy: isSet(object.policy)
+        ? AgentPolicyRef.fromJSON(object.policy)
+        : undefined,
     };
   },
 
@@ -948,6 +1856,42 @@ export const AgentView: MessageFns<AgentView> = {
     if (message.trustStatus !== 0) {
       obj.trustStatus = trustStatusToJSON(message.trustStatus);
     }
+    if (message.connectivity !== undefined) {
+      obj.connectivity = connectivityStatusToJSON(message.connectivity);
+    }
+    if (message.os !== undefined) {
+      obj.os = message.os;
+    }
+    if (message.env !== undefined) {
+      obj.env = message.env;
+    }
+    if (message.hostname !== undefined) {
+      obj.hostname = message.hostname;
+    }
+    if (message.primaryIp !== undefined) {
+      obj.primaryIp = message.primaryIp;
+    }
+    if (message.managedBy !== undefined) {
+      obj.managedBy = managedByStatusToJSON(message.managedBy);
+    }
+    if (message.lastSeenAt !== undefined) {
+      obj.lastSeenAt = message.lastSeenAt.toISOString();
+    }
+    if (message.configState !== undefined) {
+      obj.configState = configStateToJSON(message.configState);
+    }
+    if (message.collectorVersion !== undefined) {
+      obj.collectorVersion = message.collectorVersion;
+    }
+    if (message.startedAt !== undefined) {
+      obj.startedAt = message.startedAt.toISOString();
+    }
+    if (message.osVersion !== undefined) {
+      obj.osVersion = message.osVersion;
+    }
+    if (message.policy !== undefined) {
+      obj.policy = AgentPolicyRef.toJSON(message.policy);
+    }
     return obj;
   },
 
@@ -962,6 +1906,21 @@ export const AgentView: MessageFns<AgentView> = {
     message.enrollmentId = object.enrollmentId ?? undefined;
     message.nodeId = object.nodeId ?? undefined;
     message.trustStatus = object.trustStatus ?? 0;
+    message.connectivity = object.connectivity ?? undefined;
+    message.os = object.os ?? undefined;
+    message.env = object.env ?? undefined;
+    message.hostname = object.hostname ?? undefined;
+    message.primaryIp = object.primaryIp ?? undefined;
+    message.managedBy = object.managedBy ?? undefined;
+    message.lastSeenAt = object.lastSeenAt ?? undefined;
+    message.configState = object.configState ?? undefined;
+    message.collectorVersion = object.collectorVersion ?? undefined;
+    message.startedAt = object.startedAt ?? undefined;
+    message.osVersion = object.osVersion ?? undefined;
+    message.policy =
+      object.policy !== undefined && object.policy !== null
+        ? AgentPolicyRef.fromPartial(object.policy)
+        : undefined;
     return message;
   },
 };
@@ -972,6 +1931,13 @@ function createBaseListAgentsRequest(): ListAgentsRequest {
     limit: undefined,
     nodeId: undefined,
     trustStatus: undefined,
+    search: undefined,
+    connectivity: undefined,
+    os: undefined,
+    env: undefined,
+    managedBy: undefined,
+    searchNodeIds: [],
+    configState: undefined,
   };
 }
 
@@ -991,6 +1957,27 @@ export const ListAgentsRequest: MessageFns<ListAgentsRequest> = {
     }
     if (message.trustStatus !== undefined) {
       writer.uint32(32).int32(message.trustStatus);
+    }
+    if (message.search !== undefined) {
+      writer.uint32(42).string(message.search);
+    }
+    if (message.connectivity !== undefined) {
+      writer.uint32(48).int32(message.connectivity);
+    }
+    if (message.os !== undefined) {
+      writer.uint32(58).string(message.os);
+    }
+    if (message.env !== undefined) {
+      writer.uint32(66).string(message.env);
+    }
+    if (message.managedBy !== undefined) {
+      writer.uint32(72).int32(message.managedBy);
+    }
+    for (const v of message.searchNodeIds) {
+      writer.uint32(82).string(v!);
+    }
+    if (message.configState !== undefined) {
+      writer.uint32(88).int32(message.configState);
     }
     return writer;
   },
@@ -1035,6 +2022,62 @@ export const ListAgentsRequest: MessageFns<ListAgentsRequest> = {
           message.trustStatus = reader.int32() as any;
           continue;
         }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.search = reader.string();
+          continue;
+        }
+        case 6: {
+          if (tag !== 48) {
+            break;
+          }
+
+          message.connectivity = reader.int32() as any;
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.os = reader.string();
+          continue;
+        }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.env = reader.string();
+          continue;
+        }
+        case 9: {
+          if (tag !== 72) {
+            break;
+          }
+
+          message.managedBy = reader.int32() as any;
+          continue;
+        }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.searchNodeIds.push(reader.string());
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.configState = reader.int32() as any;
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1056,6 +2099,23 @@ export const ListAgentsRequest: MessageFns<ListAgentsRequest> = {
       trustStatus: isSet(object.trustStatus)
         ? trustStatusFromJSON(object.trustStatus)
         : undefined,
+      search: isSet(object.search)
+        ? globalThis.String(object.search)
+        : undefined,
+      connectivity: isSet(object.connectivity)
+        ? connectivityStatusFromJSON(object.connectivity)
+        : undefined,
+      os: isSet(object.os) ? globalThis.String(object.os) : undefined,
+      env: isSet(object.env) ? globalThis.String(object.env) : undefined,
+      managedBy: isSet(object.managedBy)
+        ? managedByStatusFromJSON(object.managedBy)
+        : undefined,
+      searchNodeIds: globalThis.Array.isArray(object?.searchNodeIds)
+        ? object.searchNodeIds.map((e: any) => globalThis.String(e))
+        : [],
+      configState: isSet(object.configState)
+        ? configStateFromJSON(object.configState)
+        : undefined,
     };
   },
 
@@ -1073,6 +2133,27 @@ export const ListAgentsRequest: MessageFns<ListAgentsRequest> = {
     if (message.trustStatus !== undefined) {
       obj.trustStatus = trustStatusToJSON(message.trustStatus);
     }
+    if (message.search !== undefined) {
+      obj.search = message.search;
+    }
+    if (message.connectivity !== undefined) {
+      obj.connectivity = connectivityStatusToJSON(message.connectivity);
+    }
+    if (message.os !== undefined) {
+      obj.os = message.os;
+    }
+    if (message.env !== undefined) {
+      obj.env = message.env;
+    }
+    if (message.managedBy !== undefined) {
+      obj.managedBy = managedByStatusToJSON(message.managedBy);
+    }
+    if (message.searchNodeIds?.length) {
+      obj.searchNodeIds = message.searchNodeIds;
+    }
+    if (message.configState !== undefined) {
+      obj.configState = configStateToJSON(message.configState);
+    }
     return obj;
   },
 
@@ -1089,6 +2170,13 @@ export const ListAgentsRequest: MessageFns<ListAgentsRequest> = {
     message.limit = object.limit ?? undefined;
     message.nodeId = object.nodeId ?? undefined;
     message.trustStatus = object.trustStatus ?? undefined;
+    message.search = object.search ?? undefined;
+    message.connectivity = object.connectivity ?? undefined;
+    message.os = object.os ?? undefined;
+    message.env = object.env ?? undefined;
+    message.managedBy = object.managedBy ?? undefined;
+    message.searchNodeIds = object.searchNodeIds?.map((e) => e) || [];
+    message.configState = object.configState ?? undefined;
     return message;
   },
 };
@@ -1860,6 +2948,7 @@ function createBaseLifecycleSummary(): LifecycleSummary {
     activeNodes: '0',
     recentlyEnrolled24h: '0',
     byTrustStatus: undefined,
+    pendingInvitations: '0',
   };
 }
 
@@ -1882,6 +2971,9 @@ export const LifecycleSummary: MessageFns<LifecycleSummary> = {
         message.byTrustStatus,
         writer.uint32(34).fork(),
       ).join();
+    }
+    if (message.pendingInvitations !== '0') {
+      writer.uint32(40).uint64(message.pendingInvitations);
     }
     return writer;
   },
@@ -1929,6 +3021,14 @@ export const LifecycleSummary: MessageFns<LifecycleSummary> = {
           );
           continue;
         }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.pendingInvitations = reader.uint64().toString();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1952,6 +3052,9 @@ export const LifecycleSummary: MessageFns<LifecycleSummary> = {
       byTrustStatus: isSet(object.byTrustStatus)
         ? TrustStatusCounts.fromJSON(object.byTrustStatus)
         : undefined,
+      pendingInvitations: isSet(object.pendingInvitations)
+        ? globalThis.String(object.pendingInvitations)
+        : '0',
     };
   },
 
@@ -1968,6 +3071,9 @@ export const LifecycleSummary: MessageFns<LifecycleSummary> = {
     }
     if (message.byTrustStatus !== undefined) {
       obj.byTrustStatus = TrustStatusCounts.toJSON(message.byTrustStatus);
+    }
+    if (message.pendingInvitations !== '0') {
+      obj.pendingInvitations = message.pendingInvitations;
     }
     return obj;
   },
@@ -1988,6 +3094,7 @@ export const LifecycleSummary: MessageFns<LifecycleSummary> = {
       object.byTrustStatus !== undefined && object.byTrustStatus !== null
         ? TrustStatusCounts.fromPartial(object.byTrustStatus)
         : undefined;
+    message.pendingInvitations = object.pendingInvitations ?? '0';
     return message;
   },
 };
@@ -2468,6 +3575,20 @@ export const FleetServiceService = {
     responseDeserialize: (value: Buffer): GetInventorySummaryResponse =>
       GetInventorySummaryResponse.decode(value),
   },
+  /** Lists enrollment invitations (secret-free metadata) with optional filters. */
+  listInvitations: {
+    path: '/arimms.fleet.v1.FleetService/ListInvitations',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: ListInvitationsRequest): Buffer =>
+      Buffer.from(ListInvitationsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListInvitationsRequest =>
+      ListInvitationsRequest.decode(value),
+    responseSerialize: (value: ListInvitationsResponse): Buffer =>
+      Buffer.from(ListInvitationsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListInvitationsResponse =>
+      ListInvitationsResponse.decode(value),
+  },
 } as const;
 
 export interface FleetServiceServer extends UntypedServiceImplementation {
@@ -2504,6 +3625,11 @@ export interface FleetServiceServer extends UntypedServiceImplementation {
   getInventorySummary: handleUnaryCall<
     GetInventorySummaryRequest,
     GetInventorySummaryResponse
+  >;
+  /** Lists enrollment invitations (secret-free metadata) with optional filters. */
+  listInvitations: handleUnaryCall<
+    ListInvitationsRequest,
+    ListInvitationsResponse
   >;
 }
 
@@ -2680,6 +3806,31 @@ export interface FleetServiceClient extends Client {
     callback: (
       error: ServiceError | null,
       response: GetInventorySummaryResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Lists enrollment invitations (secret-free metadata) with optional filters. */
+  listInvitations(
+    request: ListInvitationsRequest,
+    callback: (
+      error: ServiceError | null,
+      response: ListInvitationsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listInvitations(
+    request: ListInvitationsRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: ListInvitationsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listInvitations(
+    request: ListInvitationsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: ListInvitationsResponse,
     ) => void,
   ): ClientUnaryCall;
 }

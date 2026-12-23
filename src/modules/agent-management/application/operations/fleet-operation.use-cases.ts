@@ -1,19 +1,4 @@
-import type { FleetActorContext } from '../ports/fleet/fleet.types';
-import type {
-  FleetOperationsPort,
-  RestartOperationResult,
-} from '../ports/fleet/fleet-operations.port';
-
-export class GetFleetOperationUseCase {
-  constructor(private readonly fleetOperations: FleetOperationsPort) {}
-
-  async execute(
-    id: string,
-    actor: FleetActorContext = { actorId: 'system-read', requestId: '' },
-  ): Promise<RestartOperationResult> {
-    return this.fleetOperations.getRestartOperation(id, actor);
-  }
-}
+import type { RestartOperationResult } from '../ports/fleet/fleet-operations.port';
 
 export function operationView(r: RestartOperationResult) {
   const type =

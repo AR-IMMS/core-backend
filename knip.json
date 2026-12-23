@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "src/main.ts",
+    "src/instrumentation.ts",
+    "src/app/commands/*.ts",
+    "src/modules/*/scripts/*.ts",
+    "scripts/**/*.{js,mjs,ts}",
+    "test/**/*.{ts,cjs}"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "test/**/*.ts"
+  ],
+  "ignore": [
+    "src/generated/**",
+    "src/generated-fleet/**",
+    "scripts/restate-sandbox/**"
+  ]
+}

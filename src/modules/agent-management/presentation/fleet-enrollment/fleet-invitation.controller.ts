@@ -5,11 +5,13 @@ import {
   ConflictException,
   Controller,
   Delete,
+  Get,
   HttpCode,
   HttpStatus,
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   ServiceUnavailableException,
@@ -26,6 +28,7 @@ import {
   ApiHeader,
   ApiNoContentResponse,
   ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiServiceUnavailableResponse,
@@ -34,6 +37,7 @@ import {
 import { CurrentHumanPrincipal, RequirePermissions } from '@modules/iam';
 import type { AuthenticatedHumanContext } from '@modules/iam';
 import { getRequestId } from '@platform/http/request-context/request-id';
+import { PaginatedResult } from '@platform/http/api/pagination/paginated-result';
 import {
   FleetConflictError,
   FleetProtocolError,
@@ -41,11 +45,12 @@ import {
 } from '../../application/ports/fleet/fleet-errors';
 import { CancelFleetInvitationUseCase } from '../../application/enrollment/cancel-fleet-invitation.use-case';
 import { RequestFleetInvitationUseCase } from '../../application/enrollment/request-fleet-invitation.use-case';
+import { FleetInvitationQueries } from '../../application/queries/fleet-queries';
 import {
   AgentNodeNotEligibleError,
   AgentNodeNotFoundError,
 } from '../../application/enrollment/errors/node-eligibility.errors';
-import { InvitationParamsDto } from './fleet-query.dto';
+import { InvitationListDto, InvitationParamsDto } from './fleet-query.dto';
 import { fleetResponse } from './fleet-api-errors';
 
 const CANONICAL_UUID =
@@ -71,7 +76,38 @@ export class FleetInvitationController {
   constructor(
     private readonly requestInvitation: RequestFleetInvitationUseCase,
     private readonly cancelInvitation: CancelFleetInvitationUseCase,
+    private readonly queries: FleetInvitationQueries,
   ) {}
+
+  @Get()
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'List Fleet enrollment invitations' })
+  @ApiOkResponse({ description: 'Secret-free Fleet invitation page' })
+  list(
+    @Query() query: InvitationListDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(async () => {
+      const page = await this.queries.list(
+        {
+          cursor: query.cursor,
+          limit: query.limit,
+          nodeId: query.node_id,
+          status: query.status,
+        },
+        {
+          actorId: principal.userId,
+          actorRole: principal.role,
+          requestId: getRequestId(request) ?? 'req-unknown',
+        },
+      );
+      return new PaginatedResult([...page.items], {
+        type: 'cursor',
+        next_cursor: page.nextCursor,
+      });
+    });
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

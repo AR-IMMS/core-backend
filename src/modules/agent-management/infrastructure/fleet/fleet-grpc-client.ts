@@ -19,6 +19,8 @@ import {
   type GetAgentResponse,
   type ListAgentsRequest,
   type ListAgentsResponse,
+  type ListInvitationsRequest,
+  type ListInvitationsResponse,
   type RevokeAgentRequest,
   type RevokeAgentResponse,
 } from '@/generated/arimms/fleet/v1/fleet';
@@ -56,6 +58,12 @@ export interface FleetGrpcServiceStub {
     metadata: Metadata,
     options: Partial<CallOptions>,
     cb: (err: ServiceError | null, res: CancelInvitationResponse) => void,
+  ): ClientUnaryCall;
+  listInvitations(
+    req: ListInvitationsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    cb: (err: ServiceError | null, res: ListInvitationsResponse) => void,
   ): ClientUnaryCall;
   getAgent(
     req: GetAgentRequest,

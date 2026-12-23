@@ -11,6 +11,7 @@ export interface FleetInventorySummaryView {
       readonly ACTIVE: number;
       readonly REVOKED: number;
     };
+    readonly pending_invitations: number;
   };
   readonly connectivity: {
     readonly by_status: {
@@ -53,6 +54,7 @@ export class GetFleetInventorySummaryUseCase {
           ACTIVE: snapshot.lifecycle.byTrustStatus.active,
           REVOKED: snapshot.lifecycle.byTrustStatus.revoked,
         },
+        pending_invitations: snapshot.lifecycle.pendingInvitations,
       },
       connectivity: {
         by_status: {

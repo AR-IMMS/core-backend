@@ -19,6 +19,25 @@ export class InstallationListDto extends createZodDto(
       ...page,
       cursor: canonicalUuid.optional(),
       trust_status: z.enum(['ACTIVE', 'REVOKED']).optional(),
+      search: z.string().trim().min(1).max(128).optional(),
+      connectivity: z.enum(['ONLINE', 'OFFLINE']).optional(),
+      config_state: z
+        .enum(['UNASSIGNED', 'PENDING', 'CONVERGED', 'ERROR'])
+        .optional(),
+      os: z.string().trim().min(1).max(64).optional(),
+      env: z.string().trim().min(1).max(64).optional(),
+      managed_by: z.enum(['MANUAL', 'POLICY']).optional(),
+    })
+    .strict(),
+) {}
+export class InvitationListDto extends createZodDto(
+  z
+    .object({
+      ...page,
+      cursor: id.optional(),
+      status: z
+        .enum(['PENDING', 'REDEEMED', 'CANCELLED', 'EXPIRED'])
+        .optional(),
     })
     .strict(),
 ) {}

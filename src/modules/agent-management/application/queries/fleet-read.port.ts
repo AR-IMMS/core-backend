@@ -1,7 +1,11 @@
 import type { AgentBinding } from '../binding/binding.types';
 import type {
   FleetActorContext,
+  FleetConfigState,
+  FleetConnectivityStatus,
   FleetInstallationView,
+  FleetInvitationState,
+  FleetManagedByStatus,
 } from '../ports/fleet/fleet.types';
 export interface Page<T> {
   readonly items: readonly T[];
@@ -18,6 +22,16 @@ export interface BindingQuery extends PageQuery {
 }
 export interface InstallationQuery extends PageQuery {
   readonly status?: 'ACTIVE' | 'REVOKED';
+  readonly search?: string;
+  readonly connectivity?: FleetConnectivityStatus;
+  readonly configState?: FleetConfigState;
+  readonly os?: string;
+  readonly env?: string;
+  readonly managedBy?: FleetManagedByStatus;
+  readonly searchNodeIds?: readonly string[];
+}
+export interface InvitationListQuery extends PageQuery {
+  readonly status?: Exclude<FleetInvitationState, 'UNKNOWN'>;
 }
 export interface FleetBindingReadPort {
   get(bindingId: string): Promise<AgentBinding | null>;

@@ -3,6 +3,7 @@ import {
   BindingParamsDto,
   InstallationListDto,
   InstallationParamsDto,
+  InvitationListDto,
 } from '../fleet-query.dto';
 
 const VALID_UUID = '11111111-aaaa-4111-8111-111111111111';
@@ -17,6 +18,19 @@ describe('Fleet query and path DTOs', () => {
       InstallationListDto.schema.safeParse({
         cursor: VALID_UUID,
         trust_status: 'ACTIVE',
+        search: 'host-1',
+        connectivity: 'ONLINE',
+        config_state: 'ERROR',
+        os: 'linux',
+        env: 'prod',
+        managed_by: 'POLICY',
+      }).success,
+    ).toBe(true);
+    expect(
+      InvitationListDto.schema.safeParse({
+        status: 'PENDING',
+        node_id: VALID_UUID,
+        limit: 10,
       }).success,
     ).toBe(true);
     expect(
@@ -51,15 +65,19 @@ describe('Fleet query and path DTOs', () => {
       InstallationListDto.schema.safeParse({ status: 'ACTIVE' }).success,
     ).toBe(false);
     expect(
-      InstallationListDto.schema.safeParse({ search: 'host-1' }).success,
+      InstallationListDto.schema.safeParse({ connectivity_status: 'ONLINE' })
+        .success,
     ).toBe(false);
     expect(
-      InstallationListDto.schema.safeParse({ connectivity_status: 'ONLINE' })
+      InstallationListDto.schema.safeParse({ managed_by: 'UNASSIGNED' })
         .success,
     ).toBe(false);
     expect(
       InstallationListDto.schema.safeParse({ health_status: 'HEALTHY' })
         .success,
+    ).toBe(false);
+    expect(
+      InvitationListDto.schema.safeParse({ status: 'UNKNOWN' }).success,
     ).toBe(false);
     expect(
       BindingListDto.schema.safeParse({ installation_id: VALID_UUID }).success,

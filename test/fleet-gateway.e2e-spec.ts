@@ -27,7 +27,6 @@ import { FleetConfigurationService } from '@modules/agent-management/application
 import { FleetRolloutService } from '@modules/agent-management/application/fleet/fleet-rollout.service';
 import { FleetOperationsService } from '@modules/agent-management/application/fleet/fleet-operations.service';
 import { FleetRuntimeService } from '@modules/agent-management/application/fleet/fleet-runtime.service';
-import { GetFleetOperationUseCase } from '@modules/agent-management/application/operations/fleet-operation.use-cases';
 import { FleetOperationController } from '@modules/agent-management/presentation/fleet-enrollment/fleet-management.controllers';
 import { FleetConfigurationController } from '@modules/agent-management/presentation/fleet-management/fleet-configuration.controller';
 import { FleetRolloutController } from '@modules/agent-management/presentation/fleet-management/fleet-rollout.controller';
@@ -383,10 +382,6 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         {
           provide: FleetRuntimeService,
           useValue: new FleetRuntimeService(runtimePort, configPort),
-        },
-        {
-          provide: GetFleetOperationUseCase,
-          useValue: new GetFleetOperationUseCase(opsPort),
         },
         {
           provide: ListAuditEventsUseCase,

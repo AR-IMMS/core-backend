@@ -1,4 +1,7 @@
 import {
+  ConfigState,
+  ConnectivityStatus,
+  ManagedByStatus,
   TrustStatus,
   type GetActiveAgentByNodeResponse,
   type GetAgentResponse,
@@ -98,6 +101,38 @@ export class FleetInstallationGrpcAdapter
               : query.status === 'REVOKED'
                 ? { trustStatus: TrustStatus.TRUST_STATUS_REVOKED }
                 : {}),
+            ...(query.search !== undefined && query.search.trim() !== ''
+              ? { search: query.search.trim() }
+              : {}),
+            ...(query.connectivity === 'ONLINE'
+              ? { connectivity: ConnectivityStatus.CONNECTIVITY_STATUS_ONLINE }
+              : query.connectivity === 'OFFLINE'
+                ? {
+                    connectivity:
+                      ConnectivityStatus.CONNECTIVITY_STATUS_OFFLINE,
+                  }
+                : {}),
+            ...(query.configState === 'UNASSIGNED'
+              ? { configState: ConfigState.CONFIG_STATE_UNASSIGNED }
+              : query.configState === 'PENDING'
+                ? { configState: ConfigState.CONFIG_STATE_PENDING }
+                : query.configState === 'CONVERGED'
+                  ? { configState: ConfigState.CONFIG_STATE_CONVERGED }
+                  : query.configState === 'ERROR'
+                    ? { configState: ConfigState.CONFIG_STATE_ERROR }
+                    : {}),
+            ...(query.os !== undefined && query.os.trim() !== ''
+              ? { os: query.os.trim() }
+              : {}),
+            ...(query.env !== undefined && query.env.trim() !== ''
+              ? { env: query.env.trim() }
+              : {}),
+            ...(query.managedBy === 'MANUAL'
+              ? { managedBy: ManagedByStatus.MANAGED_BY_STATUS_MANUAL }
+              : query.managedBy === 'POLICY'
+                ? { managedBy: ManagedByStatus.MANAGED_BY_STATUS_POLICY }
+                : {}),
+            searchNodeIds: query.searchNodeIds ? [...query.searchNodeIds] : [],
           },
           metadata,
           options,

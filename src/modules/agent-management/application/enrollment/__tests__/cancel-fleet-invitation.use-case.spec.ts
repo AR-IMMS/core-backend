@@ -8,7 +8,11 @@ import { CancelFleetInvitationUseCase } from '../cancel-fleet-invitation.use-cas
 
 describe('CancelFleetInvitationUseCase', () => {
   const actor = { actorId: 'user-1', requestId: 'req-cancel-1' };
-  const fleetInvitations = { create: jest.fn(), cancel: jest.fn() };
+  const fleetInvitations = {
+    create: jest.fn(),
+    cancel: jest.fn(),
+    list: jest.fn(),
+  };
   const ctx = {} as UnitOfWorkContext;
   const unitOfWork = {
     run: jest.fn((work: (c: UnitOfWorkContext) => Promise<unknown>) =>

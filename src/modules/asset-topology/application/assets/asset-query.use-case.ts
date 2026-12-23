@@ -70,6 +70,21 @@ export class GetAssetUseCase implements AssetTopologyAssetQueries {
     });
   }
 
+  /** Bounded asset ID lookup by case-insensitive name/code search. */
+  async searchAssetIdsByName(
+    search: string,
+    limit = 100,
+  ): Promise<readonly string[]> {
+    const trimmed = search.trim();
+    if (!trimmed) return [];
+    const boundedLimit = Math.min(Math.max(limit, 1), 100);
+    const result = await this.assets.list({
+      search: trimmed,
+      limit: boundedLimit,
+    });
+    return result.items.map((asset) => asset.id);
+  }
+
   async getAgentEnrollmentNodeEligibility(assetId: AssetId) {
     const asset = await this.assets.findById(assetId);
     if (!asset)

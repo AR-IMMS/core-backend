@@ -15,6 +15,7 @@ function makeClient(): FleetGrpcClient {
   const dummyStub: FleetGrpcServiceStub = {
     createInvitation: () => ({}) as never,
     cancelInvitation: () => ({}) as never,
+    listInvitations: () => ({}) as never,
     getAgent: () => ({}) as never,
     listAgents: () => ({}) as never,
     getActiveAgentByNode: () => ({}) as never,
