@@ -79,6 +79,7 @@ import {
 import {
   FleetBindingQueries,
   FleetInstallationQueries,
+  FleetInvitationQueries,
 } from './application/queries/fleet-queries';
 import { GetFleetInventorySummaryUseCase } from './application/queries/fleet-inventory-summary.query';
 import { MongoFleetBindingReadStore } from './infrastructure/mongodb/mongo-fleet-binding-read.store';
@@ -132,6 +133,14 @@ import { FleetAgentHardwareNatsConsumer } from './infrastructure/nats/fleet-agen
         FLEET_BINDING_READ_PORT,
         ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
       ],
+    },
+    {
+      provide: FleetInvitationQueries,
+      useFactory: (
+        invitations: FleetInvitationPort,
+        assets: AssetTopologyBatchQueries,
+      ) => new FleetInvitationQueries(invitations, assets),
+      inject: [FLEET_INVITATION_PORT, ASSET_TOPOLOGY_BATCH_QUERIES_PORT],
     },
     {
       provide: GetFleetInventorySummaryUseCase,

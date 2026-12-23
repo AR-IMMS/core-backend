@@ -86,7 +86,11 @@ import {
       useFactory: (grpcClient: FleetGrpcClient | null) =>
         grpcClient
           ? new FleetInvitationGrpcAdapter(grpcClient)
-          : disabledFleetProxy<FleetInvitationPort>(['create', 'cancel']),
+          : disabledFleetProxy<FleetInvitationPort>([
+              'create',
+              'cancel',
+              'list',
+            ]),
       inject: [FleetGrpcClient],
     },
     {

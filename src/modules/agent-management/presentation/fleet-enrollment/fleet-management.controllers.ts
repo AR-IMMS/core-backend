@@ -76,6 +76,12 @@ export class FleetInstallationController {
           limit: query.limit,
           nodeId: query.node_id,
           status: query.trust_status,
+          search: query.search,
+          connectivity: query.connectivity,
+          configState: query.config_state,
+          os: query.os,
+          env: query.env,
+          managedBy: query.managed_by,
         },
         actor(principal, request),
       );

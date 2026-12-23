@@ -13,6 +13,7 @@ import {
 import { FleetUnavailableError } from '../../../application/ports/fleet/fleet-errors';
 import { CancelFleetInvitationUseCase } from '../../../application/enrollment/cancel-fleet-invitation.use-case';
 import { RequestFleetInvitationUseCase } from '../../../application/enrollment/request-fleet-invitation.use-case';
+import { FleetInvitationQueries } from '../../../application/queries/fleet-queries';
 import {
   FleetInvitationController,
   nodeParamsSchema,
@@ -21,18 +22,62 @@ import {
 describe('FleetInvitationController', () => {
   const execute = jest.fn();
   const cancelExecute = jest.fn();
+  const listExecute = jest.fn();
   const useCase = { execute } as unknown as RequestFleetInvitationUseCase;
   const cancelUseCase = {
     execute: cancelExecute,
   } as unknown as CancelFleetInvitationUseCase;
+  const queries = { list: listExecute } as unknown as FleetInvitationQueries;
   const setHeader = jest.fn();
   const response = { setHeader } as unknown as ServerResponse;
-  const principal = { userId: 'verified-user' } as AuthenticatedHumanContext;
+  const principal = {
+    userId: 'verified-user',
+    role: 'IT_ADMIN',
+  } as AuthenticatedHumanContext;
   let controller: FleetInvitationController;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    controller = new FleetInvitationController(useCase, cancelUseCase);
+    controller = new FleetInvitationController(useCase, cancelUseCase, queries);
+  });
+
+  test('lists secret-free invitations with status=PENDING filter', async () => {
+    listExecute.mockResolvedValue({
+      items: [
+        {
+          invitation_id: 'inv-1',
+          status: 'PENDING',
+          expires_at: '2026-12-23T12:10:00.000Z',
+          created_by: 'verified-user',
+          node: { id: 'node-1', name: 'Server-01' },
+        },
+      ],
+      nextCursor: 'inv-1',
+    });
+
+    const result = await controller.list(
+      { limit: 20, status: 'PENDING' },
+      principal,
+      { id: 'req-list-1' },
+    );
+    expect(listExecute).toHaveBeenCalledWith(
+      {
+        cursor: undefined,
+        limit: 20,
+        nodeId: undefined,
+        status: 'PENDING',
+      },
+      {
+        actorId: 'verified-user',
+        actorRole: 'IT_ADMIN',
+        requestId: 'req-list-1',
+      },
+    );
+    expect(result.items).toHaveLength(1);
+    expect(result.pagination).toEqual({
+      type: 'cursor',
+      next_cursor: 'inv-1',
+    });
   });
 
   test('uses the verified principal and request ID and prevents caching', async () => {

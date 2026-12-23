@@ -51,6 +51,10 @@ export interface AssetReference {
 
 export interface AssetTopologyBatchQueries {
   getAssets(ids: readonly AssetId[]): Promise<readonly AssetReference[]>;
+  searchAssetIdsByName?(
+    search: string,
+    limit?: number,
+  ): Promise<readonly string[]>;
 }
 
 /** Independently provided Asset lookup for consumers that do not need topology. */

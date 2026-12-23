@@ -26,6 +26,7 @@ describe('RequestFleetInvitationUseCase', () => {
   const fleetInvitations = {
     create: jest.fn(),
     cancel: jest.fn(),
+    list: jest.fn(),
   };
   const testContext = {} as UnitOfWorkContext;
   const unitOfWork = {

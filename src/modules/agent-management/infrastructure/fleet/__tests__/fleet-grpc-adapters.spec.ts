@@ -1,6 +1,9 @@
 import { Metadata, status, type ServiceError } from '@grpc/grpc-js';
 import {
+  ConfigState,
+  ConnectivityStatus,
   EnrollmentOperationStatus,
+  ManagedByStatus,
   TrustStatus,
 } from '@/generated/arimms/fleet/v1/fleet';
 import {
@@ -40,6 +43,7 @@ function makeStub(
   return {
     createInvitation: unsupported,
     cancelInvitation: unsupported,
+    listInvitations: unsupported,
     getAgent: unsupported,
     listAgents: unsupported,
     getActiveAgentByNode: unsupported,
@@ -168,12 +172,28 @@ describe('Fleet gRPC adapters', () => {
     });
     const adapter = new FleetInstallationGrpcAdapter(makeClient(stub));
 
+    const defaultEnriched = {
+      connectivity: 'OFFLINE',
+      lastSeenAt: null,
+      configState: 'UNASSIGNED',
+      managedBy: null,
+      os: null,
+      osVersion: null,
+      env: null,
+      hostname: null,
+      primaryIp: null,
+      collectorVersion: null,
+      startedAt: null,
+      policy: null,
+    };
+
     await expect(
       adapter.findById({ installationId: unknownAbsentId, actor }),
     ).resolves.toEqual({
       installationId: unknownAbsentId,
       nodeId: null,
       status: 'UNKNOWN',
+      ...defaultEnriched,
     });
 
     await expect(
@@ -191,6 +211,7 @@ describe('Fleet gRPC adapters', () => {
       nodeId: 'node-1',
       status: 'ACTIVE',
       fleetBindingId: enrollmentId,
+      ...defaultEnriched,
     });
 
     await expect(
@@ -202,6 +223,7 @@ describe('Fleet gRPC adapters', () => {
           nodeId: 'node-1',
           status: 'ACTIVE',
           fleetBindingId: enrollmentId,
+          ...defaultEnriched,
         },
       ],
       nextCursor: agentId,
@@ -346,12 +368,137 @@ describe('Fleet gRPC adapters', () => {
         installationId: agentId,
         actor,
       }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       installationId: agentId,
       nodeId: 'node-1',
       status: 'ACTIVE',
       fleetBindingId: enrollmentId,
     });
     expect(unavailableCalls).toBe(2);
+  });
+
+  test('forwards agent inventory filters and maps enriched AgentView fields', async () => {
+    let capturedReq: Record<string, unknown> | undefined;
+    const lastSeenAt = new Date('2026-12-23T12:15:30.000Z');
+    const startedAt = new Date('2026-12-22T06:00:00.000Z');
+    const stub = makeStub({
+      listAgents: (req, _md, _opts, cb) => {
+        capturedReq = req as unknown as Record<string, unknown>;
+        cb(null, {
+          items: [
+            {
+              agentId,
+              nodeId: 'node-1',
+              enrollmentId,
+              trustStatus: TrustStatus.TRUST_STATUS_ACTIVE,
+              connectivity: ConnectivityStatus.CONNECTIVITY_STATUS_ONLINE,
+              lastSeenAt,
+              configState: ConfigState.CONFIG_STATE_CONVERGED,
+              os: 'linux',
+              osVersion: 'Ubuntu 22.04 LTS',
+              env: 'prod',
+              hostname: 'edge-01',
+              primaryIp: '10.0.0.10',
+              collectorVersion: '0.4.0',
+              startedAt,
+              managedBy: ManagedByStatus.MANAGED_BY_STATUS_POLICY,
+              policy: { id: 'pol-1', name: 'Linux-Web' },
+            },
+          ],
+        });
+        return {} as never;
+      },
+    });
+    const page = await new FleetInstallationGrpcAdapter(makeClient(stub)).list(
+      {
+        limit: 20,
+        search: 'edge-01',
+        connectivity: 'ONLINE',
+        configState: 'CONVERGED',
+        os: 'linux',
+        env: 'prod',
+        managedBy: 'POLICY',
+        searchNodeIds: ['node-1'],
+      },
+      actor,
+    );
+    expect(capturedReq).toMatchObject({
+      limit: 20,
+      search: 'edge-01',
+      connectivity: ConnectivityStatus.CONNECTIVITY_STATUS_ONLINE,
+      configState: ConfigState.CONFIG_STATE_CONVERGED,
+      os: 'linux',
+      env: 'prod',
+      managedBy: ManagedByStatus.MANAGED_BY_STATUS_POLICY,
+      searchNodeIds: ['node-1'],
+    });
+    expect(page.items).toEqual([
+      {
+        installationId: agentId,
+        nodeId: 'node-1',
+        status: 'ACTIVE',
+        fleetBindingId: enrollmentId,
+        connectivity: 'ONLINE',
+        lastSeenAt: lastSeenAt.toISOString(),
+        configState: 'CONVERGED',
+        os: 'linux',
+        osVersion: 'Ubuntu 22.04 LTS',
+        env: 'prod',
+        hostname: 'edge-01',
+        primaryIp: '10.0.0.10',
+        collectorVersion: '0.4.0',
+        startedAt: startedAt.toISOString(),
+        managedBy: 'POLICY',
+        policy: { id: 'pol-1', name: 'Linux-Web' },
+      },
+    ]);
+  });
+
+  test('lists secret-free invitations and maps REDEEMED to EXCHANGED', async () => {
+    let capturedReq: Record<string, unknown> | undefined;
+    const expiresAt = new Date('2026-12-23T12:10:00.000Z');
+    const createdAt = new Date('2026-12-23T12:00:00.000Z');
+    const stub = makeStub({
+      listInvitations: (req, _md, _opts, cb) => {
+        capturedReq = req as unknown as Record<string, unknown>;
+        cb(null, {
+          items: [
+            {
+              invitationId: 'inv-1',
+              nodeId: 'node-1',
+              status:
+                EnrollmentOperationStatus.ENROLLMENT_OPERATION_STATUS_PENDING,
+              expiresAt,
+              createdBy: 'actor-1',
+              createdAt,
+            },
+          ],
+          nextCursor: 'inv-1',
+        });
+        return {} as never;
+      },
+    });
+    const page = await new FleetInvitationGrpcAdapter(makeClient(stub)).list(
+      { limit: 10, status: 'REDEEMED', nodeId: 'node-1' },
+      actor,
+    );
+    expect(capturedReq).toMatchObject({
+      limit: 10,
+      status: EnrollmentOperationStatus.ENROLLMENT_OPERATION_STATUS_EXCHANGED,
+      nodeId: 'node-1',
+    });
+    expect(page).toEqual({
+      items: [
+        {
+          invitationId: 'inv-1',
+          nodeId: 'node-1',
+          status: 'PENDING',
+          expiresAt: expiresAt.toISOString(),
+          createdBy: 'actor-1',
+          createdAt: createdAt.toISOString(),
+        },
+      ],
+      nextCursor: 'inv-1',
+    });
   });
 });

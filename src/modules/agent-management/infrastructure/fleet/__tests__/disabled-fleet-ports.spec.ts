@@ -25,6 +25,7 @@ describe('disabled Fleet ports', () => {
     const invitations = disabledFleetProxy<FleetInvitationPort>([
       'create',
       'cancel',
+      'list',
     ]);
     const listPort = disabledFleetProxy<FleetInstallationListPort>(['list']);
     const revocations = disabledFleetProxy<FleetRevocationPort>([
@@ -85,6 +86,9 @@ describe('disabled Fleet ports', () => {
     await expect(invitationPort.cancel({} as never)).rejects.toMatchObject({
       outcomeUnknown: false,
     });
+    await expect(
+      invitationPort.list({} as never, { actorId: 'a', requestId: 'r' }),
+    ).rejects.toMatchObject({ outcomeUnknown: false });
     await expect(
       listPort.list({} as never, { actorId: 'a', requestId: 'r' }),
     ).rejects.toMatchObject({ outcomeUnknown: false });

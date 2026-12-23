@@ -54,6 +54,7 @@ describe('FleetGrpcClient mTLS integration', () => {
     const handlers: FleetServiceServer = {
       createInvitation: (_call, cb) => cb(null, {} as never),
       cancelInvitation: (_call, cb) => cb(null, {}),
+      listInvitations: (_call, cb) => cb(null, { items: [] }),
       getAgent,
       listAgents: (_call, cb) => cb(null, { items: [] }),
       getActiveAgentByNode: (_call, cb) => cb(null, {}),
@@ -137,6 +138,18 @@ describe('FleetGrpcClient mTLS integration', () => {
         nodeId: 'node-1',
         status: 'ACTIVE',
         fleetBindingId: enrollmentId,
+        hostname: null,
+        primaryIp: null,
+        os: null,
+        osVersion: null,
+        env: null,
+        collectorVersion: null,
+        startedAt: null,
+        connectivity: 'OFFLINE',
+        lastSeenAt: null,
+        configState: 'UNASSIGNED',
+        managedBy: null,
+        policy: null,
       });
       expect(hits).toBe(1);
       expect(lastRequestId).toBe(actor.requestId);
