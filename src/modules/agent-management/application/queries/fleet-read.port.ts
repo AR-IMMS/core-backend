@@ -32,6 +32,7 @@ export interface InstallationQuery extends PageQuery {
 }
 export interface InvitationListQuery extends PageQuery {
   readonly status?: Exclude<FleetInvitationState, 'UNKNOWN'>;
+  readonly targetAgentId?: string;
 }
 export interface FleetBindingReadPort {
   get(bindingId: string): Promise<AgentBinding | null>;

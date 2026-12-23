@@ -38,6 +38,7 @@ export class InvitationListDto extends createZodDto(
       status: z
         .enum(['PENDING', 'REDEEMED', 'CANCELLED', 'EXPIRED'])
         .optional(),
+      target_agent_id: canonicalUuid.optional(),
     })
     .strict(),
 ) {}

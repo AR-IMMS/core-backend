@@ -58,4 +58,32 @@ describe('mapExceptionToProblemDetails', () => {
     );
     expect(fallbackConflict.fallback).toBe('USE_ENV_PLACEHOLDER');
   });
+
+  it('preserves existing_invitation_id and expires_at on ACTIVE_INVITATION_EXISTS 409 conflicts', () => {
+    const problem = mapExceptionToProblemDetails(
+      new ConflictException({
+        code: 'ACTIVE_INVITATION_EXISTS',
+        message:
+          'An active pending invitation already exists for this node/agent. Cancel it before generating a new one.',
+        existing_invitation_id: 'inv_01JACTIVE',
+        expires_at: '2026-12-23T11:30:00.000Z',
+      }),
+      '/api/v1/fleet/invitations',
+      'req-active-inv',
+      false,
+    );
+
+    expect(problem).toEqual({
+      type: 'about:blank',
+      title: 'Conflict',
+      status: 409,
+      detail:
+        'An active pending invitation already exists for this node/agent. Cancel it before generating a new one.',
+      instance: '/api/v1/fleet/invitations',
+      code: 'ACTIVE_INVITATION_EXISTS',
+      request_id: 'req-active-inv',
+      existing_invitation_id: 'inv_01JACTIVE',
+      expires_at: '2026-12-23T11:30:00.000Z',
+    });
+  });
 });

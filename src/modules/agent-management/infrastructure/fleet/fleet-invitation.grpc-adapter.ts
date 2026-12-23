@@ -112,6 +112,9 @@ export class FleetInvitationGrpcAdapter implements FleetInvitationPort {
             ...(query.status !== undefined
               ? { status: statusMap[query.status] }
               : {}),
+            ...(query.targetAgentId !== undefined
+              ? { targetAgentId: query.targetAgentId }
+              : {}),
           },
           metadata,
           options,

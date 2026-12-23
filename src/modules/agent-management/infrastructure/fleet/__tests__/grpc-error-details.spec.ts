@@ -59,6 +59,10 @@ describe('decodeGrpcErrorInfo & FleetGrpcClient gateway translation', () => {
       domain: 'fleet.arimms.internal',
       branchTag: 'BRANCH[G02-P04-VaultKMSSecretInjection]',
       fallback: 'USE_ENV_PLACEHOLDER',
+      metadata: {
+        branchTag: 'BRANCH[G02-P04-VaultKMSSecretInjection]',
+        fallback: 'USE_ENV_PLACEHOLDER',
+      },
     });
   });
 

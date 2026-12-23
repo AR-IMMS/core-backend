@@ -17,6 +17,8 @@ export interface ProblemDetailsResponse {
   request_id: string;
   branchTag?: string;
   fallback?: string;
+  existing_invitation_id?: string;
+  expires_at?: string;
   errors?: ValidationFieldError[];
 }
 
@@ -167,6 +169,11 @@ function mapHttpException(
     status >= INTERNAL_SERVER_ERROR_THRESHOLD && !isDeferredBranch;
   const branchTag = getHttpExceptionStringField(response, 'branchTag');
   const fallback = getHttpExceptionStringField(response, 'fallback');
+  const existingInvitationId = getHttpExceptionStringField(
+    response,
+    'existing_invitation_id',
+  );
+  const expiresAt = getHttpExceptionStringField(response, 'expires_at');
 
   return {
     type: 'about:blank',
@@ -180,6 +187,10 @@ function mapHttpException(
     request_id: requestId,
     ...(branchTag ? { branchTag } : {}),
     ...(fallback ? { fallback } : {}),
+    ...(existingInvitationId
+      ? { existing_invitation_id: existingInvitationId }
+      : {}),
+    ...(expiresAt ? { expires_at: expiresAt } : {}),
   };
 }
 

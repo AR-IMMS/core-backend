@@ -7,6 +7,7 @@ export interface DecodedGrpcErrorInfo {
   readonly domain?: string;
   readonly branchTag?: string;
   readonly fallback?: string;
+  readonly metadata?: Readonly<Record<string, string>>;
 }
 
 const ERROR_INFO_TYPE_URLS = new Set([
@@ -40,11 +41,14 @@ export function decodeGrpcErrorInfo(
       const info = ErrorInfo.decode(detail.value);
       const branchTag = info.metadata?.['branchTag'];
       const fallback = info.metadata?.['fallback'];
+      const hasMetadata =
+        info.metadata && Object.keys(info.metadata).length > 0;
       return {
         ...(info.reason ? { reason: info.reason } : {}),
         ...(info.domain ? { domain: info.domain } : {}),
         ...(branchTag ? { branchTag } : {}),
         ...(fallback ? { fallback } : {}),
+        ...(hasMetadata ? { metadata: { ...info.metadata } } : {}),
       };
     }
   } catch {

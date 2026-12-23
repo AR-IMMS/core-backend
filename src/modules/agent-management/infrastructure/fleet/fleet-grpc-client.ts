@@ -96,6 +96,7 @@ export interface FleetGrpcCallOptions {
   readonly actor: FleetActorContext;
   readonly readOnly: boolean;
   readonly retryable: boolean;
+  readonly timeoutMs?: number;
 }
 
 export class FleetGrpcClient implements OnModuleDestroy {
@@ -200,7 +201,8 @@ export class FleetGrpcClient implements OnModuleDestroy {
     translate: (error: ServiceError | undefined, readOnly: boolean) => Error,
   ): Promise<TResponse> {
     const maxAttempts = options.retryable ? this.config.maxRetries + 1 : 1;
-    const deadlineMs = Date.now() + this.config.timeoutMs;
+    const timeoutMs = options.timeoutMs ?? this.config.timeoutMs;
+    const deadlineMs = Date.now() + timeoutMs;
     const metadata = buildMetadata(options.actor);
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -310,11 +312,18 @@ function translateLegacyGrpcError(
   error: ServiceError | undefined,
   readOnly: boolean,
 ): Error {
+  const info = decodeGrpcErrorInfo(error?.metadata);
   switch (error?.code) {
     case status.NOT_FOUND:
       return new FleetNotFoundError();
     case status.FAILED_PRECONDITION:
-      return new FleetConflictError('FLEET_CONFLICT');
+      return new FleetConflictError(
+        info?.reason || 'FLEET_CONFLICT',
+        info?.reason ? error?.details || undefined : undefined,
+        info?.branchTag,
+        info?.fallback,
+        info?.metadata,
+      );
     case status.INVALID_ARGUMENT:
       return new FleetProtocolError();
     case status.UNAVAILABLE:
