@@ -250,4 +250,27 @@ describe('FleetConfigurationGrpcAdapter', () => {
       code: 'TEMPLATE_BUNDLE_CONFLICT',
     });
   });
+
+  test('maps validateConfig valid, required_components, referenced_env_vars, and diagnostics', async () => {
+    const stub = makeStub({
+      validateConfig: ((req, _md, _opts, cb) => {
+        expect(req.rawYaml).toBe('receivers:\n  otlp:\n');
+        cb(null, {
+          valid: true,
+          requiredComponents: [{ kind: 'receiver', type: 'otlp' }],
+          referencedEnvVars: ['OTLP_TOKEN'],
+          diagnostics: ['ok'],
+        });
+      }) as ConfigurationServiceClient['validateConfig'],
+    });
+
+    const adapter = new FleetConfigurationGrpcAdapter(makeClient(), stub);
+    const result = await adapter.validateConfig('receivers:\n  otlp:\n', actor);
+    expect(result).toEqual({
+      valid: true,
+      required_components: [{ kind: 'receiver', type: 'otlp' }],
+      referenced_env_vars: ['OTLP_TOKEN'],
+      diagnostics: ['ok'],
+    });
+  });
 });

@@ -27,6 +27,7 @@ describe('MongoHumanAccessStore', () => {
       status: 'ACTIVE',
       effectivePermissions: [
         'asset:read',
+        'fleet:read',
         'monitoring:read',
         'ticket:read',
         'ticket:work',

@@ -34,6 +34,7 @@ export interface ListRevisionsResult {
 export interface ValidateConfigResult {
   readonly valid: boolean;
   readonly required_components: readonly ComponentRefView[];
+  readonly referenced_env_vars: readonly string[];
   readonly diagnostics: readonly string[];
 }
 

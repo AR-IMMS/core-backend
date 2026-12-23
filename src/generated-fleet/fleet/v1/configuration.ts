@@ -162,6 +162,7 @@ export interface ValidateConfigResponse {
   valid: boolean;
   requiredComponents: ComponentRef[];
   diagnostics: string[];
+  referencedEnvVars: string[];
 }
 
 export interface ListCatalogComponentsRequest {
@@ -1384,7 +1385,12 @@ export const ValidateConfigRequest: MessageFns<ValidateConfigRequest> = {
 };
 
 function createBaseValidateConfigResponse(): ValidateConfigResponse {
-  return { valid: false, requiredComponents: [], diagnostics: [] };
+  return {
+    valid: false,
+    requiredComponents: [],
+    diagnostics: [],
+    referencedEnvVars: [],
+  };
 }
 
 export const ValidateConfigResponse: MessageFns<ValidateConfigResponse> = {
@@ -1400,6 +1406,9 @@ export const ValidateConfigResponse: MessageFns<ValidateConfigResponse> = {
     }
     for (const v of message.diagnostics) {
       writer.uint32(26).string(v!);
+    }
+    for (const v of message.referencedEnvVars) {
+      writer.uint32(34).string(v!);
     }
     return writer;
   },
@@ -1441,6 +1450,14 @@ export const ValidateConfigResponse: MessageFns<ValidateConfigResponse> = {
           message.diagnostics.push(reader.string());
           continue;
         }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.referencedEnvVars.push(reader.string());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1459,6 +1476,9 @@ export const ValidateConfigResponse: MessageFns<ValidateConfigResponse> = {
       diagnostics: globalThis.Array.isArray(object?.diagnostics)
         ? object.diagnostics.map((e: any) => globalThis.String(e))
         : [],
+      referencedEnvVars: globalThis.Array.isArray(object?.referencedEnvVars)
+        ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
+        : [],
     };
   },
 
@@ -1474,6 +1494,9 @@ export const ValidateConfigResponse: MessageFns<ValidateConfigResponse> = {
     }
     if (message.diagnostics?.length) {
       obj.diagnostics = message.diagnostics;
+    }
+    if (message.referencedEnvVars?.length) {
+      obj.referencedEnvVars = message.referencedEnvVars;
     }
     return obj;
   },
@@ -1491,6 +1514,7 @@ export const ValidateConfigResponse: MessageFns<ValidateConfigResponse> = {
     message.requiredComponents =
       object.requiredComponents?.map((e) => ComponentRef.fromPartial(e)) || [];
     message.diagnostics = object.diagnostics?.map((e) => e) || [];
+    message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
     return message;
   },
 };

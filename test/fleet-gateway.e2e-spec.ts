@@ -114,6 +114,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       validateConfig: jest.fn().mockResolvedValue({
         valid: true,
         required_components: [{ kind: 'receiver', type: 'otlp' }],
+        referenced_env_vars: ['OTLP_TOKEN'],
         diagnostics: [],
       }),
       listCatalogComponents: jest.fn().mockResolvedValue({
@@ -488,12 +489,19 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         Promise.resolve(
           token === 'operator-token'
             ? { userId: 'operator-1', sessionId: 'sess-op' }
-            : { userId: 'admin-1', sessionId: 'sess-admin' },
+            : token === 'technician-token'
+              ? { userId: 'technician-1', sessionId: 'sess-tech' }
+              : { userId: 'admin-1', sessionId: 'sess-admin' },
         ),
     };
     const sessionAccess: HumanSessionAccessPort = {
       getActivePrincipal: (userId, sessionId) => {
-        const role = userId === 'operator-1' ? 'OPERATOR' : 'IT_ADMIN';
+        const role =
+          userId === 'operator-1'
+            ? 'OPERATOR'
+            : userId === 'technician-1'
+              ? 'TECHNICIAN'
+              : 'IT_ADMIN';
         return Promise.resolve({
           userId,
           role,
@@ -521,9 +529,31 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
 
   const adminAuth = { Authorization: 'Bearer admin-token' };
   const operatorAuth = { Authorization: 'Bearer operator-token' };
+  const technicianAuth = { Authorization: 'Bearer technician-token' };
 
-  it('enforces scoped RBAC (OPERATOR reads succeed, writes return 403)', async () => {
+  it('enforces scoped RBAC (TECHNICIAN reads, OPERATOR executes ops, rollout/config writes return 403)', async () => {
     const server = app.getHttpServer() as Server;
+
+    await request(server)
+      .get('/api/v1/fleet/revisions')
+      .set(technicianAuth)
+      .expect(200);
+    await request(server)
+      .get('/api/v1/fleet/policies')
+      .set(technicianAuth)
+      .expect(200);
+    await request(server)
+      .post(`/api/v1/fleet/agents/${agentId}/restart`)
+      .set(technicianAuth)
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000030')
+      .send({})
+      .expect(403);
+    await request(server)
+      .post('/api/v1/fleet/deployments')
+      .set(technicianAuth)
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000032')
+      .send({ revision_id: revId, target_agent_ids: [agentId] })
+      .expect(403);
 
     await request(server)
       .get('/api/v1/fleet/revisions')
@@ -535,6 +565,40 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       .expect(200);
 
     await request(server)
+      .post(`/api/v1/fleet/agents/${agentId}/restart`)
+      .set(operatorAuth)
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000031')
+      .send({})
+      .expect(202);
+
+    await request(server)
+      .post(`/api/v1/fleet/agents/${agentId}/restart`)
+      .set(operatorAuth)
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000033')
+      .send({ upgrade_binary: true, target_version: '0.2.0' })
+      .expect(403);
+
+    await request(server)
+      .post(`/api/v1/fleet/agents/${agentId}/restart`)
+      .set(adminAuth)
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000034')
+      .send({ upgrade_binary: true, target_version: '0.2.0' })
+      .expect(202);
+
+    await request(server)
+      .get('/api/v1/fleet/audit-events')
+      .set(technicianAuth)
+      .expect(200);
+    await request(server)
+      .get('/api/v1/fleet/audit-events?export=ndjson')
+      .set(technicianAuth)
+      .expect(403);
+    await request(server)
+      .get('/api/v1/fleet/audit-events?verify_hash_chain=true')
+      .set(technicianAuth)
+      .expect(403);
+
+    await request(server)
       .post('/api/v1/fleet/deployments')
       .set(operatorAuth)
       .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440001')
@@ -542,10 +606,9 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       .expect(403);
 
     await request(server)
-      .post(`/api/v1/fleet/agents/${agentId}/restart`)
+      .post('/api/v1/fleet/revisions')
       .set(operatorAuth)
-      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440002')
-      .send({})
+      .send({ raw_yaml: 'receivers:\n  otlp:\n' })
       .expect(403);
   });
 
@@ -606,11 +669,15 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       .send({ composer_json: { pipelines: {} }, dry_run: false })
       .expect(201);
 
-    await request(server)
+    const validateRes = await request(server)
       .post('/api/v1/fleet/revisions/validate')
       .set(adminAuth)
       .send({ raw_yaml: 'receivers:\n  otlp:\n' })
       .expect(200);
+    expect(validateRes.body).toMatchObject({
+      valid: true,
+      referenced_env_vars: ['OTLP_TOKEN'],
+    });
 
     await request(server)
       .post(`/api/v1/fleet/agents/${agentId}/compatibility-check`)

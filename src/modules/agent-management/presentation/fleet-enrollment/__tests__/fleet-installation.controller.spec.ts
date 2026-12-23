@@ -3,7 +3,10 @@ import { PATH_METADATA } from '@nestjs/common/constants';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api/http-route-policy';
 import { FleetUnavailableError } from '../../../application/ports/fleet/fleet-errors';
-import { FleetInstallationController } from '../fleet-management.controllers';
+import {
+  FleetBindingController,
+  FleetInstallationController,
+} from '../fleet-management.controllers';
 
 describe('FleetInstallationController', () => {
   it('declares static summary route before :agentId and requires fleet:read', () => {
@@ -59,5 +62,17 @@ describe('FleetInstallationController', () => {
     await expect(
       controller.summary(principal, { id: 'req-2' }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('requires fleet:rollout:execute permission on FleetBindingController.unlink', () => {
+    const reflector = new Reflector();
+    const unlinkHandler = Object.getOwnPropertyDescriptor(
+      FleetBindingController.prototype,
+      'unlink',
+    )?.value as (...args: never[]) => unknown;
+    expect(reflector.get(HTTP_ROUTE_POLICY_METADATA, unlinkHandler)).toEqual({
+      kind: 'permissions',
+      permissions: ['fleet:rollout:execute'],
+    });
   });
 });

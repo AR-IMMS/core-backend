@@ -3,8 +3,78 @@ import { z } from 'zod';
 
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MAX_YAML_BYTES = 256 * 1024;
+const MAX_DESCRIPTION_CHARS = 256;
+const MAX_DEPLOYMENT_TARGETS = 10_000;
+const MAX_POLICY_SELECTOR_KEYS = 16;
+const MAX_POLICY_SELECTOR_KEY_BYTES = 64;
+const MAX_POLICY_SELECTOR_VALUE_BYTES = 256;
+const MAX_SNAPSHOT_ITEMS = 20;
+const MAX_SNAPSHOT_BYTES = 128 * 1024;
+const MAX_SNAPSHOT_TIMEOUT_MS = 10_000;
+const MAX_DRAFT_YAML_BYTES = 64 * 1024;
+const MAX_DIAGNOSTIC_LOG_LINES = 200;
+const MAX_DIAGNOSTIC_TIMEOUT_MS = 10_000;
+
+function utf8ByteLength(value: string): number {
+  return Buffer.byteLength(value, 'utf8');
+}
+
+function unicodeCodePointLength(value: string): number {
+  return Array.from(value).length;
+}
+
+function optionalBoundedInt(min: number, max?: number) {
+  const numSchema =
+    max === undefined
+      ? z.coerce.number().int().min(min)
+      : z.coerce.number().int().min(min).max(max);
+  return z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    numSchema.optional(),
+  );
+}
+
+function nonEmptyUtf8Yaml(maxBytes: number, fieldName: string) {
+  return z
+    .string()
+    .refine((v) => v.trim().length > 0, {
+      message: `${fieldName} is required`,
+    })
+    .refine((v) => utf8ByteLength(v) <= maxBytes, {
+      message: `${fieldName} exceeds max size of ${maxBytes} bytes`,
+    });
+}
+
 const boundedCursor = z.string().trim().min(1).max(256).optional();
-const boundedLimit = z.coerce.number().int().min(1).max(100).optional();
+const boundedLimit = optionalBoundedInt(1, 100);
+const boundedDescription = z
+  .string()
+  .trim()
+  .refine((v) => unicodeCodePointLength(v) <= MAX_DESCRIPTION_CHARS, {
+    message: `description exceeds ${MAX_DESCRIPTION_CHARS} characters`,
+  })
+  .optional();
+const boundedPolicySelector = z.record(z.string(), z.string()).refine(
+  (value) => {
+    const entries = Object.entries(value);
+    if (entries.length > MAX_POLICY_SELECTOR_KEYS) return false;
+    return entries.every(([k, v]) => {
+      const tk = k.trim();
+      const tv = v.trim();
+      return (
+        tk.length > 0 &&
+        tv.length > 0 &&
+        utf8ByteLength(tk) <= MAX_POLICY_SELECTOR_KEY_BYTES &&
+        utf8ByteLength(tv) <= MAX_POLICY_SELECTOR_VALUE_BYTES
+      );
+    });
+  },
+  {
+    message:
+      'selector must have at most 16 entries with trimmed keys 1..64 bytes and values 1..256 bytes',
+  },
+);
 
 export class AgentIdParamsDto extends createZodDto(
   z.object({ agentId: z.string().regex(CANONICAL_UUID) }).strict(),
@@ -45,11 +115,8 @@ const branchGuardFields = {
 export class CreateRevisionBodyDto extends createZodDto(
   z
     .object({
-      raw_yaml: z
-        .string()
-        .min(1)
-        .max(512 * 1024),
-      description: z.string().max(1024).optional(),
+      raw_yaml: nonEmptyUtf8Yaml(MAX_YAML_BYTES, 'raw_yaml'),
+      description: boundedDescription,
       ...branchGuardFields,
     })
     .strict(),
@@ -69,10 +136,7 @@ export class ListRevisionsQueryDto extends createZodDto(
 export class ValidateConfigBodyDto extends createZodDto(
   z
     .object({
-      raw_yaml: z
-        .string()
-        .min(1)
-        .max(512 * 1024),
+      raw_yaml: nonEmptyUtf8Yaml(MAX_YAML_BYTES, 'raw_yaml'),
       ...branchGuardFields,
     })
     .strict(),
@@ -129,11 +193,20 @@ export class ComposeRevisionBodyDto extends createZodDto(
   z
     .object({
       composer_json: z.union([
-        z.string().min(2),
-        z.record(z.string(), z.unknown()),
+        z
+          .string()
+          .min(2)
+          .refine((v) => utf8ByteLength(v) <= MAX_YAML_BYTES, {
+            message: `composer_json exceeds max size of ${MAX_YAML_BYTES} bytes`,
+          }),
+        z
+          .record(z.string(), z.unknown())
+          .refine((v) => utf8ByteLength(JSON.stringify(v)) <= MAX_YAML_BYTES, {
+            message: `composer_json exceeds max size of ${MAX_YAML_BYTES} bytes`,
+          }),
       ]),
       dry_run: z.boolean().optional().default(false),
-      description: z.string().max(1024).optional(),
+      description: boundedDescription,
       two_way_sync: z.boolean().optional(),
       ...branchGuardFields,
     })
@@ -164,19 +237,25 @@ export class CreateDeploymentBodyDto extends createZodDto(
       revision_id: z.string().regex(CANONICAL_UUID),
       target_agent_ids: z
         .array(z.string().regex(CANONICAL_UUID))
-        .max(1000)
+        .max(MAX_DEPLOYMENT_TARGETS)
         .default([]),
       force_override: z.boolean().optional(),
-      target_query: z.string().optional(),
+      target_query: z.string().trim().min(1).max(512).optional(),
       canary_percent: z.number().int().min(0).max(50).optional(),
       strategy: z.enum(['immediate', 'canary', 'rolling']).optional(),
       scheduled_at: z.string().datetime().optional(),
       auto_rollback: z.boolean().optional(),
-      wave_size: z.number().int().min(1).max(1000).optional(),
+      wave_size: z.number().int().min(1).max(MAX_DEPLOYMENT_TARGETS).optional(),
       failure_threshold_percent: z.number().int().min(0).max(100).optional(),
       ...branchGuardFields,
     })
-    .strict(),
+    .strict()
+    .refine(
+      (v) => v.target_agent_ids.length > 0 || v.target_query !== undefined,
+      {
+        message: 'target_agent_ids must contain at least one agent_id',
+      },
+    ),
 ) {}
 
 export class ListDeploymentsQueryDto extends createZodDto(
@@ -204,7 +283,7 @@ export class ListDeploymentTargetsQueryDto extends createZodDto(
     .object({
       cursor: boundedCursor,
       limit: boundedLimit,
-      wave_index: z.coerce.number().int().min(0).optional(),
+      wave_index: optionalBoundedInt(0),
       state: z.enum(['QUEUED', 'DISPATCHED', 'SKIPPED']).optional(),
       assignment_state: z.enum(['PENDING', 'CONVERGED', 'ERROR']).optional(),
     })
@@ -224,15 +303,21 @@ export class CreatePolicyBodyDto extends createZodDto(
   z
     .object({
       name: z.string().trim().min(1).max(128),
-      selector: z.record(z.string(), z.string()).default({}),
+      selector: boundedPolicySelector.default({}),
       desired_revision_id: z.string().regex(CANONICAL_UUID),
       enabled: z.boolean().default(true),
-      selector_cel: z.string().trim().max(512).optional(),
+      selector_cel: z.string().trim().min(1).max(512).optional(),
       priority: z.number().int().min(-1000).max(10000).optional(),
       remediation_script: z.string().optional(),
       ...branchGuardFields,
     })
-    .strict(),
+    .strict()
+    .refine(
+      (v) => Object.keys(v.selector).length > 0 || v.selector_cel !== undefined,
+      {
+        message: 'either selector or selector_cel must be provided',
+      },
+    ),
 ) {}
 
 export class ListPoliciesQueryDto extends createZodDto(
@@ -252,11 +337,11 @@ export class UpdatePolicyBodyDto extends createZodDto(
   z
     .object({
       name: z.string().trim().min(1).max(128).optional(),
-      selector: z.record(z.string(), z.string()).optional(),
+      selector: boundedPolicySelector.optional(),
       clear_selector: z.boolean().optional(),
       desired_revision_id: z.string().regex(CANONICAL_UUID).optional(),
       enabled: z.boolean().optional(),
-      selector_cel: z.string().trim().max(512).optional(),
+      selector_cel: z.string().trim().min(1).max(512).optional(),
       clear_selector_cel: z.boolean().optional(),
       priority: z.number().int().min(-1000).max(10000).optional(),
       remediation_script: z.string().optional(),
@@ -269,8 +354,13 @@ export class CaptureSnapshotBodyDto extends createZodDto(
   z
     .object({
       pipeline: z.string().trim().min(1).max(64).default('traces'),
-      max_items: z.number().int().min(1).max(100).optional(),
-      timeout_ms: z.number().int().min(100).max(30000).optional(),
+      max_items: z.number().int().min(1).max(MAX_SNAPSHOT_ITEMS).optional(),
+      timeout_ms: z
+        .number()
+        .int()
+        .min(100)
+        .max(MAX_SNAPSHOT_TIMEOUT_MS)
+        .optional(),
       continuous_stream: z.boolean().optional(),
       persist_samples: z.boolean().optional(),
       ...branchGuardFields,
@@ -282,11 +372,42 @@ export class PreviewProcessorBodyDto extends createZodDto(
   z
     .object({
       signal: z.string().trim().min(1).max(32).optional(),
-      snapshot_items: z.array(z.unknown()).max(20),
-      draft_processor_yaml: z
-        .string()
+      snapshot_items: z
+        .array(z.unknown())
         .min(1)
-        .max(128 * 1024),
+        .max(MAX_SNAPSHOT_ITEMS)
+        .refine(
+          (items) => {
+            let totalBytes = 0;
+            for (const item of items) {
+              let serialized: string;
+              if (typeof item === 'string') {
+                const trimmed = item.trim();
+                if (!trimmed) return false;
+                try {
+                  JSON.parse(trimmed);
+                } catch {
+                  return false;
+                }
+                serialized = trimmed;
+              } else {
+                const raw = JSON.stringify(item);
+                if (raw === undefined) return false;
+                serialized = raw;
+              }
+              totalBytes += utf8ByteLength(serialized);
+              if (totalBytes > MAX_SNAPSHOT_BYTES) return false;
+            }
+            return true;
+          },
+          {
+            message: `snapshot_items must be valid JSON totaling at most ${MAX_SNAPSHOT_BYTES} bytes`,
+          },
+        ),
+      draft_processor_yaml: nonEmptyUtf8Yaml(
+        MAX_DRAFT_YAML_BYTES,
+        'draft_processor_yaml',
+      ),
       multi_batch: z.boolean().optional(),
       ...branchGuardFields,
     })
@@ -296,8 +417,8 @@ export class PreviewProcessorBodyDto extends createZodDto(
 export class GetDiagnosticsQueryDto extends createZodDto(
   z
     .object({
-      max_log_lines: z.coerce.number().int().min(1).max(1000).optional(),
-      timeout_ms: z.coerce.number().int().min(100).max(30000).optional(),
+      max_log_lines: optionalBoundedInt(1, MAX_DIAGNOSTIC_LOG_LINES),
+      timeout_ms: optionalBoundedInt(100, MAX_DIAGNOSTIC_TIMEOUT_MS),
       follow_stream: z
         .enum(['true', 'false'])
         .transform((v) => v === 'true')

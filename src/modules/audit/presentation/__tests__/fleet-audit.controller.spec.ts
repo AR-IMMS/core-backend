@@ -1,7 +1,20 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api';
+import type { AuthenticatedHumanContext } from '@modules/iam';
 import type { ListAuditEventsUseCase } from '../../application/list-audit-events.use-case';
 import { FleetAuditController } from '../fleet-audit.controller';
+
+const auditorPrincipal = {
+  userId: 'admin-1',
+  role: 'IT_ADMIN',
+  effectivePermissions: ['fleet:read', 'audit:read'],
+} as unknown as AuthenticatedHumanContext;
+
+const technicianPrincipal = {
+  userId: 'tech-1',
+  role: 'TECHNICIAN',
+  effectivePermissions: ['fleet:read'],
+} as unknown as AuthenticatedHumanContext;
 
 describe('FleetAuditController', () => {
   const execute = jest.fn();
@@ -108,20 +121,52 @@ describe('FleetAuditController', () => {
       latest_hash: 'a'.repeat(64),
     });
 
-    const ndjson = await controller.listFleetAuditEvents({ export: 'ndjson' });
+    const ndjson = await controller.listFleetAuditEvents(
+      { export: 'ndjson' },
+      undefined,
+      auditorPrincipal,
+    );
     expect(typeof ndjson).toBe('string');
     expect(ndjson as string).toContain('evt-export-1');
 
-    const cef = await controller.listFleetAuditEvents({ export: 'cef' });
+    const cef = await controller.listFleetAuditEvents(
+      { export: 'cef' },
+      undefined,
+      auditorPrincipal,
+    );
     expect(cef as string).toContain('CEF:0|AR-IMMS|ControlPlane|0.2|');
 
     await expect(
-      controller.listFleetAuditEvents({ export: 'xml' }),
+      controller.listFleetAuditEvents(
+        { export: 'xml' },
+        undefined,
+        auditorPrincipal,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
 
-    const verified = await controller.listFleetAuditEvents({
-      verify_hash_chain: 'true',
-    });
+    const verified = await controller.listFleetAuditEvents(
+      { verify_hash_chain: 'true' },
+      undefined,
+      auditorPrincipal,
+    );
     expect(verified).toMatchObject({ valid: true, checked_count: 1 });
+  });
+
+  it('rejects export and hash-chain verification without audit:read permission', async () => {
+    await expect(
+      controller.listFleetAuditEvents(
+        { export: 'ndjson' },
+        undefined,
+        technicianPrincipal,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    await expect(
+      controller.listFleetAuditEvents(
+        { verify_hash_chain: 'true' },
+        undefined,
+        technicianPrincipal,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
