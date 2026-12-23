@@ -1,8 +1,10 @@
 import {
   BadRequestException,
+  ConflictException,
   HttpStatus,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import type { AuthenticatedHumanContext } from '@modules/iam';
 import type { ServerResponse } from 'node:http';
@@ -10,7 +12,10 @@ import {
   HTTP_ROUTE_POLICY_METADATA,
   type HttpRoutePolicy,
 } from '@platform/http/api';
-import { FleetUnavailableError } from '../../../application/ports/fleet/fleet-errors';
+import {
+  FleetConflictError,
+  FleetUnavailableError,
+} from '../../../application/ports/fleet/fleet-errors';
 import { CancelFleetInvitationUseCase } from '../../../application/enrollment/cancel-fleet-invitation.use-case';
 import { RequestFleetInvitationUseCase } from '../../../application/enrollment/request-fleet-invitation.use-case';
 import { FleetInvitationQueries } from '../../../application/queries/fleet-queries';
@@ -219,6 +224,137 @@ describe('FleetInvitationController', () => {
         }).success,
       ).toBe(false);
     }
+  });
+
+  test('maps ACTIVE_INVITATION_EXISTS conflict metadata and returns placeholder commands', async () => {
+    const configValues: Record<string, string> = {
+      FLEET_BOOTSTRAP_PUBLIC_ORIGIN: 'https://fleet.example.com:28081/',
+      FLEET_BOOTSTRAP_CORE_ORIGIN: 'https://core.example.com/',
+    };
+    const mockConfig = {
+      get: (key: string) => configValues[key],
+    } as unknown as ConfigService;
+    const ctrl = new FleetInvitationController(
+      useCase,
+      cancelUseCase,
+      queries,
+      mockConfig,
+    );
+
+    execute.mockRejectedValueOnce(
+      new FleetConflictError(
+        'ACTIVE_INVITATION_EXISTS',
+        'An active pending invitation already exists for this node/agent.',
+        undefined,
+        undefined,
+        {
+          existing_invitation_id: 'inv_01JACTIVE',
+          expires_at: '2026-12-23T11:30:00.000Z',
+        },
+      ),
+    );
+    try {
+      await ctrl.create(
+        { node_id: 'node-1' },
+        'client-idempotency-key',
+        principal,
+        { id: 'req-conflict' },
+        response,
+      );
+      throw new Error('expected ConflictException');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toEqual({
+        code: 'ACTIVE_INVITATION_EXISTS',
+        message:
+          'An active pending invitation already exists for this node/agent.',
+        existing_invitation_id: 'inv_01JACTIVE',
+        expires_at: '2026-12-23T11:30:00.000Z',
+      });
+    }
+
+    const rawSecret = 'super-secret-invitation-token-do-not-embed';
+    execute.mockResolvedValueOnce({
+      invitationId: 'invite-cmd',
+      nodeId: 'node-1',
+      status: 'PENDING',
+      expiresAt: new Date('2026-12-23T11:30:00.000Z'),
+      invitationToken: rawSecret,
+    });
+    const created = await ctrl.create(
+      { node_id: 'node-1' },
+      'client-idempotency-key',
+      principal,
+      { id: 'req-cmd' },
+      response,
+    );
+    expect(created.commands).toEqual({
+      install: {
+        linux:
+          'export AR_IMMS_FLEET_INVITATION_TOKEN="<INVITATION_TOKEN>"\ncurl -fsSL "https://core.example.com/api/v1/fleet/bootstrap/install.sh" | sudo -E bash',
+        windows:
+          '$env:AR_IMMS_FLEET_INVITATION_TOKEN = "<INVITATION_TOKEN>"\nirm "https://core.example.com/api/v1/fleet/bootstrap/install.ps1" | iex',
+      },
+      re_enroll: {
+        linux:
+          'export AR_IMMS_FLEET_INVITATION_TOKEN="<INVITATION_TOKEN>"\nsudo -E agentctl enroll --re-enroll --fleet-origin "https://fleet.example.com:28081" --provision-supervisor',
+        windows:
+          '$env:AR_IMMS_FLEET_INVITATION_TOKEN = "<INVITATION_TOKEN>"\nagentctl.exe enroll --re-enroll --fleet-origin "https://fleet.example.com:28081" --provision-supervisor',
+        interactive: 'agentctl enroll',
+      },
+    });
+    expect(JSON.stringify(created.commands)).not.toContain(rawSecret);
+
+    // Falls back to forwarded request origin when FLEET_BOOTSTRAP_CORE_ORIGIN is unset.
+    delete configValues['FLEET_BOOTSTRAP_CORE_ORIGIN'];
+    execute.mockResolvedValueOnce({
+      invitationId: 'invite-cmd-fwd',
+      nodeId: 'node-1',
+      status: 'PENDING',
+      expiresAt: new Date('2026-12-23T11:30:00.000Z'),
+      invitationToken: rawSecret,
+    });
+    const createdFwd = await ctrl.create(
+      { node_id: 'node-1' },
+      'client-idempotency-key',
+      principal,
+      {
+        id: 'req-cmd-fwd',
+        protocol: 'http',
+        headers: {
+          host: 'core-proxy.example.com',
+          'x-forwarded-proto': 'https',
+        },
+      },
+      response,
+    );
+    expect(createdFwd.commands?.install.linux).toContain(
+      'https://core-proxy.example.com/api/v1/fleet/bootstrap/install.sh',
+    );
+  });
+
+  test('forwards target_agent_id filter on list invitations', async () => {
+    const targetAgentId = '11111111-aaaa-4111-8111-111111111111';
+    listExecute.mockResolvedValueOnce({ items: [], nextCursor: null });
+    await controller.list(
+      { limit: 20, target_agent_id: targetAgentId },
+      principal,
+      { id: 'req-list-target' },
+    );
+    expect(listExecute).toHaveBeenCalledWith(
+      {
+        cursor: undefined,
+        limit: 20,
+        nodeId: undefined,
+        status: undefined,
+        targetAgentId,
+      },
+      {
+        actorId: 'verified-user',
+        actorRole: 'IT_ADMIN',
+        requestId: 'req-list-target',
+      },
+    );
   });
 });
 

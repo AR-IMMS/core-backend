@@ -21,13 +21,10 @@ import {
   assertPublicCertificatePem,
   renderLinuxInstallScript,
   renderWindowsInstallScript,
+  resolveRequestOrigin,
+  type BootstrapHttpRequest,
   type BootstrapScriptParams,
 } from './bootstrap-scripts';
-
-interface BootstrapHttpRequest {
-  protocol?: string;
-  headers?: Record<string, string | string[] | undefined>;
-}
 
 /**
  * Serves public Root CA trust anchors and one-liner bootstrap scripts so fresh
@@ -193,29 +190,4 @@ export class FleetBootstrapController {
         this.config.get<string>('FLEET_BOOTSTRAP_DEFAULT_ENV') ?? 'prod',
     };
   }
-}
-
-function resolveRequestOrigin(
-  request: BootstrapHttpRequest,
-): string | undefined {
-  const host = firstHeaderValue(request.headers?.host);
-  if (!host) {
-    return undefined;
-  }
-  const forwardedProto = firstHeaderValue(
-    request.headers?.['x-forwarded-proto'],
-  );
-  const proto = forwardedProto || request.protocol || 'https';
-  return `${proto}://${host}`;
-}
-
-function firstHeaderValue(
-  value: string | string[] | undefined,
-): string | undefined {
-  const first = Array.isArray(value) ? value[0] : value;
-  if (!first) {
-    return undefined;
-  }
-  const segment = first.split(',')[0]?.trim();
-  return segment || undefined;
 }

@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpStatus,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Query,
@@ -17,6 +18,7 @@ import {
   ServiceUnavailableException,
   Headers,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { ServerResponse } from 'node:http';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -50,6 +52,10 @@ import {
   AgentNodeNotEligibleError,
   AgentNodeNotFoundError,
 } from '../../application/enrollment/errors/node-eligibility.errors';
+import {
+  renderInvitationCommands,
+  resolveRequestOrigin,
+} from '../fleet-bootstrap/bootstrap-scripts';
 import { InvitationListDto, InvitationParamsDto } from './fleet-query.dto';
 import { fleetResponse } from './fleet-api-errors';
 
@@ -77,6 +83,7 @@ export class FleetInvitationController {
     private readonly requestInvitation: RequestFleetInvitationUseCase,
     private readonly cancelInvitation: CancelFleetInvitationUseCase,
     private readonly queries: FleetInvitationQueries,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   @Get()
@@ -95,6 +102,9 @@ export class FleetInvitationController {
           limit: query.limit,
           nodeId: query.node_id,
           status: query.status,
+          ...(query.target_agent_id !== undefined
+            ? { targetAgentId: query.target_agent_id }
+            : {}),
         },
         {
           actorId: principal.userId,
@@ -138,7 +148,12 @@ export class FleetInvitationController {
     @Body() params: NodeParamsDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
-    @Req() request: { id?: unknown },
+    @Req()
+    request: {
+      id?: unknown;
+      protocol?: string;
+      headers?: Record<string, string | string[] | undefined>;
+    },
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     response.setHeader('Cache-Control', 'no-store');
@@ -154,6 +169,16 @@ export class FleetInvitationController {
         idempotencyKey,
         actor: { actorId: principal.userId, requestId: getRequestId(request) },
       });
+      const fleetOrigin = this.config
+        ?.get<string>('FLEET_BOOTSTRAP_PUBLIC_ORIGIN')
+        ?.trim();
+      const coreOrigin =
+        this.config?.get<string>('FLEET_BOOTSTRAP_CORE_ORIGIN')?.trim() ||
+        resolveRequestOrigin(request);
+      const commands =
+        result.status === 'PENDING' && fleetOrigin && coreOrigin
+          ? renderInvitationCommands({ coreOrigin, fleetOrigin })
+          : undefined;
       return {
         invitation_id: result.invitationId,
         node_id: result.nodeId,
@@ -164,6 +189,7 @@ export class FleetInvitationController {
         ...(result.invitationToken
           ? { invitation_token: result.invitationToken }
           : {}),
+        ...(commands ? { commands } : {}),
       };
     } catch (error) {
       if (error instanceof AgentNodeNotFoundError)
@@ -172,7 +198,16 @@ export class FleetInvitationController {
         throw new ConflictException({ code: 'NODE_NOT_ELIGIBLE' });
       }
       if (error instanceof FleetConflictError) {
-        throw new ConflictException({ code: error.code });
+        const existingInvitationId = error.metadata?.['existing_invitation_id'];
+        const expiresAt = error.metadata?.['expires_at'];
+        throw new ConflictException({
+          code: error.code,
+          ...(error.detail ? { message: error.detail } : {}),
+          ...(existingInvitationId
+            ? { existing_invitation_id: existingInvitationId }
+            : {}),
+          ...(expiresAt ? { expires_at: expiresAt } : {}),
+        });
       }
       if (error instanceof FleetUnavailableError) {
         throw new ServiceUnavailableException({ code: 'FLEET_UNAVAILABLE' });
