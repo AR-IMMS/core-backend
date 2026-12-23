@@ -305,6 +305,8 @@ export interface ListInvitationsRequest {
   status?: EnrollmentOperationStatus | undefined;
   /** Filters invitations associated with a Node. */
   nodeId?: string | undefined;
+  /** Optional canonical lowercase UUID filter for targeted re-enrollment invitations. */
+  targetAgentId?: string | undefined;
 }
 
 export interface InvitationSummary {
@@ -892,6 +894,7 @@ function createBaseListInvitationsRequest(): ListInvitationsRequest {
     limit: undefined,
     status: undefined,
     nodeId: undefined,
+    targetAgentId: undefined,
   };
 }
 
@@ -911,6 +914,9 @@ export const ListInvitationsRequest: MessageFns<ListInvitationsRequest> = {
     }
     if (message.nodeId !== undefined) {
       writer.uint32(34).string(message.nodeId);
+    }
+    if (message.targetAgentId !== undefined) {
+      writer.uint32(42).string(message.targetAgentId);
     }
     return writer;
   },
@@ -958,6 +964,14 @@ export const ListInvitationsRequest: MessageFns<ListInvitationsRequest> = {
           message.nodeId = reader.string();
           continue;
         }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.targetAgentId = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -979,6 +993,9 @@ export const ListInvitationsRequest: MessageFns<ListInvitationsRequest> = {
       nodeId: isSet(object.nodeId)
         ? globalThis.String(object.nodeId)
         : undefined,
+      targetAgentId: isSet(object.targetAgentId)
+        ? globalThis.String(object.targetAgentId)
+        : undefined,
     };
   },
 
@@ -996,6 +1013,9 @@ export const ListInvitationsRequest: MessageFns<ListInvitationsRequest> = {
     if (message.nodeId !== undefined) {
       obj.nodeId = message.nodeId;
     }
+    if (message.targetAgentId !== undefined) {
+      obj.targetAgentId = message.targetAgentId;
+    }
     return obj;
   },
 
@@ -1012,6 +1032,7 @@ export const ListInvitationsRequest: MessageFns<ListInvitationsRequest> = {
     message.limit = object.limit ?? undefined;
     message.status = object.status ?? undefined;
     message.nodeId = object.nodeId ?? undefined;
+    message.targetAgentId = object.targetAgentId ?? undefined;
     return message;
   },
 };
