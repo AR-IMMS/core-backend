@@ -3,6 +3,8 @@ import {
   DeploymentStatus,
   DeploymentTargetState,
   ManagedBy,
+  type CancelDeploymentRequest,
+  type CancelDeploymentResponse,
   type CreateDeploymentRequest,
   type CreateDeploymentResponse,
   type CreatePolicyRequest,
@@ -11,8 +13,12 @@ import {
   type GetAssignmentResponse,
   type GetDeploymentRequest,
   type GetDeploymentResponse,
+  type ListDeploymentTargetsRequest,
+  type ListDeploymentTargetsResponse,
   type ListPoliciesRequest,
   type ListPoliciesResponse,
+  type ResumeDeploymentRequest,
+  type ResumeDeploymentResponse,
   type RolloutServiceClient,
   type UpdatePolicyRequest,
   type UpdatePolicyResponse,
@@ -40,6 +46,18 @@ interface RolloutStubHandlers {
     CreateDeploymentResponse
   >;
   getDeployment?: UnaryMock<GetDeploymentRequest, GetDeploymentResponse>;
+  listDeploymentTargets?: UnaryMock<
+    ListDeploymentTargetsRequest,
+    ListDeploymentTargetsResponse
+  >;
+  resumeDeployment?: UnaryMock<
+    ResumeDeploymentRequest,
+    ResumeDeploymentResponse
+  >;
+  cancelDeployment?: UnaryMock<
+    CancelDeploymentRequest,
+    CancelDeploymentResponse
+  >;
   createPolicy?: UnaryMock<CreatePolicyRequest, CreatePolicyResponse>;
   updatePolicy?: UnaryMock<UpdatePolicyRequest, UpdatePolicyResponse>;
   listPolicies?: UnaryMock<ListPoliciesRequest, ListPoliciesResponse>;
@@ -68,6 +86,9 @@ function makeStub(overrides: RolloutStubHandlers = {}): RolloutServiceClient {
     createDeployment: unexpected,
     listDeployments: unexpected,
     getDeployment: unexpected,
+    listDeploymentTargets: unexpected,
+    resumeDeployment: unexpected,
+    cancelDeployment: unexpected,
     rollbackDeploymentTarget: unexpected,
     createPolicy: unexpected,
     listPolicies: unexpected,
@@ -124,7 +145,7 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
     });
   });
 
-  test('maps 3-state Deployment targets with joined assignment_state and 7-field summary', async () => {
+  test('omits targets from DeploymentView and normalizes nullable fields', async () => {
     const updatedAt = new Date('2026-12-13T05:01:00.000Z');
     const stub = makeStub({
       getDeployment: (_req, _md, _opts, cb) => {
@@ -153,27 +174,112 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
             targets: [
               {
                 agentId,
+                hostname: 'web-prod-01',
                 managedBy: ManagedBy.MANAGED_BY_MANUAL,
                 state: DeploymentTargetState.DEPLOYMENT_TARGET_STATE_DISPATCHED,
                 assignmentState: AssignmentState.ASSIGNMENT_STATE_PENDING,
                 skipReason: '',
                 previousRevisionId: '',
-                lastError: '',
-                waveIndex: 0,
-                updatedAt,
-              },
-              {
-                agentId: '22222222-2222-4222-8222-222222222222',
-                managedBy: ManagedBy.MANAGED_BY_UNSPECIFIED,
-                state: DeploymentTargetState.DEPLOYMENT_TARGET_STATE_SKIPPED,
-                assignmentState: AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED,
-                skipReason: 'OWNED_BY_MANUAL',
-                previousRevisionId: '',
+                canRollback: true,
                 lastError: '',
                 waveIndex: 0,
                 updatedAt,
               },
             ],
+            createdBy: 'admin-1',
+            createdAt: updatedAt,
+            updatedAt,
+          },
+        });
+        return {};
+      },
+      listDeploymentTargets: (_req, _md, _opts, cb) => {
+        cb(null, {
+          items: [
+            {
+              agentId,
+              hostname: 'web-prod-01',
+              managedBy: ManagedBy.MANAGED_BY_MANUAL,
+              state: DeploymentTargetState.DEPLOYMENT_TARGET_STATE_DISPATCHED,
+              assignmentState: AssignmentState.ASSIGNMENT_STATE_PENDING,
+              skipReason: '',
+              previousRevisionId: revId,
+              canRollback: true,
+              lastError: '',
+              waveIndex: 0,
+              updatedAt,
+            },
+            {
+              agentId: '22222222-2222-4222-8222-222222222222',
+              hostname: '',
+              managedBy: ManagedBy.MANAGED_BY_UNSPECIFIED,
+              state: DeploymentTargetState.DEPLOYMENT_TARGET_STATE_SKIPPED,
+              assignmentState: AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED,
+              skipReason: 'DEPLOYMENT_CANCELLED',
+              previousRevisionId: '',
+              canRollback: false,
+              lastError: '',
+              waveIndex: 0,
+              updatedAt,
+            },
+          ],
+          nextCursor: '22222222-2222-4222-8222-222222222222',
+        });
+        return {};
+      },
+      resumeDeployment: (_req, _md, _opts, cb) => {
+        cb(null, {
+          deployment: {
+            deploymentId: depId,
+            revisionId: revId,
+            revisionHash: 'b'.repeat(64),
+            forceOverride: false,
+            status: DeploymentStatus.DEPLOYMENT_STATUS_IN_PROGRESS,
+            strategy: 'canary',
+            canaryPercent: 20,
+            currentWave: 1,
+            totalWaves: 2,
+            autoRollback: true,
+            pausedReason: '',
+            summary: {
+              total: 3,
+              queued: 1,
+              dispatched: 2,
+              skipped: 0,
+              pending: 1,
+              converged: 1,
+              error: 0,
+            },
+            createdBy: 'admin-1',
+            createdAt: updatedAt,
+            updatedAt,
+          },
+        });
+        return {};
+      },
+      cancelDeployment: (_req, _md, _opts, cb) => {
+        cb(null, {
+          deployment: {
+            deploymentId: depId,
+            revisionId: revId,
+            revisionHash: 'b'.repeat(64),
+            forceOverride: false,
+            status: DeploymentStatus.DEPLOYMENT_STATUS_CANCELLED,
+            strategy: 'rolling',
+            canaryPercent: 0,
+            currentWave: 0,
+            totalWaves: 2,
+            autoRollback: false,
+            pausedReason: '',
+            summary: {
+              total: 3,
+              queued: 0,
+              dispatched: 1,
+              skipped: 2,
+              pending: 1,
+              converged: 0,
+              error: 0,
+            },
             createdBy: 'admin-1',
             createdAt: updatedAt,
             updatedAt,
@@ -194,17 +300,54 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
       converged: 0,
       error: 0,
     });
-    expect(dep.targets?.[0]).toMatchObject({
+    expect('targets' in dep).toBe(false);
+    expect(dep.canary_percent).toBeNull();
+    expect(dep.scheduled_at).toBeNull();
+    expect(dep.paused_reason).toBeNull();
+
+    const page = await adapter.listDeploymentTargets(
+      { deploymentId: depId, limit: 50, state: 'DISPATCHED' },
+      actor,
+    );
+    expect(page.next_cursor).toBe('22222222-2222-4222-8222-222222222222');
+    expect(page.items[0]).toEqual({
       agent_id: agentId,
-      managed_by: 'MANUAL',
+      hostname: 'web-prod-01',
       state: 'DISPATCHED',
       assignment_state: 'PENDING',
+      skip_reason: null,
+      can_rollback: true,
+      last_error: null,
+      wave_index: 0,
+      updated_at: updatedAt.toISOString(),
     });
-    expect(dep.targets?.[1]).toMatchObject({
+    expect(page.items[1]).toEqual({
+      agent_id: '22222222-2222-4222-8222-222222222222',
+      hostname: null,
       state: 'SKIPPED',
-      skip_reason: 'OWNED_BY_MANUAL',
+      assignment_state: null,
+      skip_reason: 'DEPLOYMENT_CANCELLED',
+      can_rollback: false,
+      last_error: null,
+      wave_index: 0,
+      updated_at: updatedAt.toISOString(),
     });
-    expect(dep.targets?.[1].assignment_state).toBeUndefined();
+
+    const resumed = await adapter.resumeDeployment(
+      { deploymentId: depId, idempotencyKey: 'resume-key-000001' },
+      actor,
+    );
+    expect(resumed.status).toBe('IN_PROGRESS');
+    expect(resumed.canary_percent).toBe(20);
+    expect(resumed.paused_reason).toBeNull();
+
+    const cancelled = await adapter.cancelDeployment(
+      { deploymentId: depId, idempotencyKey: 'cancel-key-000001' },
+      actor,
+    );
+    expect(cancelled.status).toBe('CANCELLED');
+    expect(cancelled.canary_percent).toBeNull();
+    expect(cancelled.summary.skipped).toBe(2);
   });
 
   test('maps Policy overridden_warnings and list overridden_warning_count', async () => {
