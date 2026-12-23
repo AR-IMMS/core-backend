@@ -22,6 +22,8 @@ export const FLEET_AUDIT_ACTIONS = {
   ASSIGNMENT_ROLLED_BACK: 'fleet.assignment.rolled_back',
   ASSIGNMENT_MANUAL_RELEASED: 'fleet.assignment.manual_released',
   DEPLOYMENT_CREATED: 'fleet.deployment.created',
+  DEPLOYMENT_RESUMED: 'fleet.deployment.resumed',
+  DEPLOYMENT_CANCELLED: 'fleet.deployment.cancelled',
   DEPLOYMENT_TARGET_ROLLED_BACK: 'fleet.deployment.target_rolled_back',
   POLICY_CREATED: 'fleet.policy.created',
   POLICY_UPDATED: 'fleet.policy.updated',

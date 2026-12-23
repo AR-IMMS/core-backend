@@ -7,6 +7,7 @@ import {
   RolloutServiceClient,
   type AssignAgentResponse,
   type Assignment,
+  type CancelDeploymentResponse,
   type CreateDeploymentResponse,
   type CreatePolicyResponse,
   type DeletePolicyResponse,
@@ -16,11 +17,13 @@ import {
   type GetAssignmentResponse,
   type GetDeploymentResponse,
   type GetPolicyResponse,
+  type ListDeploymentTargetsResponse,
   type ListDeploymentsResponse,
   type ListPoliciesResponse,
   type Policy,
   type PolicyOverrideWarning,
   type ReleaseManualOwnershipResponse,
+  type ResumeDeploymentResponse,
   type RollbackAgentResponse,
   type RollbackDeploymentTargetResponse,
   type UpdatePolicyResponse,
@@ -31,6 +34,7 @@ import type {
   DeploymentTargetView,
   DeploymentView,
   FleetRolloutPort,
+  ListDeploymentTargetsResult,
   ListDeploymentsResult,
   ListPoliciesResult,
   PolicyEvaluationResult,
@@ -261,6 +265,108 @@ export class FleetRolloutGrpcAdapter
       { actor, readOnly: true, retryable: true },
     );
     return mapDeployment(res.deployment);
+  }
+
+  async listDeploymentTargets(
+    query: {
+      readonly deploymentId: string;
+      readonly cursor?: string;
+      readonly limit?: number;
+      readonly waveIndex?: number;
+      readonly state?: string;
+      readonly assignmentState?: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<ListDeploymentTargetsResult> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      ListDeploymentTargetsResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.listDeploymentTargets(
+          {
+            deploymentId: query.deploymentId,
+            cursor: query.cursor ?? '',
+            limit: query.limit ?? 50,
+            ...(query.waveIndex !== undefined
+              ? { waveIndex: query.waveIndex }
+              : {}),
+            state: toProtoTargetState(query.state),
+            assignmentState: toProtoAssignmentState(query.assignmentState),
+          },
+          md,
+          opts,
+          cb,
+        ),
+      { actor, readOnly: true, retryable: true },
+    );
+    return {
+      items: res.items.map(mapTarget),
+      next_cursor: res.nextCursor || null,
+    };
+  }
+
+  async resumeDeployment(
+    input: {
+      readonly deploymentId: string;
+      readonly idempotencyKey: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<DeploymentView> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      ResumeDeploymentResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.resumeDeployment(
+          {
+            deploymentId: input.deploymentId,
+            idempotencyKey: input.idempotencyKey,
+          },
+          md,
+          opts,
+          cb,
+        ),
+      {
+        actor: { ...actor, idempotencyKey: input.idempotencyKey },
+        readOnly: false,
+        retryable: false,
+      },
+    );
+    return mapDeploymentSummaryItem(res.deployment);
+  }
+
+  async cancelDeployment(
+    input: {
+      readonly deploymentId: string;
+      readonly idempotencyKey: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<DeploymentView> {
+    const res = await this.client.invokeGateway<
+      RolloutServiceClient,
+      CancelDeploymentResponse
+    >(
+      this.stub,
+      (stub, md, opts, cb) =>
+        stub.cancelDeployment(
+          {
+            deploymentId: input.deploymentId,
+            idempotencyKey: input.idempotencyKey,
+          },
+          md,
+          opts,
+          cb,
+        ),
+      {
+        actor: { ...actor, idempotencyKey: input.idempotencyKey },
+        readOnly: false,
+        retryable: false,
+      },
+    );
+    return mapDeploymentSummaryItem(res.deployment);
   }
 
   async rollbackDeploymentTarget(
@@ -509,6 +615,8 @@ function mapDeploymentStatus(v: DeploymentStatus): string {
       return 'PAUSED';
     case DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK:
       return 'ROLLED_BACK';
+    case DeploymentStatus.DEPLOYMENT_STATUS_CANCELLED:
+      return 'CANCELLED';
     default:
       return 'UNSPECIFIED';
   }
@@ -528,8 +636,36 @@ function toProtoDeploymentStatus(v: string | undefined): DeploymentStatus {
       return DeploymentStatus.DEPLOYMENT_STATUS_PAUSED;
     case 'ROLLED_BACK':
       return DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK;
+    case 'CANCELLED':
+      return DeploymentStatus.DEPLOYMENT_STATUS_CANCELLED;
     default:
       return DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED;
+  }
+}
+
+function toProtoTargetState(v: string | undefined): DeploymentTargetState {
+  switch (v) {
+    case 'QUEUED':
+      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_QUEUED;
+    case 'DISPATCHED':
+      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_DISPATCHED;
+    case 'SKIPPED':
+      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_SKIPPED;
+    default:
+      return DeploymentTargetState.DEPLOYMENT_TARGET_STATE_UNSPECIFIED;
+  }
+}
+
+function toProtoAssignmentState(v: string | undefined): AssignmentState {
+  switch (v) {
+    case 'PENDING':
+      return AssignmentState.ASSIGNMENT_STATE_PENDING;
+    case 'CONVERGED':
+      return AssignmentState.ASSIGNMENT_STATE_CONVERGED;
+    case 'ERROR':
+      return AssignmentState.ASSIGNMENT_STATE_ERROR;
+    default:
+      return AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED;
   }
 }
 
@@ -572,38 +708,41 @@ function mapAssignment(a: Assignment | undefined): AssignmentView {
 function mapTarget(t: DeploymentTarget): DeploymentTargetView {
   return {
     agent_id: t.agentId,
-    managed_by: mapManagedBy(t.managedBy),
+    hostname: t.hostname || null,
     state: mapTargetState(t.state),
-    ...(t.assignmentState !== undefined &&
-    t.assignmentState !== AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED
-      ? { assignment_state: mapAssignmentState(t.assignmentState) }
-      : {}),
-    ...(t.skipReason ? { skip_reason: t.skipReason } : {}),
-    ...(t.previousRevisionId
-      ? { previous_revision_id: t.previousRevisionId }
-      : {}),
-    ...(t.lastError ? { last_error: t.lastError } : {}),
-    ...(t.waveIndex !== undefined ? { wave_index: t.waveIndex } : {}),
+    assignment_state:
+      t.assignmentState !== undefined &&
+      t.assignmentState !== AssignmentState.ASSIGNMENT_STATE_UNSPECIFIED
+        ? mapAssignmentState(t.assignmentState)
+        : null,
+    skip_reason: t.skipReason || null,
+    can_rollback: Boolean(t.canRollback),
+    last_error: t.lastError || null,
+    wave_index: t.waveIndex ?? 0,
     updated_at: t.updatedAt?.toISOString() ?? new Date(0).toISOString(),
   };
 }
 
 function mapDeployment(d: Deployment | undefined): DeploymentView {
+  const status = mapDeploymentStatus(
+    d?.status ?? DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED,
+  );
+  const strategy = d?.strategy || 'immediate';
   return {
     deployment_id: d?.deploymentId ?? '',
     revision_id: d?.revisionId ?? '',
     revision_hash: d?.revisionHash ?? '',
     force_override: d?.forceOverride ?? false,
-    status: mapDeploymentStatus(
-      d?.status ?? DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED,
-    ),
-    ...(d?.strategy ? { strategy: d.strategy } : {}),
-    ...(d?.canaryPercent ? { canary_percent: d.canaryPercent } : {}),
-    ...(d?.scheduledAt ? { scheduled_at: d.scheduledAt.toISOString() } : {}),
-    ...(d?.currentWave !== undefined ? { current_wave: d.currentWave } : {}),
-    ...(d?.totalWaves ? { total_waves: d.totalWaves } : {}),
-    ...(d?.pausedReason ? { paused_reason: d.pausedReason } : {}),
-    ...(d?.autoRollback !== undefined ? { auto_rollback: d.autoRollback } : {}),
+    status,
+    strategy,
+    canary_percent:
+      strategy === 'canary' && d?.canaryPercent ? d.canaryPercent : null,
+    scheduled_at: d?.scheduledAt ? d.scheduledAt.toISOString() : null,
+    current_wave: d?.currentWave ?? 0,
+    total_waves: d?.totalWaves && d.totalWaves > 0 ? d.totalWaves : 1,
+    paused_reason:
+      status === 'PAUSED' && d?.pausedReason ? d.pausedReason : null,
+    auto_rollback: d?.autoRollback ?? false,
     summary: {
       total: d?.summary?.total ?? 0,
       queued: d?.summary?.queued ?? 0,
@@ -613,39 +752,46 @@ function mapDeployment(d: Deployment | undefined): DeploymentView {
       converged: d?.summary?.converged ?? 0,
       error: d?.summary?.error ?? 0,
     },
-    targets: (d?.targets ?? []).map(mapTarget),
     created_by: d?.createdBy ?? '',
     created_at: d?.createdAt?.toISOString() ?? new Date(0).toISOString(),
     updated_at: d?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
   };
 }
 
-function mapDeploymentSummaryItem(d: DeploymentSummaryItem): DeploymentView {
+function mapDeploymentSummaryItem(
+  d: DeploymentSummaryItem | undefined,
+): DeploymentView {
+  const status = mapDeploymentStatus(
+    d?.status ?? DeploymentStatus.DEPLOYMENT_STATUS_UNSPECIFIED,
+  );
+  const strategy = d?.strategy || 'immediate';
   return {
-    deployment_id: d.deploymentId,
-    revision_id: d.revisionId,
-    revision_hash: d.revisionHash,
-    force_override: d.forceOverride,
-    status: mapDeploymentStatus(d.status),
-    ...(d.strategy ? { strategy: d.strategy } : {}),
-    ...(d.canaryPercent ? { canary_percent: d.canaryPercent } : {}),
-    ...(d.scheduledAt ? { scheduled_at: d.scheduledAt.toISOString() } : {}),
-    ...(d.currentWave !== undefined ? { current_wave: d.currentWave } : {}),
-    ...(d.totalWaves ? { total_waves: d.totalWaves } : {}),
-    ...(d.pausedReason ? { paused_reason: d.pausedReason } : {}),
-    ...(d.autoRollback !== undefined ? { auto_rollback: d.autoRollback } : {}),
+    deployment_id: d?.deploymentId ?? '',
+    revision_id: d?.revisionId ?? '',
+    revision_hash: d?.revisionHash ?? '',
+    force_override: d?.forceOverride ?? false,
+    status,
+    strategy,
+    canary_percent:
+      strategy === 'canary' && d?.canaryPercent ? d.canaryPercent : null,
+    scheduled_at: d?.scheduledAt ? d.scheduledAt.toISOString() : null,
+    current_wave: d?.currentWave ?? 0,
+    total_waves: d?.totalWaves && d.totalWaves > 0 ? d.totalWaves : 1,
+    paused_reason:
+      status === 'PAUSED' && d?.pausedReason ? d.pausedReason : null,
+    auto_rollback: d?.autoRollback ?? false,
     summary: {
-      total: d.summary?.total ?? 0,
-      queued: d.summary?.queued ?? 0,
-      dispatched: d.summary?.dispatched ?? 0,
-      skipped: d.summary?.skipped ?? 0,
-      pending: d.summary?.pending ?? 0,
-      converged: d.summary?.converged ?? 0,
-      error: d.summary?.error ?? 0,
+      total: d?.summary?.total ?? 0,
+      queued: d?.summary?.queued ?? 0,
+      dispatched: d?.summary?.dispatched ?? 0,
+      skipped: d?.summary?.skipped ?? 0,
+      pending: d?.summary?.pending ?? 0,
+      converged: d?.summary?.converged ?? 0,
+      error: d?.summary?.error ?? 0,
     },
-    created_by: d.createdBy,
-    created_at: d.createdAt?.toISOString() ?? new Date(0).toISOString(),
-    updated_at: d.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+    created_by: d?.createdBy ?? '',
+    created_at: d?.createdAt?.toISOString() ?? new Date(0).toISOString(),
+    updated_at: d?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
   };
 }
 

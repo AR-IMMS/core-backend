@@ -39,6 +39,7 @@ import {
   CreatePolicyBodyDto,
   DeploymentIdParamsDto,
   DeploymentTargetParamsDto,
+  ListDeploymentTargetsQueryDto,
   ListDeploymentsQueryDto,
   ListPoliciesQueryDto,
   PolicyIdParamsDto,
@@ -227,9 +228,9 @@ export class FleetRolloutController {
 
   @Get('deployments/:deploymentId')
   @RequirePermissions('fleet:read')
-  @ApiOperation({ summary: 'Read one Bulk Deployment and target statuses' })
+  @ApiOperation({ summary: 'Read one Bulk Deployment summary and wave status' })
   @ApiParam({ name: 'deploymentId', required: true, type: String })
-  @ApiOkResponse({ description: 'Bulk Deployment and target statuses.' })
+  @ApiOkResponse({ description: 'Bulk Deployment summary and wave status.' })
   getDeployment(
     @Param() params: DeploymentIdParamsDto,
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
@@ -241,6 +242,100 @@ export class FleetRolloutController {
         buildFleetActor(principal, request),
       ),
     );
+  }
+
+  @Get('deployments/:deploymentId/targets')
+  @RequirePermissions('fleet:read')
+  @ApiOperation({
+    summary: 'List paginated target statuses for a Bulk Deployment',
+  })
+  @ApiParam({ name: 'deploymentId', required: true, type: String })
+  @ApiOkResponse({
+    description: 'Cursor-paginated Bulk Deployment targets.',
+  })
+  listDeploymentTargets(
+    @Param() params: DeploymentIdParamsDto,
+    @Query() query: ListDeploymentTargetsQueryDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(async () => {
+      const page = await this.rollout.listDeploymentTargets(
+        {
+          deploymentId: params.deploymentId,
+          cursor: query.cursor,
+          limit: query.limit ?? 50,
+          waveIndex: query.wave_index,
+          state: query.state,
+          assignmentState: query.assignment_state,
+        },
+        buildFleetActor(principal, request),
+      );
+      return new PaginatedResult([...page.items], {
+        type: 'cursor',
+        next_cursor: page.next_cursor,
+      });
+    });
+  }
+
+  @Post('deployments/:deploymentId/resume')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequirePermissions('fleet:rollout:execute')
+  @ApiOperation({ summary: 'Resume a PAUSED Bulk Deployment' })
+  @ApiParam({ name: 'deploymentId', required: true, type: String })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUIDv4 or ULID idempotency key.',
+  })
+  @ApiAcceptedResponse({ description: 'Bulk Deployment resumed and queued.' })
+  resumeDeployment(
+    @Param() params: DeploymentIdParamsDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() => {
+      const idempotencyKey = requireIdempotencyKey(idempotencyKeyHeader);
+      return this.rollout.resumeDeployment(
+        {
+          deploymentId: params.deploymentId,
+          idempotencyKey,
+        },
+        buildFleetActor(principal, request, idempotencyKey),
+      );
+    });
+  }
+
+  @Post('deployments/:deploymentId/cancel')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequirePermissions('fleet:rollout:execute')
+  @ApiOperation({
+    summary: 'Cancel a SCHEDULED, PAUSED, or IN_PROGRESS Bulk Deployment',
+  })
+  @ApiParam({ name: 'deploymentId', required: true, type: String })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'UUIDv4 or ULID idempotency key.',
+  })
+  @ApiAcceptedResponse({ description: 'Bulk Deployment cancelled.' })
+  cancelDeployment(
+    @Param() params: DeploymentIdParamsDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() => {
+      const idempotencyKey = requireIdempotencyKey(idempotencyKeyHeader);
+      return this.rollout.cancelDeployment(
+        {
+          deploymentId: params.deploymentId,
+          idempotencyKey,
+        },
+        buildFleetActor(principal, request, idempotencyKey),
+      );
+    });
   }
 
   @Post('deployments/:deploymentId/targets/:agentId/rollback')

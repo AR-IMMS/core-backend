@@ -29,13 +29,13 @@ export interface DeploymentSummaryView {
 
 export interface DeploymentTargetView {
   readonly agent_id: string;
-  readonly managed_by: string;
+  readonly hostname: string | null;
   readonly state: string;
-  readonly assignment_state?: string;
-  readonly skip_reason?: string;
-  readonly previous_revision_id?: string;
-  readonly last_error?: string;
-  readonly wave_index?: number;
+  readonly assignment_state: string | null;
+  readonly skip_reason: string | null;
+  readonly can_rollback: boolean;
+  readonly last_error: string | null;
+  readonly wave_index: number;
   readonly updated_at: string;
 }
 
@@ -45,18 +45,22 @@ export interface DeploymentView {
   readonly revision_hash: string;
   readonly force_override: boolean;
   readonly status: string;
-  readonly strategy?: string;
-  readonly canary_percent?: number;
-  readonly scheduled_at?: string;
-  readonly current_wave?: number;
-  readonly total_waves?: number;
-  readonly paused_reason?: string;
-  readonly auto_rollback?: boolean;
+  readonly strategy: string;
+  readonly canary_percent: number | null;
+  readonly scheduled_at: string | null;
+  readonly current_wave: number;
+  readonly total_waves: number;
+  readonly paused_reason: string | null;
+  readonly auto_rollback: boolean;
   readonly summary: DeploymentSummaryView;
-  readonly targets?: readonly DeploymentTargetView[];
   readonly created_by: string;
   readonly created_at: string;
   readonly updated_at: string;
+}
+
+export interface ListDeploymentTargetsResult {
+  readonly items: readonly DeploymentTargetView[];
+  readonly next_cursor: string | null;
 }
 
 export interface CreateDeploymentResult {
@@ -171,6 +175,34 @@ export interface FleetRolloutPort {
 
   getDeployment(
     deploymentId: string,
+    actor: FleetActorContext,
+  ): Promise<DeploymentView>;
+
+  listDeploymentTargets(
+    query: {
+      readonly deploymentId: string;
+      readonly cursor?: string;
+      readonly limit?: number;
+      readonly waveIndex?: number;
+      readonly state?: string;
+      readonly assignmentState?: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<ListDeploymentTargetsResult>;
+
+  resumeDeployment(
+    input: {
+      readonly deploymentId: string;
+      readonly idempotencyKey: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<DeploymentView>;
+
+  cancelDeployment(
+    input: {
+      readonly deploymentId: string;
+      readonly idempotencyKey: string;
+    },
     actor: FleetActorContext,
   ): Promise<DeploymentView>;
 
