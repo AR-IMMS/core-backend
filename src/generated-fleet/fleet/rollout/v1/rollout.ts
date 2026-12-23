@@ -114,6 +114,7 @@ export enum DeploymentStatus {
   DEPLOYMENT_STATUS_SCHEDULED = 4,
   DEPLOYMENT_STATUS_PAUSED = 5,
   DEPLOYMENT_STATUS_ROLLED_BACK = 6,
+  DEPLOYMENT_STATUS_CANCELLED = 7,
   UNRECOGNIZED = -1,
 }
 
@@ -140,6 +141,9 @@ export function deploymentStatusFromJSON(object: any): DeploymentStatus {
     case 6:
     case 'DEPLOYMENT_STATUS_ROLLED_BACK':
       return DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK;
+    case 7:
+    case 'DEPLOYMENT_STATUS_CANCELLED':
+      return DeploymentStatus.DEPLOYMENT_STATUS_CANCELLED;
     case -1:
     case 'UNRECOGNIZED':
     default:
@@ -163,6 +167,8 @@ export function deploymentStatusToJSON(object: DeploymentStatus): string {
       return 'DEPLOYMENT_STATUS_PAUSED';
     case DeploymentStatus.DEPLOYMENT_STATUS_ROLLED_BACK:
       return 'DEPLOYMENT_STATUS_ROLLED_BACK';
+    case DeploymentStatus.DEPLOYMENT_STATUS_CANCELLED:
+      return 'DEPLOYMENT_STATUS_CANCELLED';
     case DeploymentStatus.UNRECOGNIZED:
     default:
       return 'UNRECOGNIZED';
@@ -292,6 +298,8 @@ export interface DeploymentTarget {
   updatedAt?: Date | undefined;
   assignmentState: AssignmentState;
   waveIndex: number;
+  hostname: string;
+  canRollback: boolean;
 }
 
 export interface Deployment {
@@ -369,6 +377,38 @@ export interface GetDeploymentRequest {
 
 export interface GetDeploymentResponse {
   deployment?: Deployment | undefined;
+}
+
+export interface ListDeploymentTargetsRequest {
+  deploymentId: string;
+  cursor: string;
+  limit: number;
+  waveIndex?: number | undefined;
+  state: DeploymentTargetState;
+  assignmentState: AssignmentState;
+}
+
+export interface ListDeploymentTargetsResponse {
+  items: DeploymentTarget[];
+  nextCursor: string;
+}
+
+export interface ResumeDeploymentRequest {
+  deploymentId: string;
+  idempotencyKey: string;
+}
+
+export interface ResumeDeploymentResponse {
+  deployment?: DeploymentSummaryItem | undefined;
+}
+
+export interface CancelDeploymentRequest {
+  deploymentId: string;
+  idempotencyKey: string;
+}
+
+export interface CancelDeploymentResponse {
+  deployment?: DeploymentSummaryItem | undefined;
 }
 
 export interface RollbackDeploymentTargetRequest {
@@ -1681,6 +1721,8 @@ function createBaseDeploymentTarget(): DeploymentTarget {
     updatedAt: undefined,
     assignmentState: 0,
     waveIndex: 0,
+    hostname: '',
+    canRollback: false,
   };
 }
 
@@ -1718,6 +1760,12 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     }
     if (message.waveIndex !== 0) {
       writer.uint32(72).uint32(message.waveIndex);
+    }
+    if (message.hostname !== '') {
+      writer.uint32(82).string(message.hostname);
+    }
+    if (message.canRollback !== false) {
+      writer.uint32(88).bool(message.canRollback);
     }
     return writer;
   },
@@ -1804,6 +1852,22 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
           message.waveIndex = reader.uint32();
           continue;
         }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.hostname = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.canRollback = reader.bool();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1840,6 +1904,12 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
       waveIndex: isSet(object.waveIndex)
         ? globalThis.Number(object.waveIndex)
         : 0,
+      hostname: isSet(object.hostname)
+        ? globalThis.String(object.hostname)
+        : '',
+      canRollback: isSet(object.canRollback)
+        ? globalThis.Boolean(object.canRollback)
+        : false,
     };
   },
 
@@ -1872,6 +1942,12 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     if (message.waveIndex !== 0) {
       obj.waveIndex = Math.round(message.waveIndex);
     }
+    if (message.hostname !== '') {
+      obj.hostname = message.hostname;
+    }
+    if (message.canRollback !== false) {
+      obj.canRollback = message.canRollback;
+    }
     return obj;
   },
 
@@ -1893,6 +1969,8 @@ export const DeploymentTarget: MessageFns<DeploymentTarget> = {
     message.updatedAt = object.updatedAt ?? undefined;
     message.assignmentState = object.assignmentState ?? 0;
     message.waveIndex = object.waveIndex ?? 0;
+    message.hostname = object.hostname ?? '';
+    message.canRollback = object.canRollback ?? false;
     return message;
   },
 };
@@ -3381,6 +3459,614 @@ export const GetDeploymentResponse: MessageFns<GetDeploymentResponse> = {
     message.deployment =
       object.deployment !== undefined && object.deployment !== null
         ? Deployment.fromPartial(object.deployment)
+        : undefined;
+    return message;
+  },
+};
+
+function createBaseListDeploymentTargetsRequest(): ListDeploymentTargetsRequest {
+  return {
+    deploymentId: '',
+    cursor: '',
+    limit: 0,
+    waveIndex: undefined,
+    state: 0,
+    assignmentState: 0,
+  };
+}
+
+export const ListDeploymentTargetsRequest: MessageFns<ListDeploymentTargetsRequest> =
+  {
+    encode(
+      message: ListDeploymentTargetsRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.deploymentId !== '') {
+        writer.uint32(10).string(message.deploymentId);
+      }
+      if (message.cursor !== '') {
+        writer.uint32(18).string(message.cursor);
+      }
+      if (message.limit !== 0) {
+        writer.uint32(24).uint32(message.limit);
+      }
+      if (message.waveIndex !== undefined) {
+        writer.uint32(32).uint32(message.waveIndex);
+      }
+      if (message.state !== 0) {
+        writer.uint32(40).int32(message.state);
+      }
+      if (message.assignmentState !== 0) {
+        writer.uint32(48).int32(message.assignmentState);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): ListDeploymentTargetsRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListDeploymentTargetsRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.deploymentId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.limit = reader.uint32();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.waveIndex = reader.uint32();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.state = reader.int32() as any;
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.assignmentState = reader.int32() as any;
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): ListDeploymentTargetsRequest {
+      return {
+        deploymentId: isSet(object.deploymentId)
+          ? globalThis.String(object.deploymentId)
+          : '',
+        cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : '',
+        limit: isSet(object.limit) ? globalThis.Number(object.limit) : 0,
+        waveIndex: isSet(object.waveIndex)
+          ? globalThis.Number(object.waveIndex)
+          : undefined,
+        state: isSet(object.state)
+          ? deploymentTargetStateFromJSON(object.state)
+          : 0,
+        assignmentState: isSet(object.assignmentState)
+          ? assignmentStateFromJSON(object.assignmentState)
+          : 0,
+      };
+    },
+
+    toJSON(message: ListDeploymentTargetsRequest): unknown {
+      const obj: any = {};
+      if (message.deploymentId !== '') {
+        obj.deploymentId = message.deploymentId;
+      }
+      if (message.cursor !== '') {
+        obj.cursor = message.cursor;
+      }
+      if (message.limit !== 0) {
+        obj.limit = Math.round(message.limit);
+      }
+      if (message.waveIndex !== undefined) {
+        obj.waveIndex = Math.round(message.waveIndex);
+      }
+      if (message.state !== 0) {
+        obj.state = deploymentTargetStateToJSON(message.state);
+      }
+      if (message.assignmentState !== 0) {
+        obj.assignmentState = assignmentStateToJSON(message.assignmentState);
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<ListDeploymentTargetsRequest>, I>>(
+      base?: I,
+    ): ListDeploymentTargetsRequest {
+      return ListDeploymentTargetsRequest.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<ListDeploymentTargetsRequest>, I>>(
+      object: I,
+    ): ListDeploymentTargetsRequest {
+      const message = createBaseListDeploymentTargetsRequest();
+      message.deploymentId = object.deploymentId ?? '';
+      message.cursor = object.cursor ?? '';
+      message.limit = object.limit ?? 0;
+      message.waveIndex = object.waveIndex ?? undefined;
+      message.state = object.state ?? 0;
+      message.assignmentState = object.assignmentState ?? 0;
+      return message;
+    },
+  };
+
+function createBaseListDeploymentTargetsResponse(): ListDeploymentTargetsResponse {
+  return { items: [], nextCursor: '' };
+}
+
+export const ListDeploymentTargetsResponse: MessageFns<ListDeploymentTargetsResponse> =
+  {
+    encode(
+      message: ListDeploymentTargetsResponse,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      for (const v of message.items) {
+        DeploymentTarget.encode(v!, writer.uint32(10).fork()).join();
+      }
+      if (message.nextCursor !== '') {
+        writer.uint32(18).string(message.nextCursor);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): ListDeploymentTargetsResponse {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListDeploymentTargetsResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.items.push(
+              DeploymentTarget.decode(reader, reader.uint32()),
+            );
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.nextCursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): ListDeploymentTargetsResponse {
+      return {
+        items: globalThis.Array.isArray(object?.items)
+          ? object.items.map((e: any) => DeploymentTarget.fromJSON(e))
+          : [],
+        nextCursor: isSet(object.nextCursor)
+          ? globalThis.String(object.nextCursor)
+          : '',
+      };
+    },
+
+    toJSON(message: ListDeploymentTargetsResponse): unknown {
+      const obj: any = {};
+      if (message.items?.length) {
+        obj.items = message.items.map((e) => DeploymentTarget.toJSON(e));
+      }
+      if (message.nextCursor !== '') {
+        obj.nextCursor = message.nextCursor;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<ListDeploymentTargetsResponse>, I>>(
+      base?: I,
+    ): ListDeploymentTargetsResponse {
+      return ListDeploymentTargetsResponse.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<ListDeploymentTargetsResponse>, I>>(
+      object: I,
+    ): ListDeploymentTargetsResponse {
+      const message = createBaseListDeploymentTargetsResponse();
+      message.items =
+        object.items?.map((e) => DeploymentTarget.fromPartial(e)) || [];
+      message.nextCursor = object.nextCursor ?? '';
+      return message;
+    },
+  };
+
+function createBaseResumeDeploymentRequest(): ResumeDeploymentRequest {
+  return { deploymentId: '', idempotencyKey: '' };
+}
+
+export const ResumeDeploymentRequest: MessageFns<ResumeDeploymentRequest> = {
+  encode(
+    message: ResumeDeploymentRequest,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.deploymentId !== '') {
+      writer.uint32(10).string(message.deploymentId);
+    }
+    if (message.idempotencyKey !== '') {
+      writer.uint32(18).string(message.idempotencyKey);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ResumeDeploymentRequest {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseResumeDeploymentRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.deploymentId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.idempotencyKey = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ResumeDeploymentRequest {
+    return {
+      deploymentId: isSet(object.deploymentId)
+        ? globalThis.String(object.deploymentId)
+        : '',
+      idempotencyKey: isSet(object.idempotencyKey)
+        ? globalThis.String(object.idempotencyKey)
+        : '',
+    };
+  },
+
+  toJSON(message: ResumeDeploymentRequest): unknown {
+    const obj: any = {};
+    if (message.deploymentId !== '') {
+      obj.deploymentId = message.deploymentId;
+    }
+    if (message.idempotencyKey !== '') {
+      obj.idempotencyKey = message.idempotencyKey;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ResumeDeploymentRequest>, I>>(
+    base?: I,
+  ): ResumeDeploymentRequest {
+    return ResumeDeploymentRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ResumeDeploymentRequest>, I>>(
+    object: I,
+  ): ResumeDeploymentRequest {
+    const message = createBaseResumeDeploymentRequest();
+    message.deploymentId = object.deploymentId ?? '';
+    message.idempotencyKey = object.idempotencyKey ?? '';
+    return message;
+  },
+};
+
+function createBaseResumeDeploymentResponse(): ResumeDeploymentResponse {
+  return { deployment: undefined };
+}
+
+export const ResumeDeploymentResponse: MessageFns<ResumeDeploymentResponse> = {
+  encode(
+    message: ResumeDeploymentResponse,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.deployment !== undefined) {
+      DeploymentSummaryItem.encode(
+        message.deployment,
+        writer.uint32(10).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ResumeDeploymentResponse {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseResumeDeploymentResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.deployment = DeploymentSummaryItem.decode(
+            reader,
+            reader.uint32(),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ResumeDeploymentResponse {
+    return {
+      deployment: isSet(object.deployment)
+        ? DeploymentSummaryItem.fromJSON(object.deployment)
+        : undefined,
+    };
+  },
+
+  toJSON(message: ResumeDeploymentResponse): unknown {
+    const obj: any = {};
+    if (message.deployment !== undefined) {
+      obj.deployment = DeploymentSummaryItem.toJSON(message.deployment);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ResumeDeploymentResponse>, I>>(
+    base?: I,
+  ): ResumeDeploymentResponse {
+    return ResumeDeploymentResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ResumeDeploymentResponse>, I>>(
+    object: I,
+  ): ResumeDeploymentResponse {
+    const message = createBaseResumeDeploymentResponse();
+    message.deployment =
+      object.deployment !== undefined && object.deployment !== null
+        ? DeploymentSummaryItem.fromPartial(object.deployment)
+        : undefined;
+    return message;
+  },
+};
+
+function createBaseCancelDeploymentRequest(): CancelDeploymentRequest {
+  return { deploymentId: '', idempotencyKey: '' };
+}
+
+export const CancelDeploymentRequest: MessageFns<CancelDeploymentRequest> = {
+  encode(
+    message: CancelDeploymentRequest,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.deploymentId !== '') {
+      writer.uint32(10).string(message.deploymentId);
+    }
+    if (message.idempotencyKey !== '') {
+      writer.uint32(18).string(message.idempotencyKey);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): CancelDeploymentRequest {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseCancelDeploymentRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.deploymentId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.idempotencyKey = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): CancelDeploymentRequest {
+    return {
+      deploymentId: isSet(object.deploymentId)
+        ? globalThis.String(object.deploymentId)
+        : '',
+      idempotencyKey: isSet(object.idempotencyKey)
+        ? globalThis.String(object.idempotencyKey)
+        : '',
+    };
+  },
+
+  toJSON(message: CancelDeploymentRequest): unknown {
+    const obj: any = {};
+    if (message.deploymentId !== '') {
+      obj.deploymentId = message.deploymentId;
+    }
+    if (message.idempotencyKey !== '') {
+      obj.idempotencyKey = message.idempotencyKey;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<CancelDeploymentRequest>, I>>(
+    base?: I,
+  ): CancelDeploymentRequest {
+    return CancelDeploymentRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<CancelDeploymentRequest>, I>>(
+    object: I,
+  ): CancelDeploymentRequest {
+    const message = createBaseCancelDeploymentRequest();
+    message.deploymentId = object.deploymentId ?? '';
+    message.idempotencyKey = object.idempotencyKey ?? '';
+    return message;
+  },
+};
+
+function createBaseCancelDeploymentResponse(): CancelDeploymentResponse {
+  return { deployment: undefined };
+}
+
+export const CancelDeploymentResponse: MessageFns<CancelDeploymentResponse> = {
+  encode(
+    message: CancelDeploymentResponse,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.deployment !== undefined) {
+      DeploymentSummaryItem.encode(
+        message.deployment,
+        writer.uint32(10).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): CancelDeploymentResponse {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseCancelDeploymentResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.deployment = DeploymentSummaryItem.decode(
+            reader,
+            reader.uint32(),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): CancelDeploymentResponse {
+    return {
+      deployment: isSet(object.deployment)
+        ? DeploymentSummaryItem.fromJSON(object.deployment)
+        : undefined,
+    };
+  },
+
+  toJSON(message: CancelDeploymentResponse): unknown {
+    const obj: any = {};
+    if (message.deployment !== undefined) {
+      obj.deployment = DeploymentSummaryItem.toJSON(message.deployment);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<CancelDeploymentResponse>, I>>(
+    base?: I,
+  ): CancelDeploymentResponse {
+    return CancelDeploymentResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<CancelDeploymentResponse>, I>>(
+    object: I,
+  ): CancelDeploymentResponse {
+    const message = createBaseCancelDeploymentResponse();
+    message.deployment =
+      object.deployment !== undefined && object.deployment !== null
+        ? DeploymentSummaryItem.fromPartial(object.deployment)
         : undefined;
     return message;
   },
@@ -5859,7 +6545,7 @@ export const RolloutServiceService = {
     responseDeserialize: (value: Buffer): ListDeploymentsResponse =>
       ListDeploymentsResponse.decode(value),
   },
-  /** Reads a deployment summary and per-target status breakdown. */
+  /** Reads a deployment summary and wave status without embedding targets. */
   getDeployment: {
     path: '/arimms.fleet.rollout.v1.RolloutService/GetDeployment',
     requestStream: false,
@@ -5872,6 +6558,48 @@ export const RolloutServiceService = {
       Buffer.from(GetDeploymentResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): GetDeploymentResponse =>
       GetDeploymentResponse.decode(value),
+  },
+  /** Lists cursor-paginated targets for a bulk deployment with optional filters. */
+  listDeploymentTargets: {
+    path: '/arimms.fleet.rollout.v1.RolloutService/ListDeploymentTargets',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: ListDeploymentTargetsRequest): Buffer =>
+      Buffer.from(ListDeploymentTargetsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListDeploymentTargetsRequest =>
+      ListDeploymentTargetsRequest.decode(value),
+    responseSerialize: (value: ListDeploymentTargetsResponse): Buffer =>
+      Buffer.from(ListDeploymentTargetsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListDeploymentTargetsResponse =>
+      ListDeploymentTargetsResponse.decode(value),
+  },
+  /** Resumes a PAUSED bulk deployment and dispatches remaining queued targets. */
+  resumeDeployment: {
+    path: '/arimms.fleet.rollout.v1.RolloutService/ResumeDeployment',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: ResumeDeploymentRequest): Buffer =>
+      Buffer.from(ResumeDeploymentRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ResumeDeploymentRequest =>
+      ResumeDeploymentRequest.decode(value),
+    responseSerialize: (value: ResumeDeploymentResponse): Buffer =>
+      Buffer.from(ResumeDeploymentResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ResumeDeploymentResponse =>
+      ResumeDeploymentResponse.decode(value),
+  },
+  /** Cancels a SCHEDULED, PAUSED, or IN_PROGRESS bulk deployment. */
+  cancelDeployment: {
+    path: '/arimms.fleet.rollout.v1.RolloutService/CancelDeployment',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: CancelDeploymentRequest): Buffer =>
+      Buffer.from(CancelDeploymentRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): CancelDeploymentRequest =>
+      CancelDeploymentRequest.decode(value),
+    responseSerialize: (value: CancelDeploymentResponse): Buffer =>
+      Buffer.from(CancelDeploymentResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): CancelDeploymentResponse =>
+      CancelDeploymentResponse.decode(value),
   },
   /** Rolls back a single deployment target to its prior revision if still owned by this deployment. */
   rollbackDeploymentTarget: {
@@ -5981,8 +6709,23 @@ export interface RolloutServiceServer extends UntypedServiceImplementation {
     ListDeploymentsRequest,
     ListDeploymentsResponse
   >;
-  /** Reads a deployment summary and per-target status breakdown. */
+  /** Reads a deployment summary and wave status without embedding targets. */
   getDeployment: handleUnaryCall<GetDeploymentRequest, GetDeploymentResponse>;
+  /** Lists cursor-paginated targets for a bulk deployment with optional filters. */
+  listDeploymentTargets: handleUnaryCall<
+    ListDeploymentTargetsRequest,
+    ListDeploymentTargetsResponse
+  >;
+  /** Resumes a PAUSED bulk deployment and dispatches remaining queued targets. */
+  resumeDeployment: handleUnaryCall<
+    ResumeDeploymentRequest,
+    ResumeDeploymentResponse
+  >;
+  /** Cancels a SCHEDULED, PAUSED, or IN_PROGRESS bulk deployment. */
+  cancelDeployment: handleUnaryCall<
+    CancelDeploymentRequest,
+    CancelDeploymentResponse
+  >;
   /** Rolls back a single deployment target to its prior revision if still owned by this deployment. */
   rollbackDeploymentTarget: handleUnaryCall<
     RollbackDeploymentTargetRequest,
@@ -6151,7 +6894,7 @@ export interface RolloutServiceClient extends Client {
       response: ListDeploymentsResponse,
     ) => void,
   ): ClientUnaryCall;
-  /** Reads a deployment summary and per-target status breakdown. */
+  /** Reads a deployment summary and wave status without embedding targets. */
   getDeployment(
     request: GetDeploymentRequest,
     callback: (
@@ -6174,6 +6917,81 @@ export interface RolloutServiceClient extends Client {
     callback: (
       error: ServiceError | null,
       response: GetDeploymentResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Lists cursor-paginated targets for a bulk deployment with optional filters. */
+  listDeploymentTargets(
+    request: ListDeploymentTargetsRequest,
+    callback: (
+      error: ServiceError | null,
+      response: ListDeploymentTargetsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listDeploymentTargets(
+    request: ListDeploymentTargetsRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: ListDeploymentTargetsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listDeploymentTargets(
+    request: ListDeploymentTargetsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: ListDeploymentTargetsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Resumes a PAUSED bulk deployment and dispatches remaining queued targets. */
+  resumeDeployment(
+    request: ResumeDeploymentRequest,
+    callback: (
+      error: ServiceError | null,
+      response: ResumeDeploymentResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  resumeDeployment(
+    request: ResumeDeploymentRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: ResumeDeploymentResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  resumeDeployment(
+    request: ResumeDeploymentRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: ResumeDeploymentResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Cancels a SCHEDULED, PAUSED, or IN_PROGRESS bulk deployment. */
+  cancelDeployment(
+    request: CancelDeploymentRequest,
+    callback: (
+      error: ServiceError | null,
+      response: CancelDeploymentResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  cancelDeployment(
+    request: CancelDeploymentRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: CancelDeploymentResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  cancelDeployment(
+    request: CancelDeploymentRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: CancelDeploymentResponse,
     ) => void,
   ): ClientUnaryCall;
   /** Rolls back a single deployment target to its prior revision if still owned by this deployment. */
