@@ -17,6 +17,14 @@ export class MonitoringAlertEntry {
   @Prop({ required: true, type: String, immutable: true })
   alertId!: string;
 
+  @Prop({
+    required: false,
+    type: String,
+    enum: ['grafana', 'anomaly_detector', 'external'],
+    default: 'grafana',
+  })
+  source?: 'grafana' | 'anomaly_detector' | 'external';
+
   @Prop({ required: true, type: String, immutable: true })
   fingerprint!: string;
 
@@ -89,6 +97,8 @@ export class MonitoringWebhookIdempotencyEntry {
     readonly deduplicated: number;
     readonly linked: number;
     readonly unresolved: number;
+    readonly suppressed?: number;
+    readonly ignored?: number;
     readonly affected_incident_ids: readonly string[];
   };
 
@@ -98,4 +108,12 @@ export class MonitoringWebhookIdempotencyEntry {
 
 export const MonitoringWebhookIdempotencySchema = SchemaFactory.createForClass(
   MonitoringWebhookIdempotencyEntry,
+);
+
+MonitoringWebhookIdempotencySchema.index(
+  { createdAt: 1 },
+  {
+    expireAfterSeconds: 86_400,
+    name: 'ttl_monitoring_webhook_idempotency_created_at',
+  },
 );

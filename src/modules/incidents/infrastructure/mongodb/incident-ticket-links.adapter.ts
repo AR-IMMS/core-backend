@@ -1,11 +1,16 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { INCIDENT_STORE } from '../../application/incident-store.token';
 import type { IncidentStorePort } from '../../application/incident-store.port';
+import { IncidentLifecycleUseCases } from '../../application/incident-lifecycle.use-cases';
+import type { IncidentTicketLinksPort } from '../../contracts/v1/incident-ticket-links.contract';
 
 @Injectable()
-export class IncidentTicketLinksAdapter {
+export class IncidentTicketLinksAdapter implements IncidentTicketLinksPort {
   constructor(
     @Inject(INCIDENT_STORE) private readonly store: IncidentStorePort,
+    @Optional()
+    @Inject(IncidentLifecycleUseCases)
+    private readonly lifecycle?: IncidentLifecycleUseCases,
   ) {}
 
   async confirmedIncident(
@@ -21,6 +26,28 @@ export class IncidentTicketLinksAdapter {
       incident.status === 'INVESTIGATING' ||
       incident.status === 'REMEDIATING'
     );
+  }
+
+  async linkedIncidentVisible(
+    _actor: string,
+    incidentId: string,
+  ): Promise<boolean> {
+    const incident = await this.store.findById(incidentId);
+    if (!incident) {
+      return false;
+    }
+    return incident.status !== 'CANDIDATE' && incident.status !== 'DISMISSED';
+  }
+
+  async attachTicket(
+    incidentId: string,
+    ticketId: number,
+    actor: { readonly type: string; readonly id: string },
+  ): Promise<void> {
+    if (!this.lifecycle) {
+      return;
+    }
+    await this.lifecycle.attachTicket(incidentId, ticketId, actor);
   }
 
   async reviewedDraft(

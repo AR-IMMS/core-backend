@@ -8,6 +8,16 @@ import {
 } from '@modules/asset-topology';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import {
+  INCIDENT_TICKET_LINKS_PORT,
+  type IncidentTicketLinksPort,
+} from '@modules/incidents';
+import { IncidentsModule } from '@modules/incidents/incidents.module';
+import {
+  MAINTENANCE_TICKET_LINKS_PORT,
+  type MaintenanceTicketLinksPort,
+} from '@modules/maintenance';
+import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
+import {
   OUTBOX_WRITER_PORT,
   UNIT_OF_WORK_PORT,
   type OutboxWriterPort,
@@ -47,6 +57,7 @@ import {
 } from './application/zammad-agent-provisioning.port';
 import { TicketIdentitySyncService } from './application/ticket-identity-sync.service';
 import { TicketIdentitySyncConsumer } from './application/ticket-identity-sync.consumer';
+import { TicketMaintenanceLinkConsumer } from './application/ticket-maintenance-link.consumer';
 import { TicketIdentityAdminController } from './presentation/ticket-identity-admin.controller';
 import { TicketIdentityModule } from './ticket-identity.module';
 import { ZammadUserAccessModule } from './zammad-user-access.module';
@@ -75,6 +86,8 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
     TicketIdentityModule,
     ZammadUserAccessModule,
     AssetTopologyModule,
+    IncidentsModule,
+    MaintenanceModule,
   ],
   controllers: [
     TicketNotificationsController,
@@ -145,6 +158,33 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
         await store.initialize();
         return store;
       },
+    },
+    {
+      provide: TICKET_WORKFLOW_LINKS_PORT,
+      inject: [INCIDENT_TICKET_LINKS_PORT, MAINTENANCE_TICKET_LINKS_PORT],
+      useFactory: (
+        incidents: IncidentTicketLinksPort,
+        maintenance: MaintenanceTicketLinksPort,
+      ): TicketWorkflowLinksPort => ({
+        confirmedIncident: (actor, incidentId) =>
+          incidents.confirmedIncident(actor, incidentId),
+        linkedIncidentVisible: (actor, incidentId) =>
+          incidents.linkedIncidentVisible
+            ? incidents.linkedIncidentVisible(actor, incidentId)
+            : incidents.confirmedIncident(actor, incidentId),
+        attachTicket: (incidentId, ticketId, actor) =>
+          incidents.attachTicket
+            ? incidents.attachTicket(incidentId, ticketId, actor)
+            : Promise.resolve(),
+        reviewedDraft: (actor, draftId, revision) =>
+          incidents.reviewedDraft(actor, draftId, revision),
+        maintenanceActivity: (actor, activityId, ticketId) =>
+          maintenance.maintenanceActivity(actor, activityId, ticketId),
+        listMaintenanceActivityIds: (ticketId) =>
+          maintenance.listActivityIdsForTicket
+            ? maintenance.listActivityIdsForTicket(ticketId)
+            : Promise.resolve([]),
+      }),
     },
     {
       provide: TicketWorkflow,
@@ -272,8 +312,18 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
       useFactory: (syncService: TicketIdentitySyncService) =>
         new TicketIdentitySyncConsumer(syncService),
     },
+    {
+      provide: TicketMaintenanceLinkConsumer,
+      inject: [TicketWorkflow],
+      useFactory: (workflow: TicketWorkflow) =>
+        new TicketMaintenanceLinkConsumer(workflow),
+    },
   ],
-  exports: [TicketIdentitySyncService, TicketIdentitySyncConsumer],
+  exports: [
+    TicketIdentitySyncService,
+    TicketIdentitySyncConsumer,
+    TicketMaintenanceLinkConsumer,
+  ],
 })
 export class TicketModule {}
 

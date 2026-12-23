@@ -418,6 +418,12 @@ export class TicketWorkflow {
             );
           },
     );
+    if (links.incidentId && this.integrations?.attachTicket) {
+      await this.integrations.attachTicket(links.incidentId, result.ticketId, {
+        type: 'user',
+        id: operation.actor,
+      });
+    }
     return (await this.resource(operation.actor, result.ticketId)).ticket;
   }
 
@@ -784,16 +790,26 @@ export class TicketWorkflow {
         ).filter((id): id is string => id !== null)
       : [];
     await this.resource(actor, ticketId);
+    const isIncidentVisible = this.integrations
+      ? this.integrations.linkedIncidentVisible
+        ? (id: string) => this.integrations!.linkedIncidentVisible!(actor, id)
+        : (id: string) => this.integrations!.confirmedIncident(actor, id)
+      : null;
     const incidentId =
       links.incidentId &&
-      this.integrations &&
-      (await this.integrations.confirmedIncident(actor, links.incidentId))
+      isIncidentVisible &&
+      (await isIncidentVisible(links.incidentId))
         ? links.incidentId
         : null;
+    const liveMaintenanceIds =
+      (await this.integrations?.listMaintenanceActivityIds?.(ticketId)) ?? [];
+    const mergedMaintenanceIds = [
+      ...new Set([...links.maintenanceIds, ...liveMaintenanceIds]),
+    ].sort();
     const maintenanceIds = this.integrations
       ? (
           await Promise.all(
-            links.maintenanceIds.map(async (id) =>
+            mergedMaintenanceIds.map(async (id) =>
               (await this.integrations?.maintenanceActivity(
                 actor,
                 id,

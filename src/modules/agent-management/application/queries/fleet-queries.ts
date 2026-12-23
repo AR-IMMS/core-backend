@@ -7,10 +7,12 @@ import type {
   FleetInstallationView,
 } from '../ports/fleet/fleet.types';
 import type { FleetInstallationPort } from '../ports/fleet/fleet-installation.port';
+import type { FleetInvitationPort } from '../ports/fleet/fleet-invitation.port';
 import type { AgentBinding } from '../binding/binding.types';
 import type {
   BindingQuery,
   InstallationQuery,
+  InvitationListQuery,
   FleetBindingReadPort,
   FleetInstallationListPort,
 } from './fleet-read.port';
@@ -60,7 +62,19 @@ export class FleetInstallationQueries {
     return (await this.compose([item]))[0];
   }
   async list(query: InstallationQuery, actor: FleetActorContext) {
-    const page = await this.pages.list(query, actor);
+    const trimmedSearch = query.search?.trim();
+    const searchNodeIds =
+      trimmedSearch && this.assets.searchAssetIdsByName
+        ? await this.assets.searchAssetIdsByName(trimmedSearch, 100)
+        : undefined;
+    const page = await this.pages.list(
+      {
+        ...query,
+        ...(trimmedSearch ? { search: trimmedSearch } : {}),
+        ...(searchNodeIds && searchNodeIds.length > 0 ? { searchNodeIds } : {}),
+      },
+      actor,
+    );
     return {
       items: await this.compose(page.items),
       nextCursor: page.nextCursor,
@@ -96,10 +110,22 @@ export class FleetInstallationQueries {
         : undefined;
       return {
         agent_id: item.installationId,
-        trust_status: item.status,
         node: item.nodeId
           ? { id: item.nodeId, name: asset?.name ?? null }
           : null,
+        hostname: item.hostname ?? null,
+        primary_ip: item.primaryIp ?? null,
+        os: item.os ?? null,
+        os_version: item.osVersion ?? null,
+        env: item.env ?? null,
+        collector_version: item.collectorVersion ?? null,
+        started_at: item.startedAt ?? null,
+        trust_status: item.status,
+        connectivity: item.connectivity ?? 'OFFLINE',
+        last_seen_at: item.lastSeenAt ?? null,
+        config_state: item.configState ?? 'UNASSIGNED',
+        managed_by: item.managedBy ?? null,
+        policy: item.policy ?? null,
         asset_association: exact
           ? {
               asset_association_id: exact.bindingId,
@@ -109,5 +135,44 @@ export class FleetInstallationQueries {
           : null,
       };
     });
+  }
+}
+
+/** Secret-free Fleet enrollment invitation queries enriched with Core Asset names. */
+export class FleetInvitationQueries {
+  constructor(
+    private readonly invitations: FleetInvitationPort,
+    private readonly assets: AssetTopologyBatchQueries,
+  ) {}
+
+  async list(query: InvitationListQuery, actor: FleetActorContext) {
+    const page = await this.invitations.list(query, actor);
+    const nodeIds = [
+      ...new Set(page.items.map((item) => item.nodeId as AssetId)),
+    ];
+    const assets =
+      nodeIds.length > 0 ? await this.assets.getAssets(nodeIds) : [];
+    const byNode = new Map(assets.map((asset) => [asset.id, asset]));
+    return {
+      items: page.items.map((item) => ({
+        invitation_id: item.invitationId,
+        status: item.status,
+        expires_at: item.expiresAt,
+        created_by: item.createdBy,
+        node: {
+          id: item.nodeId,
+          name: byNode.get(item.nodeId as AssetId)?.name ?? null,
+        },
+        ...(item.createdAt !== undefined ? { created_at: item.createdAt } : {}),
+        ...(item.targetAgentId !== undefined
+          ? { target_agent_id: item.targetAgentId }
+          : {}),
+        ...(item.agentId !== undefined ? { agent_id: item.agentId } : {}),
+        ...(item.enrollmentId !== undefined
+          ? { enrollment_id: item.enrollmentId }
+          : {}),
+      })),
+      nextCursor: page.nextCursor,
+    };
   }
 }

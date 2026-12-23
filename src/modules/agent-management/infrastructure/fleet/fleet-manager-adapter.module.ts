@@ -1,9 +1,15 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { readFileSync } from 'node:fs';
-import { FLEET_INVITATION_PORT } from '../../application/ports/fleet/fleet-invitation.port';
+import {
+  FLEET_INVITATION_PORT,
+  type FleetInvitationPort,
+} from '../../application/ports/fleet/fleet-invitation.port';
 import { FLEET_INSTALLATION_PORT } from '../../application/ports/fleet/fleet-installation.port';
-import { FLEET_REVOCATION_PORT } from '../../application/ports/fleet/fleet-revocation.port';
+import {
+  FLEET_REVOCATION_PORT,
+  type FleetRevocationPort,
+} from '../../application/ports/fleet/fleet-revocation.port';
 import {
   FLEET_CONFIGURATION_PORT,
   type FleetConfigurationPort,
@@ -34,13 +40,13 @@ import { FleetOperationsGrpcAdapter } from './fleet-operations.grpc-adapter';
 import { FleetRuntimeGrpcAdapter } from './fleet-runtime.grpc-adapter';
 import { FleetInventorySummaryGrpcAdapter } from './fleet-inventory-summary.grpc-adapter';
 import {
-  DisabledFleetInvitationPort,
   DisabledFleetInstallationPort,
-  DisabledFleetRevocationPort,
   disabledFleetProxy,
 } from './disabled-fleet-ports';
-import { FLEET_INSTALLATION_LIST_PORT } from '../../application/queries/fleet-read.port';
-import { FleetUnavailableError } from '../../application/ports/fleet/fleet-errors';
+import {
+  FLEET_INSTALLATION_LIST_PORT,
+  type FleetInstallationListPort,
+} from '../../application/queries/fleet-read.port';
 
 @Module({
   providers: [
@@ -80,7 +86,11 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
       useFactory: (grpcClient: FleetGrpcClient | null) =>
         grpcClient
           ? new FleetInvitationGrpcAdapter(grpcClient)
-          : new DisabledFleetInvitationPort(),
+          : disabledFleetProxy<FleetInvitationPort>([
+              'create',
+              'cancel',
+              'list',
+            ]),
       inject: [FleetGrpcClient],
     },
     {
@@ -96,7 +106,7 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
       useFactory: (grpcClient: FleetGrpcClient | null) =>
         grpcClient
           ? new FleetInstallationGrpcAdapter(grpcClient)
-          : { list: () => Promise.reject(new FleetUnavailableError(false)) },
+          : disabledFleetProxy<FleetInstallationListPort>(['list']),
       inject: [FleetGrpcClient],
     },
     {
@@ -104,7 +114,7 @@ import { FleetUnavailableError } from '../../application/ports/fleet/fleet-error
       useFactory: (grpcClient: FleetGrpcClient | null) =>
         grpcClient
           ? new FleetRevocationGrpcAdapter(grpcClient)
-          : new DisabledFleetRevocationPort(),
+          : disabledFleetProxy<FleetRevocationPort>(['revokeAgent']),
       inject: [FleetGrpcClient],
     },
     {

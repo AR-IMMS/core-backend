@@ -1,4 +1,9 @@
-import type { FleetActorContext, FleetInvitationView } from './fleet.types';
+import type {
+  FleetActorContext,
+  FleetInvitationListItem,
+  FleetInvitationView,
+} from './fleet.types';
+import type { InvitationListQuery, Page } from '../../queries/fleet-read.port';
 
 export interface FleetInvitationPort {
   create(input: {
@@ -12,6 +17,10 @@ export interface FleetInvitationPort {
     readonly invitationId: string;
     readonly actor: FleetActorContext;
   }): Promise<void>;
+  list(
+    query: InvitationListQuery,
+    actor: FleetActorContext,
+  ): Promise<Page<FleetInvitationListItem>>;
 }
 
 export const FLEET_INVITATION_PORT = Symbol('FLEET_INVITATION_PORT');

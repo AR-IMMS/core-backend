@@ -8,6 +8,7 @@ ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12
 
 .PHONY: help format format-check test test-all typecheck \
         eslint lint architecture test-architecture \
+        deadcode deadcode-tsc deadcode-report \
         actionlint build check-all ci lint-code
 
 help:
@@ -24,6 +25,9 @@ help:
 		'  make lint-code          Lint TypeScript code' \
 		'  make architecture       Validate architecture boundaries' \
 		'  make test-architecture  Test architecture checker' \
+		'  make deadcode           Run Knip dead-code scan (compact)' \
+		'  make deadcode-tsc       Run tsc unused locals/parameters check' \
+		'  make deadcode-report    Write knip-report.txt' \
 		'  make actionlint         Validate GitHub Actions workflows' \
 		'  make test-all           Run full Jest test suite' \
 		'  make build              Build production application' \
@@ -48,6 +52,15 @@ test-all:
 
 typecheck:
 	$(PNPM) exec tsc --noEmit
+
+deadcode:
+	$(PNPM) run deadcode:compact
+
+deadcode-tsc:
+	$(PNPM) run deadcode:tsc
+
+deadcode-report:
+	$(PNPM) run deadcode:report
 
 lint-code:
 	$(PNPM) run lint:code

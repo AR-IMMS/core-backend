@@ -16,3 +16,10 @@ export const FLEET_EVENTS_SUBJECTS = [
 export const FLEET_EVENTS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const FLEET_EVENTS_MAX_BYTES = 256 * 1024 * 1024;
 export const FLEET_EVENTS_DUPLICATE_WINDOW_MS = 2 * 60 * 1000;
+
+export const INCIDENT_EVENTS_STREAM = 'INCIDENT_EVENTS';
+export const INCIDENT_SUBJECT_FEEDBACK_SUBMITTED =
+  'incidents.feedback.submitted.v1';
+export const INCIDENT_EVENTS_SUBJECTS = [
+  INCIDENT_SUBJECT_FEEDBACK_SUBMITTED,
+] as const;

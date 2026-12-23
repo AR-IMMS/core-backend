@@ -48,6 +48,11 @@ export const assetListQuerySchema = z.strictObject({
 export const assetModelListQuerySchema = z.strictObject({
   asset_type: z.enum(ASSET_TYPE_CODES).optional(),
 });
+export const changeAssetMaintenanceStateSchema = z.strictObject({
+  target_state: z.enum(['ACTIVE', 'MAINTENANCE']),
+  reason: z.string().trim().min(1).max(2000),
+  ticket_id: z.string().trim().min(1).max(128).optional(),
+});
 
 export class AssetParamsDto extends createZodDto(assetParamsSchema) {}
 export class RegisterAssetRequestDto extends createZodDto(
@@ -57,6 +62,9 @@ export class UpdateAssetRequestDto extends createZodDto(updateAssetSchema) {}
 export class AssetListQueryDto extends createZodDto(assetListQuerySchema) {}
 export class AssetModelListQueryDto extends createZodDto(
   assetModelListQuerySchema,
+) {}
+export class ChangeAssetMaintenanceStateDto extends createZodDto(
+  changeAssetMaintenanceStateSchema,
 ) {}
 
 export function parseAssetRequest<TSchema extends z.ZodType>(

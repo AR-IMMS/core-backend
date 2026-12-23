@@ -126,6 +126,21 @@ export class MongoIncidentStore implements IncidentStorePort {
     private readonly idempotency: IdempotencyModel,
   ) {}
 
+  async acquireCorrelationLock(
+    scopeKey: string,
+    context: UnitOfWorkContext,
+  ): Promise<void> {
+    const session = context as unknown as ClientSession;
+    await this.counters
+      .findOneAndUpdate(
+        { _id: `incident_correlation_lock:${scopeKey}` },
+        { $inc: { seq: 1 } },
+        { upsert: true, new: true, session },
+      )
+      .lean()
+      .exec();
+  }
+
   async findById(
     incidentId: string,
     context?: UnitOfWorkContext,

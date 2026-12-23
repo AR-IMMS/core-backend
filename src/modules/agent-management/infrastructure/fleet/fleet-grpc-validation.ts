@@ -1,12 +1,20 @@
 import {
+  ConfigState,
+  ConnectivityStatus,
   EnrollmentOperationStatus,
+  ManagedByStatus,
   TrustStatus,
   type AgentView,
+  type InvitationSummary,
 } from '@/generated/arimms/fleet/v1/fleet';
 import { FleetProtocolError } from '../../application/ports/fleet/fleet-errors';
 import type {
+  FleetConfigState,
+  FleetConnectivityStatus,
   FleetInstallationView,
+  FleetInvitationListItem,
   FleetInvitationState,
+  FleetManagedByStatus,
 } from '../../application/ports/fleet/fleet.types';
 
 const SAFE_BOUNDED_ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -82,6 +90,64 @@ export function mapTrustStatus(
   }
 }
 
+export function mapConnectivityStatus(
+  value: ConnectivityStatus | undefined,
+): FleetConnectivityStatus | undefined {
+  if (
+    value === undefined ||
+    value === ConnectivityStatus.CONNECTIVITY_STATUS_UNSPECIFIED
+  ) {
+    return undefined;
+  }
+  switch (value) {
+    case ConnectivityStatus.CONNECTIVITY_STATUS_ONLINE:
+      return 'ONLINE';
+    case ConnectivityStatus.CONNECTIVITY_STATUS_OFFLINE:
+      return 'OFFLINE';
+    default:
+      throw new FleetProtocolError();
+  }
+}
+
+export function mapManagedByStatus(
+  value: ManagedByStatus | undefined,
+): FleetManagedByStatus | null {
+  if (
+    value === undefined ||
+    value === ManagedByStatus.MANAGED_BY_STATUS_UNSPECIFIED
+  ) {
+    return null;
+  }
+  switch (value) {
+    case ManagedByStatus.MANAGED_BY_STATUS_MANUAL:
+      return 'MANUAL';
+    case ManagedByStatus.MANAGED_BY_STATUS_POLICY:
+      return 'POLICY';
+    default:
+      throw new FleetProtocolError();
+  }
+}
+
+export function mapConfigState(
+  value: ConfigState | undefined,
+): FleetConfigState | undefined {
+  if (value === undefined || value === ConfigState.CONFIG_STATE_UNSPECIFIED) {
+    return undefined;
+  }
+  switch (value) {
+    case ConfigState.CONFIG_STATE_UNASSIGNED:
+      return 'UNASSIGNED';
+    case ConfigState.CONFIG_STATE_PENDING:
+      return 'PENDING';
+    case ConfigState.CONFIG_STATE_CONVERGED:
+      return 'CONVERGED';
+    case ConfigState.CONFIG_STATE_ERROR:
+      return 'ERROR';
+    default:
+      throw new FleetProtocolError();
+  }
+}
+
 export function mapAgentView(
   agent: AgentView | undefined,
 ): FleetInstallationView {
@@ -90,11 +156,55 @@ export function mapAgentView(
   }
   const installationId = assertCanonicalUuid(agent.agentId);
   const status = mapTrustStatus(agent.trustStatus);
+  const connectivity = mapConnectivityStatus(agent.connectivity) ?? 'OFFLINE';
+  const managedBy = mapManagedByStatus(agent.managedBy);
+  const configState = mapConfigState(agent.configState) ?? 'UNASSIGNED';
+  const lastSeenAt =
+    agent.lastSeenAt !== undefined
+      ? assertValidDate(agent.lastSeenAt).toISOString()
+      : null;
+  const startedAt =
+    agent.startedAt !== undefined
+      ? assertValidDate(agent.startedAt).toISOString()
+      : null;
+  const policy =
+    managedBy === 'POLICY' && agent.policy?.id
+      ? {
+          id: assertBoundedId(agent.policy.id),
+          name: agent.policy.name || agent.policy.id,
+        }
+      : null;
+  const enriched = {
+    connectivity,
+    lastSeenAt,
+    configState,
+    managedBy,
+    os: agent.os !== undefined && agent.os !== '' ? agent.os : null,
+    osVersion:
+      agent.osVersion !== undefined && agent.osVersion !== ''
+        ? agent.osVersion
+        : null,
+    env: agent.env !== undefined && agent.env !== '' ? agent.env : null,
+    hostname:
+      agent.hostname !== undefined && agent.hostname !== ''
+        ? agent.hostname
+        : null,
+    primaryIp:
+      agent.primaryIp !== undefined && agent.primaryIp !== ''
+        ? agent.primaryIp
+        : null,
+    collectorVersion:
+      agent.collectorVersion !== undefined && agent.collectorVersion !== ''
+        ? agent.collectorVersion
+        : null,
+    startedAt,
+    policy,
+  };
   if (status === 'UNKNOWN') {
     if (agent.enrollmentId !== undefined || agent.nodeId !== undefined) {
       throw new FleetProtocolError();
     }
-    return { installationId, nodeId: null, status };
+    return { installationId, nodeId: null, status, ...enriched };
   }
   const enrollmentId = assertUuidV4(agent.enrollmentId);
   const nodeId =
@@ -104,5 +214,42 @@ export function mapAgentView(
     nodeId,
     status,
     fleetBindingId: enrollmentId,
+    ...enriched,
+  };
+}
+
+export function mapInvitationSummary(
+  raw: InvitationSummary | undefined,
+): FleetInvitationListItem {
+  if (!raw) {
+    throw new FleetProtocolError();
+  }
+  const invitationId = assertBoundedId(raw.invitationId);
+  const nodeId = assertBoundedId(raw.nodeId);
+  const status = mapOperationStatus(raw.status);
+  const expiresAt = assertValidDate(raw.expiresAt).toISOString();
+  const createdBy = assertNonEmptyString(raw.createdBy);
+  const targetAgentId =
+    raw.targetAgentId !== undefined
+      ? assertCanonicalUuid(raw.targetAgentId)
+      : undefined;
+  const agentId =
+    raw.agentId !== undefined ? assertCanonicalUuid(raw.agentId) : undefined;
+  const enrollmentId =
+    raw.enrollmentId !== undefined ? assertUuidV4(raw.enrollmentId) : undefined;
+  const createdAt =
+    raw.createdAt !== undefined
+      ? assertValidDate(raw.createdAt).toISOString()
+      : undefined;
+  return {
+    invitationId,
+    nodeId,
+    status,
+    expiresAt,
+    createdBy,
+    ...(targetAgentId !== undefined ? { targetAgentId } : {}),
+    ...(agentId !== undefined ? { agentId } : {}),
+    ...(enrollmentId !== undefined ? { enrollmentId } : {}),
+    ...(createdAt !== undefined ? { createdAt } : {}),
   };
 }

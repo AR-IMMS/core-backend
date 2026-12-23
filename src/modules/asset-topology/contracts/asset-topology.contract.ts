@@ -51,6 +51,10 @@ export interface AssetReference {
 
 export interface AssetTopologyBatchQueries {
   getAssets(ids: readonly AssetId[]): Promise<readonly AssetReference[]>;
+  searchAssetIdsByName?(
+    search: string,
+    limit?: number,
+  ): Promise<readonly string[]>;
 }
 
 /** Independently provided Asset lookup for consumers that do not need topology. */
@@ -130,6 +134,7 @@ export interface AssetTopologyQueries
 export interface RequestAssetMaintenanceStateChange {
   readonly assetId: AssetId;
   readonly targetState: AssetTopologyMaintenanceState;
+  readonly reason?: string;
   readonly source:
     | { readonly type: 'maintenance_activity'; readonly id: string }
     | { readonly type: 'manual'; readonly ticketId?: string };

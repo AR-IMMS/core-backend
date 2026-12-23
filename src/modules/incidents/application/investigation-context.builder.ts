@@ -20,11 +20,16 @@ const WINDOW_PRE_ALERT_MS = 15 * 60 * 1000;
 
 const EDGE_PRIORITY: Readonly<Record<string, number>> = {
   runs_on: 0,
-  powered_by: 1,
-  cooled_by: 2,
-  contains: 3,
-  depends_on: 4,
+  cooled_by: 1,
+  contains: 2,
+  depends_on: 3,
 };
+
+const ACTIVE_AI_EDGE_KINDS = new Set(Object.keys(EDGE_PRIORITY));
+
+function isExcludedFromAiSubgraph(node: AssetGraphNode): boolean {
+  return node.asset_type?.trim().toUpperCase() === 'PDU';
+}
 
 @Injectable()
 export class InvestigationContextBuilder {
@@ -65,19 +70,26 @@ export class InvestigationContextBuilder {
         : null;
     const blastRefs = blast ? blast.impacted.map((i) => i.asset_ref) : [];
 
-    // Depth-2 BFS over Asset Graph bounded cleanly to MAX_SUBGRAPH_ASSETS (50)
+    // Depth-2 BFS over the 4 active AI edges (excluding PDU nodes and powered_by edges), bounded to 50 nodes.
     const selected = new Set<string>();
     const queue: Array<{ ref: string; depth: number }> = [];
     for (const seed of seeds) {
-      if (nodeByRef.has(seed) && selected.size < MAX_SUBGRAPH_ASSETS) {
+      const seedNode = nodeByRef.get(seed);
+      if (
+        seedNode &&
+        !isExcludedFromAiSubgraph(seedNode) &&
+        selected.size < MAX_SUBGRAPH_ASSETS
+      ) {
         selected.add(seed);
         queue.push({ ref: seed, depth: 0 });
       }
     }
 
-    const prioritizedEdges = [...snapshot.edges].sort(
-      (a, b) => (EDGE_PRIORITY[a.kind] ?? 9) - (EDGE_PRIORITY[b.kind] ?? 9),
-    );
+    const prioritizedEdges = snapshot.edges
+      .filter((edge) => ACTIVE_AI_EDGE_KINDS.has(edge.kind))
+      .sort(
+        (a, b) => (EDGE_PRIORITY[a.kind] ?? 9) - (EDGE_PRIORITY[b.kind] ?? 9),
+      );
 
     while (queue.length > 0 && selected.size < MAX_SUBGRAPH_ASSETS) {
       const current = queue.shift()!;
@@ -91,9 +103,11 @@ export class InvestigationContextBuilder {
         } else if (edge.dst_ref === current.ref) {
           neighbor = edge.src_ref;
         }
+        const neighborNode = neighbor ? nodeByRef.get(neighbor) : undefined;
         if (
           neighbor &&
-          nodeByRef.has(neighbor) &&
+          neighborNode &&
+          !isExcludedFromAiSubgraph(neighborNode) &&
           !selected.has(neighbor) &&
           selected.size < MAX_SUBGRAPH_ASSETS
         ) {
@@ -107,7 +121,7 @@ export class InvestigationContextBuilder {
       .sort()
       .map((ref) => toContextAsset(nodeByRef.get(ref)!));
 
-    const edges: InvestigationContextEdge[] = snapshot.edges
+    const edges: InvestigationContextEdge[] = prioritizedEdges
       .filter(
         (edge) => selected.has(edge.src_ref) && selected.has(edge.dst_ref),
       )
@@ -172,15 +186,18 @@ function toContextAsset(node: AssetGraphNode): InvestigationContextAsset {
 function deriveTelemetryHints(
   node: AssetGraphNode,
 ): InvestigationTelemetryHints | undefined {
+  const nodeId =
+    nonEmpty(node.labels.node_id) ?? nonEmpty(node.labels['ar_imms.node_id']);
   const serviceName = nonEmpty(node.labels.service_name);
   const containerName = nonEmpty(node.labels.container_name);
   const hostName =
     nonEmpty(node.labels.host_name) ?? nonEmpty(node.labels.hostname);
 
-  if (!serviceName && !containerName && !hostName) {
+  if (!nodeId && !serviceName && !containerName && !hostName) {
     return undefined;
   }
   return {
+    ...(nodeId ? { node_id: nodeId } : {}),
     ...(serviceName ? { service_name: serviceName } : {}),
     ...(containerName ? { container_name: containerName } : {}),
     ...(hostName ? { host_name: hostName } : {}),

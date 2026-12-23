@@ -24,6 +24,7 @@ export interface FleetInventorySummarySnapshot {
     readonly activeNodes: number;
     readonly recentlyEnrolled24h: number;
     readonly byTrustStatus: FleetTrustStatusCounts;
+    readonly pendingInvitations: number;
   };
   readonly connectivity: {
     readonly byStatus: FleetConnectivityStatusCounts;

@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   HttpCode,
   NotFoundException,
+  Optional,
   Param,
   Patch,
   Post,
@@ -35,12 +36,15 @@ import { RetireAssetUseCase } from '../../application/assets/retire-asset.use-ca
 import { UnretireAssetUseCase } from '../../application/assets/unretire-asset.use-case';
 import { AssetRetirementConflictError } from '../../application/assets/asset-retirement.errors';
 import { GetAssetUseCase } from '../../application/assets/asset-query.use-case';
+import { ChangeAssetMaintenanceStateUseCase } from '../../application/assets/asset-maintenance-state.use-case';
 import { RequirePermissions } from '@modules/iam';
 import {
   AssetParamsDto,
+  ChangeAssetMaintenanceStateDto,
   RegisterAssetRequestDto,
   UpdateAssetRequestDto,
   assetParamsSchema,
+  changeAssetMaintenanceStateSchema,
   parseAssetRequest,
   registerAssetSchema,
   updateAssetSchema,
@@ -66,6 +70,8 @@ export class AssetWriteController {
     private readonly retireAsset: RetireAssetUseCase,
     private readonly unretireAsset: UnretireAssetUseCase,
     private readonly purgeAsset: PurgeAssetUseCase,
+    @Optional()
+    private readonly changeMaintenanceState?: ChangeAssetMaintenanceStateUseCase,
   ) {}
 
   @Post()
@@ -222,6 +228,73 @@ export class AssetWriteController {
         'Invalid Asset ID',
       );
       await this.purgeAsset.execute(params.asset_id, actor);
+    });
+  }
+
+  @Post(':asset_id/maintenance-state')
+  @HttpCode(200)
+  @RequirePermissions('maintenance:manage')
+  @ApiOperation({
+    summary:
+      'Manually transition an Asset between ACTIVE and MAINTENANCE (audited)',
+  })
+  @ApiParam({ name: 'asset_id', required: true, type: String })
+  @ApiOkResponse({ description: 'Asset maintenance state updated.' })
+  @ApiBadRequestResponse({ description: 'Invalid maintenance state request.' })
+  @ApiNotFoundResponse({ description: 'Asset was not found.' })
+  @ApiConflictResponse({ description: 'Asset cannot transition state.' })
+  async updateMaintenanceState(
+    @Req() request: AssetHttpRequest,
+    @Param() rawParams: AssetParamsDto,
+    @Body() rawBody: ChangeAssetMaintenanceStateDto,
+  ) {
+    return this.execute(async () => {
+      if (!this.changeMaintenanceState) {
+        throw new Error('ChangeAssetMaintenanceStateUseCase is not wired');
+      }
+      const userId = request.user?.userId;
+      if (!userId) {
+        throw new ForbiddenException('Authenticated actor is required');
+      }
+      const params = parseAssetRequest(
+        assetParamsSchema,
+        rawParams,
+        'Invalid Asset ID',
+      );
+      const input = parseAssetRequest(
+        changeAssetMaintenanceStateSchema,
+        rawBody,
+        'Invalid maintenance state request',
+      );
+      await this.changeMaintenanceState.requestMaintenanceStateChange(
+        {
+          assetId: params.asset_id as never,
+          targetState: input.target_state,
+          reason: input.reason,
+          source: {
+            type: 'manual',
+            ...(input.ticket_id ? { ticketId: input.ticket_id } : {}),
+          },
+        },
+        {
+          type: 'user',
+          id: userId,
+          context: request.requestId
+            ? { request_id: request.requestId }
+            : undefined,
+        },
+      );
+      const reference = await this.getAsset.execute(params.asset_id as never);
+      if (!reference) {
+        throw new AssetReferenceNotFoundError('Asset');
+      }
+      return {
+        id: reference.id,
+        name: reference.name,
+        lifecycle_state: reference.lifecycleState,
+        reason: input.reason,
+        ticket_id: input.ticket_id ?? null,
+      };
     });
   }
 

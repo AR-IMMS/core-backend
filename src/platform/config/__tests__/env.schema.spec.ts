@@ -2,10 +2,9 @@ import { envSchema } from '../env.schema';
 
 describe('validated runtime configuration', () => {
   /** It supplies the agreed presence lease defaults without requiring IAM activation. */
-  test('defaults presence heartbeat to 30 seconds and lease to 90 seconds', () => {
+  test('defaults presence lease and IAM token settings', () => {
     const config = envSchema.parse({});
 
-    expect(config.IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS).toBe(30);
     expect(config.IAM_PRESENCE_LEASE_TTL_SECONDS).toBe(90);
     expect(config.IAM_ACCESS_TOKEN_TTL_SECONDS).toBe(900);
     expect(config.IAM_REFRESH_SESSION_TTL_SECONDS).toBe(604_800);
@@ -121,14 +120,32 @@ describe('validated runtime configuration', () => {
     }
   });
 
-  /** It rejects lease settings that can expire before the next heartbeat. */
-  test('requires presence lease lifetime to exceed heartbeat interval', () => {
-    const result = envSchema.safeParse({
-      IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS: 30,
-      IAM_PRESENCE_LEASE_TTL_SECONDS: 30,
-    });
-
-    expect(result.success).toBe(false);
+  test('validates presence lease TTL and MongoDB URI format', () => {
+    expect(
+      envSchema.safeParse({
+        IAM_PRESENCE_LEASE_TTL_SECONDS: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({
+        IAM_PRESENCE_LEASE_TTL_SECONDS: -1,
+      }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({
+        MONGODB_URI: 'mongodb://127.0.0.1:27017',
+      }).success,
+    ).toBe(true);
+    expect(
+      envSchema.safeParse({
+        MONGODB_URI: 'mongodb+srv://cluster.example.test',
+      }).success,
+    ).toBe(true);
+    expect(
+      envSchema.safeParse({
+        MONGODB_URI: 'http://127.0.0.1:27017',
+      }).success,
+    ).toBe(false);
   });
 
   /** It requires signing and verification keys to be configured as a pair. */

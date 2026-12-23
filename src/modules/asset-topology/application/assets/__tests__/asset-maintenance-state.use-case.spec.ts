@@ -119,6 +119,24 @@ describe('ChangeAssetMaintenanceStateUseCase', () => {
     expect(assets.save).not.toHaveBeenCalled();
     expect(outbox.append).not.toHaveBeenCalled();
   });
+
+  it('records reason and request_id in AuditFactV2 when provided', async () => {
+    const useCase = create();
+    await useCase.requestMaintenanceStateChange(
+      { ...request, reason: '  Verified hardware repaired after ABORTED  ' },
+      { type: 'user', id: 'admin-1', context: { request_id: 'req-99' } },
+    );
+
+    const appended = outbox.append.mock.calls[0][0] as {
+      context: { request_id?: string };
+      payload: { changes: Array<{ field: string; after?: unknown }> };
+    };
+    expect(appended.context).toEqual({ request_id: 'req-99' });
+    expect(appended.payload.changes).toContainEqual({
+      field: 'reason',
+      after: 'Verified hardware repaired after ABORTED',
+    });
+  });
 });
 
 /* eslint-enable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */

@@ -28,11 +28,12 @@ import { RequirePermissions } from '@modules/iam';
 import { PublicRoute } from '@platform/http/api';
 import { createPaginatedResult } from '@platform/http/api/pagination/paginated-result';
 import {
-  IngestGrafanaAlertsUseCase,
-  WebhookIdempotencyConflictError,
-} from '../application/ingest-grafana-alerts.use-case';
+  AlertIdempotencyConflictError,
+  IngestAlertsUseCase,
+} from '../application/ingest-alerts.use-case';
 import { ListAlertsUseCase } from '../application/list-alerts.use-case';
 import type { NormalizedAlertRecord } from '../domain/normalized-alert';
+import { mapGrafanaWebhookToAlertBatch } from './grafana-alert.mapper';
 import { GrafanaWebhookGuard } from './grafana-webhook.guard';
 import {
   GrafanaWebhookDto,
@@ -46,7 +47,7 @@ import {
 @Controller('monitoring')
 export class MonitoringController {
   constructor(
-    private readonly ingestGrafanaAlerts: IngestGrafanaAlertsUseCase,
+    private readonly ingestAlerts: IngestAlertsUseCase,
     private readonly listAlertsUseCase: ListAlertsUseCase,
   ) {}
 
@@ -88,15 +89,22 @@ export class MonitoringController {
       request.requestId ??
       (typeof request.id === 'string' ? request.id : undefined);
     try {
-      return await this.ingestGrafanaAlerts.execute({
-        status: body.status,
-        receiver: body.receiver,
-        alerts: body.alerts,
-        idempotencyKey,
-        requestContext: requestId ? { request_id: requestId } : undefined,
-      });
+      return await this.ingestAlerts.execute(
+        mapGrafanaWebhookToAlertBatch(
+          {
+            status: body.status,
+            receiver: body.receiver,
+            alerts: body.alerts,
+          },
+          {
+            idempotencyKey,
+            requestContext: requestId ? { request_id: requestId } : undefined,
+            now: new Date(),
+          },
+        ),
+      );
     } catch (error) {
-      if (error instanceof WebhookIdempotencyConflictError) {
+      if (error instanceof AlertIdempotencyConflictError) {
         throw new ConflictException({ message: error.message });
       }
       throw error;

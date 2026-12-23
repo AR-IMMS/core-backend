@@ -63,6 +63,62 @@ describe('AssetWriteController', () => {
     );
   });
 
+  it('manually transitions maintenance state with maintenance:manage permission and audit source', async () => {
+    const changeState = {
+      requestMaintenanceStateChange: jest.fn().mockResolvedValue(undefined),
+    };
+    const getAsset = {
+      execute: jest.fn().mockResolvedValue({
+        id: 'asset-9',
+        name: 'CRAC-01',
+        lifecycleState: 'ACTIVE',
+      }),
+    };
+    const controller = new AssetWriteController(
+      {} as never,
+      {} as never,
+      getAsset as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      changeState as never,
+    );
+    const handler = Object.getOwnPropertyDescriptor(
+      AssetWriteController.prototype,
+      'updateMaintenanceState',
+    )?.value as object;
+    expect(Reflect.getMetadata(HTTP_ROUTE_POLICY_METADATA, handler)).toEqual({
+      kind: 'permissions',
+      permissions: ['maintenance:manage'],
+    });
+    const res = await controller.updateMaintenanceState(
+      {
+        user: { userId: 'lead-1', role: 'OPERATOR' },
+        requestId: 'req-unlock-1',
+      },
+      { asset_id: 'asset-9' },
+      {
+        target_state: 'ACTIVE',
+        reason: 'Verified safe after abort',
+        ticket_id: '42',
+      },
+    );
+    expect(changeState.requestMaintenanceStateChange).toHaveBeenCalledWith(
+      {
+        assetId: 'asset-9',
+        targetState: 'ACTIVE',
+        reason: 'Verified safe after abort',
+        source: { type: 'manual', ticketId: '42' },
+      },
+      { type: 'user', id: 'lead-1', context: { request_id: 'req-unlock-1' } },
+    );
+    expect(res).toMatchObject({
+      id: 'asset-9',
+      lifecycle_state: 'ACTIVE',
+      ticket_id: '42',
+    });
+  });
+
   it('preserves omitted patch values and forwards explicit null clears', () => {
     expect(updateAssetSchema.parse({ name: 'Node A' })).toEqual({
       name: 'Node A',

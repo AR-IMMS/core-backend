@@ -27,6 +27,7 @@ describe('FleetInventorySummaryGrpcAdapter & Generated Codec', () => {
         activeNodes: '98',
         recentlyEnrolled24h: '6',
         byTrustStatus: { active: '100', revoked: '20' },
+        pendingInvitations: '3',
       },
       connectivity: {
         byStatus: { online: '92', offline: '8' },
@@ -50,6 +51,7 @@ describe('FleetInventorySummaryGrpcAdapter & Generated Codec', () => {
       activeNodes: '98',
       recentlyEnrolled24h: '6',
       byTrustStatus: { active: '100', revoked: '20' },
+      pendingInvitations: '3',
     });
     expect(decoded.connectivity).toEqual({
       byStatus: { online: '92', offline: '8' },
@@ -94,6 +96,7 @@ describe('FleetInventorySummaryGrpcAdapter & Generated Codec', () => {
             activeNodes: '8',
             recentlyEnrolled24h: '2',
             byTrustStatus: { active: '9', revoked: '2' },
+            pendingInvitations: '4',
           },
           connectivity: {
             byStatus: { online: '3', offline: '6' },

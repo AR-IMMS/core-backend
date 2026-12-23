@@ -1,0 +1,407 @@
+openapi: 3.1.2
+info:
+  title: AR-IMMS Maintenance Activity API
+  version: 1.0.0
+  description: |
+    Ticket-driven Maintenance Activity lifecycle and checklist execution API.
+    Enforces the approved state machine:
+    `PLANNED -> IN_PROGRESS | CANCELLED`, `IN_PROGRESS -> COMPLETED | ABORTED`.
+    Asset locking (`MAINTENANCE`) is opt-in via `requires_asset_lock=true`.
+    Completing unlocks an asset only when no other locking `IN_PROGRESS` activity
+    shares it. Aborting never auto-unlocks assets; cancelling never touches asset
+    lifecycle state. Completing or aborting never auto-resolves Incidents or
+    auto-closes Tickets.
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+
+paths:
+  /api/v1/maintenance-activities:
+    get:
+      operationId: listMaintenanceActivities
+      summary: List Ticket-driven Maintenance Activities
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:read]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '../baseline.yaml#/components/parameters/Cursor'
+        - $ref: '../baseline.yaml#/components/parameters/PageSize'
+        - name: ticket_id
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+        - name: incident_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/MaintenanceStatus' }
+        - name: asset_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Cursor-paginated list of Maintenance Activities.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '../baseline.yaml#/components/schemas/ListResponse'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/MaintenanceActivity' }
+        '400':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '401':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '403':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+    post:
+      operationId: createMaintenanceActivity
+      summary: Create a Ticket-driven Maintenance Activity (`PLANNED`)
+      description: |
+        Creates an activity in `PLANNED` state linked to a `ticket_id` and
+        optional `incident_id`. When `incident_id` is supplied, transitions an
+        `OPEN` or `INVESTIGATING` Incident to `REMEDIATING` within the same
+        Unit of Work. Does not lock assets until `start` is called.
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:manage]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMaintenanceActivityRequest'
+      responses:
+        '201':
+          description: Maintenance Activity created (`PLANNED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceSingleResponse'
+        '400':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '401':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '403':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '404':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+
+  /api/v1/maintenance-activities/{activity_id}:
+    get:
+      operationId: getMaintenanceActivity
+      summary: Get Maintenance Activity detail
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:read]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/ActivityIdPath'
+      responses:
+        '200':
+          description: Maintenance Activity detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceSingleResponse'
+        '404':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+
+  /api/v1/maintenance-activities/{activity_id}/start:
+    post:
+      operationId: startMaintenanceActivity
+      summary: Start Maintenance Activity (`PLANNED` -> `IN_PROGRESS`)
+      description: |
+        Transitions the activity to `IN_PROGRESS`. When `requires_asset_lock` is
+        `true`, requests `MAINTENANCE` state on each referenced asset via
+        `AssetTopologyMaintenanceCommands`.
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:execute]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/ActivityIdPath'
+      responses:
+        '200':
+          description: Maintenance Activity started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceSingleResponse'
+        '404':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '409':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+
+  /api/v1/maintenance-activities/{activity_id}/steps/{step_id}:
+    patch:
+      operationId: recordMaintenanceStepResult
+      summary: Record checklist step result (`IN_PROGRESS` only)
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:execute]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/ActivityIdPath'
+        - name: step_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/MaintenanceStepStatus' }
+                note: { type: [string, 'null'], maxLength: 2000 }
+      responses:
+        '200':
+          description: Checklist step updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceSingleResponse'
+        '404':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '409':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+
+  /api/v1/maintenance-activities/{activity_id}/complete:
+    post:
+      operationId: completeMaintenanceActivity
+      summary: Complete Maintenance Activity (`IN_PROGRESS` -> `COMPLETED`)
+      description: |
+        Records a qualified outcome. If `requires_asset_lock` is `true`, unlocks
+        each referenced asset back to `ACTIVE` only when no other locking
+        `IN_PROGRESS` activity still references it. Never auto-resolves the
+        linked Incident or auto-closes the Ticket.
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:execute]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/ActivityIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome]
+              properties:
+                outcome: { $ref: '#/components/schemas/MaintenanceOutcome' }
+                outcome_note: { type: [string, 'null'], maxLength: 4000 }
+      responses:
+        '200':
+          description: Maintenance Activity completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceSingleResponse'
+        '404':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '409':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+
+  /api/v1/maintenance-activities/{activity_id}/abort:
+    post:
+      operationId: abortMaintenanceActivity
+      summary: Abort Maintenance Activity (`IN_PROGRESS` -> `ABORTED`)
+      description: Never auto-unlocks assets, resolves Incidents, or closes Tickets.
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:manage]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/ActivityIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: Maintenance Activity aborted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceSingleResponse'
+        '404':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '409':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+
+  /api/v1/maintenance-activities/{activity_id}/cancel:
+    post:
+      operationId: cancelMaintenanceActivity
+      summary: Cancel planned Maintenance Activity (`PLANNED` -> `CANCELLED`)
+      description: Never touches asset lifecycle state.
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:manage]
+      parameters:
+        - $ref: '../baseline.yaml#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/ActivityIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: Maintenance Activity cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceSingleResponse'
+        '404':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+        '409':
+          $ref: '../baseline.yaml#/components/responses/Problem'
+
+components:
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional key for safely retrying Maintenance mutations (24h TTL; 409 on payload mismatch).
+      schema: { type: string, minLength: 1, maxLength: 255 }
+    ActivityIdPath:
+      name: activity_id
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+
+  schemas:
+    MaintenanceStatus:
+      type: string
+      enum: [PLANNED, IN_PROGRESS, COMPLETED, ABORTED, CANCELLED]
+
+    MaintenanceOutcome:
+      type: string
+      enum: [RESOLVED_CONFIRMED, PARTIAL, UNRESOLVED, INSPECTION_ONLY, NO_ACTION]
+
+    MaintenanceStepStatus:
+      type: string
+      enum: [PENDING, IN_PROGRESS, COMPLETED, SKIPPED, FAILED]
+
+    ReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+
+    CreateMaintenanceActivityRequest:
+      type: object
+      additionalProperties: false
+      required: [ticket_id, title]
+      properties:
+        ticket_id: { type: integer, minimum: 1 }
+        incident_id: { type: [string, 'null'], maxLength: 128 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 4000 }
+        asset_ids:
+          type: array
+          maxItems: 100
+          items: { type: string, minLength: 1, maxLength: 128 }
+          default: []
+        requires_asset_lock: { type: boolean, default: false }
+        assigned_to: { type: [string, 'null'], maxLength: 128 }
+        steps:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [title]
+            properties:
+              step_id: { type: string, minLength: 1, maxLength: 128 }
+              title: { type: string, minLength: 1, maxLength: 500 }
+              runbook_ref: { type: [string, 'null'], maxLength: 512 }
+
+    MaintenanceStep:
+      type: object
+      additionalProperties: false
+      required: [step_id, title, status]
+      properties:
+        step_id: { type: string }
+        title: { type: string }
+        runbook_ref: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/MaintenanceStepStatus' }
+        note: { type: [string, 'null'] }
+        recorded_by: { type: [string, 'null'] }
+        recorded_at: { type: [string, 'null'], format: date-time }
+
+    MaintenanceActivity:
+      type: object
+      additionalProperties: false
+      required:
+        - activity_id
+        - ticket_id
+        - title
+        - status
+        - asset_ids
+        - requires_asset_lock
+        - steps
+        - created_by
+        - created_at
+        - updated_at
+      properties:
+        activity_id: { type: string }
+        ticket_id: { type: integer }
+        incident_id: { type: [string, 'null'] }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/MaintenanceStatus' }
+        asset_ids:
+          type: array
+          items: { type: string }
+        requires_asset_lock: { type: boolean }
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/MaintenanceStep' }
+        outcome:
+          type: [string, 'null']
+          enum: [RESOLVED_CONFIRMED, PARTIAL, UNRESOLVED, INSPECTION_ONLY, NO_ACTION, null]
+        outcome_note: { type: [string, 'null'] }
+        abort_reason: { type: [string, 'null'] }
+        cancel_reason: { type: [string, 'null'] }
+        assigned_to: { type: [string, 'null'] }
+        created_by: { type: string }
+        started_by: { type: [string, 'null'] }
+        completed_by: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    MaintenanceSingleResponse:
+      allOf:
+        - $ref: '../baseline.yaml#/components/schemas/SingleResponse'
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/MaintenanceActivity' }

@@ -29,5 +29,3 @@ export const auditEventListQuerySchema = z
       Date.parse(occurred_from) <= Date.parse(occurred_to),
     { path: ['occurred_to'], message: 'Must be after occurred_from' },
   );
-
-export type AuditEventListQueryDto = z.infer<typeof auditEventListQuerySchema>;

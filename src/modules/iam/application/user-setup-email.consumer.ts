@@ -1,4 +1,3 @@
-import type { ConfigService } from '@nestjs/config';
 import type { MailTransportPort } from '@platform/email';
 import type { EventConsumerPort } from '@platform/events';
 import {
@@ -93,20 +92,6 @@ export class UserSetupEmailConsumer implements EventConsumerPort<UserSetupReques
     });
     await this.tokens.markDelivered(payload.setup_request_id, this.now());
   }
-}
-
-export function createUserSetupEmailConsumer(input: {
-  readonly tokens: UserSetupTokenStorePort;
-  readonly cipher: SetupTokenCipherPort;
-  readonly mail: MailTransportPort;
-  readonly config: ConfigService;
-}): UserSetupEmailConsumer {
-  return new UserSetupEmailConsumer(
-    input.tokens,
-    input.cipher,
-    input.mail,
-    input.config.getOrThrow<string>('IAM_ACCOUNT_SETUP_URL'),
-  );
 }
 
 function renderSetupEmailHtml(

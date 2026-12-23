@@ -73,6 +73,9 @@ function mapAndValidateSummary(
     active: parseNonNegativeSafeInt(res.lifecycle.byTrustStatus.active),
     revoked: parseNonNegativeSafeInt(res.lifecycle.byTrustStatus.revoked),
   };
+  const pendingInvitations = parseNonNegativeSafeInt(
+    res.lifecycle.pendingInvitations ?? '0',
+  );
 
   const byStatus = {
     online: parseNonNegativeSafeInt(res.connectivity.byStatus.online),
@@ -116,6 +119,7 @@ function mapAndValidateSummary(
       activeNodes,
       recentlyEnrolled24h,
       byTrustStatus,
+      pendingInvitations,
     },
     connectivity: {
       byStatus,

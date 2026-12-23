@@ -141,4 +141,23 @@ describe('IncidentInvestigationWorkflow', () => {
       'TIMED_OUT',
     );
   });
+
+  it('defaults Restate investigation timeout to 120 seconds when unset', async () => {
+    const { wf, ctx } = setup('REPORT');
+    const configWithoutTimeout = {
+      get: jest.fn(() => undefined),
+    } as unknown as ConfigService;
+    const defaultWf = new IncidentInvestigationWorkflow(
+      (wf as unknown as { lifecycle: IncidentLifecycleUseCases }).lifecycle,
+      (wf as unknown as { contextBuilder: InvestigationContextBuilder })
+        .contextBuilder,
+      (wf as unknown as { dispatcher: SreAgentDispatchPort }).dispatcher,
+      configWithoutTimeout,
+    );
+    await defaultWf.run(ctx, {
+      incidentId: 'inc-wf-1',
+      investigationId: 'inv-wf-default',
+    });
+    expect(ctx.sleep).toHaveBeenCalledWith({ seconds: 120 });
+  });
 });

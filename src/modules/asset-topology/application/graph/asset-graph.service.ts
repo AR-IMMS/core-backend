@@ -20,6 +20,7 @@ import type {
   ExplicitGraphEdgeKind,
   GraphEdgeKind,
   LocationScope,
+  TargetOperationalState,
   TelemetryTargetHint,
   TelemetryTargetResolution,
 } from '../../contracts/asset-graph.contract';
@@ -31,6 +32,7 @@ import {
 import type {
   AssetGraphReadDataset,
   AssetGraphStorePort,
+  GraphWorkloadRecord,
   StoredGraphRelation,
 } from './asset-graph-store.port';
 import {
@@ -97,18 +99,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
     // Impact flows downward along physical `contains` (rack -> asset) and in
     // reverse along dependency edges (`runs_on`, `powered_by`, `cooled_by`,
     // `depends_on` where src depends on dst).
-    const adjacency = new Map<
-      AssetRef,
-      Array<{ readonly target: AssetRef; readonly edgeKind: GraphEdgeKind }>
-    >();
-
-    for (const edge of snapshot.edges) {
-      const fromRef = edge.kind === 'contains' ? edge.src_ref : edge.dst_ref;
-      const toRef = edge.kind === 'contains' ? edge.dst_ref : edge.src_ref;
-      const bucket = adjacency.get(fromRef) ?? [];
-      bucket.push({ target: toRef, edgeKind: edge.kind });
-      adjacency.set(fromRef, bucket);
-    }
+    const adjacency = buildImpactAdjacency(snapshot.edges);
     for (const bucket of adjacency.values()) {
       bucket.sort((a, b) => a.target.localeCompare(b.target));
     }
@@ -208,6 +199,30 @@ export class AssetGraphService implements AssetGraphQueriesPort {
     return null;
   }
 
+  async computeCausalDistance(
+    refA: AssetRef,
+    refB: AssetRef,
+    maxHops = 2,
+    preloadedSnapshot?: AssetGraphSnapshot,
+  ): Promise<number | null> {
+    const snapshot = preloadedSnapshot ?? (await this.getSnapshot());
+    const nodeRefs = new Set(snapshot.nodes.map((node) => node.ref));
+    if (!nodeRefs.has(refA) || !nodeRefs.has(refB)) {
+      return null;
+    }
+    if (refA === refB) {
+      return 0;
+    }
+    const clampedHops = Math.max(1, Math.min(10, Math.trunc(maxHops)));
+    const adjacency = buildImpactAdjacency(snapshot.edges);
+
+    const dAB = directedDistance(refA, refB, clampedHops, adjacency);
+    const dBA = directedDistance(refB, refA, clampedHops, adjacency);
+    if (dAB === null) return dBA;
+    if (dBA === null) return dAB;
+    return Math.min(dAB, dBA);
+  }
+
   async resolveLocationScope(ref: AssetRef): Promise<LocationScope> {
     const snapshot = await this.getSnapshot();
     const nodeByRef = new Map<AssetRef, AssetGraphNode>(
@@ -264,11 +279,14 @@ export class AssetGraphService implements AssetGraphQueriesPort {
 
     const explicitRef = normalizeNonEmpty(hint.asset_ref);
     if (explicitRef && nodeByRef.has(explicitRef as AssetRef)) {
+      const ref = explicitRef as AssetRef;
       return {
         link_status: 'LINKED',
-        asset_ref: explicitRef as AssetRef,
+        asset_ref: ref,
         graph_version: snapshot.graph_version,
         match_reason: 'explicit_asset_ref',
+        target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
+        correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
       };
     }
 
@@ -281,17 +299,29 @@ export class AssetGraphService implements AssetGraphQueriesPort {
           asset_ref: candidate,
           graph_version: snapshot.graph_version,
           match_reason: 'explicit_asset_id',
+          target_lifecycle_state: resolveTargetOperationalState(
+            candidate,
+            dataset,
+          ),
+          correlation_scope_key: resolveCorrelationScopeKey(
+            candidate,
+            snapshot,
+          ),
         };
       }
     }
 
+    const nodeId = normalizeNonEmpty(hint.node_id);
+
     const serviceName = normalizeNonEmpty(hint.service_name);
     if (serviceName) {
-      const workload = dataset.workloads.find(
+      const loweredService = serviceName.toLowerCase();
+      const workload = findMatchingWorkload(
+        dataset.workloads,
         (w) =>
-          w.status !== 'INACTIVE' &&
-          (w.serviceName === serviceName ||
-            w.serviceName.toLowerCase() === serviceName.toLowerCase()),
+          w.serviceName === serviceName ||
+          w.serviceName.toLowerCase() === loweredService,
+        nodeId,
       );
       if (workload) {
         const ref = `workload:${workload.id}` as AssetRef;
@@ -301,6 +331,8 @@ export class AssetGraphService implements AssetGraphQueriesPort {
             asset_ref: ref,
             graph_version: snapshot.graph_version,
             match_reason: 'workload_service',
+            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
+            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
           };
         }
       }
@@ -308,12 +340,14 @@ export class AssetGraphService implements AssetGraphQueriesPort {
 
     const containerName = normalizeNonEmpty(hint.container_name);
     if (containerName) {
-      const workload = dataset.workloads.find(
+      const loweredContainer = containerName.toLowerCase();
+      const workload = findMatchingWorkload(
+        dataset.workloads,
         (w) =>
-          w.status !== 'INACTIVE' &&
-          w.containerName &&
+          Boolean(w.containerName) &&
           (w.containerName === containerName ||
-            w.containerName.toLowerCase() === containerName.toLowerCase()),
+            w.containerName!.toLowerCase() === loweredContainer),
+        nodeId,
       );
       if (workload) {
         const ref = `workload:${workload.id}` as AssetRef;
@@ -323,6 +357,30 @@ export class AssetGraphService implements AssetGraphQueriesPort {
             asset_ref: ref,
             graph_version: snapshot.graph_version,
             match_reason: 'container_to_workload',
+            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
+            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
+          };
+        }
+      }
+    }
+
+    if (nodeId) {
+      const asset = dataset.assets.find(
+        (item) =>
+          item.id === nodeId &&
+          item.lifecycleState !== 'RETIRED' &&
+          ASSET_TYPE_CODE_BY_ID[item.assetTypeId] === 'NODE',
+      );
+      if (asset) {
+        const ref = `asset:${asset.id}` as AssetRef;
+        if (nodeByRef.has(ref)) {
+          return {
+            link_status: 'LINKED',
+            asset_ref: ref,
+            graph_version: snapshot.graph_version,
+            match_reason: 'node_id',
+            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
+            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
           };
         }
       }
@@ -349,6 +407,8 @@ export class AssetGraphService implements AssetGraphQueriesPort {
             asset_ref: ref,
             graph_version: snapshot.graph_version,
             match_reason: 'asset_hostname_or_label',
+            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
+            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
           };
         }
       }
@@ -497,9 +557,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
     }
 
     const rackIds = new Set(dataset.racks.map((r) => r.id));
-    const rackRoomById = new Map<string, string | null>();
     for (const rack of dataset.racks) {
-      rackRoomById.set(rack.id, rack.roomId);
       rawNodes.push({
         ref: `rack:${rack.id}`,
         kind: 'rack',
@@ -692,6 +750,125 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       context: actor.context ?? {},
     };
   }
+}
+
+function buildImpactAdjacency(
+  edges: readonly AssetGraphEdge[],
+): Map<
+  AssetRef,
+  Array<{ readonly target: AssetRef; readonly edgeKind: GraphEdgeKind }>
+> {
+  const adjacency = new Map<
+    AssetRef,
+    Array<{ readonly target: AssetRef; readonly edgeKind: GraphEdgeKind }>
+  >();
+  for (const edge of edges) {
+    const fromRef = edge.kind === 'contains' ? edge.src_ref : edge.dst_ref;
+    const toRef = edge.kind === 'contains' ? edge.dst_ref : edge.src_ref;
+    const bucket = adjacency.get(fromRef) ?? [];
+    bucket.push({ target: toRef, edgeKind: edge.kind });
+    adjacency.set(fromRef, bucket);
+  }
+  return adjacency;
+}
+
+function directedDistance(
+  start: AssetRef,
+  target: AssetRef,
+  maxHops: number,
+  adjacency: Map<
+    AssetRef,
+    Array<{ readonly target: AssetRef; readonly edgeKind: GraphEdgeKind }>
+  >,
+): number | null {
+  const visited = new Set<AssetRef>([start]);
+  const queue: Array<{ readonly ref: AssetRef; readonly distance: number }> = [
+    { ref: start, distance: 0 },
+  ];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (current.distance >= maxHops) continue;
+    for (const next of adjacency.get(current.ref) ?? []) {
+      if (next.target === target) return current.distance + 1;
+      if (!visited.has(next.target)) {
+        visited.add(next.target);
+        queue.push({ ref: next.target, distance: current.distance + 1 });
+      }
+    }
+  }
+  return null;
+}
+
+function resolveCorrelationScopeKey(
+  ref: AssetRef,
+  snapshot: AssetGraphSnapshot,
+): string {
+  const adj = new Map<AssetRef, Set<AssetRef>>();
+  for (const edge of snapshot.edges) {
+    // Exclude site->room and room->rack containment so independent racks/rooms run in parallel.
+    if (edge.kind === 'contains' && !edge.src_ref.startsWith('rack:')) {
+      continue;
+    }
+    const a = adj.get(edge.src_ref) ?? new Set<AssetRef>();
+    a.add(edge.dst_ref);
+    adj.set(edge.src_ref, a);
+
+    const b = adj.get(edge.dst_ref) ?? new Set<AssetRef>();
+    b.add(edge.src_ref);
+    adj.set(edge.dst_ref, b);
+  }
+
+  const visited = new Set<AssetRef>([ref]);
+  const queue: AssetRef[] = [ref];
+  let minRef: AssetRef = ref;
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur.localeCompare(minRef) < 0) {
+      minRef = cur;
+    }
+    for (const next of adj.get(cur) ?? []) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return `scope:${minRef}`;
+}
+
+function resolveTargetOperationalState(
+  ref: AssetRef,
+  dataset: AssetGraphReadDataset,
+): TargetOperationalState {
+  if (ref.startsWith('asset:')) {
+    const assetId = ref.slice('asset:'.length);
+    const asset = dataset.assets.find((a) => a.id === assetId);
+    return asset?.lifecycleState === 'MAINTENANCE' ? 'MAINTENANCE' : 'ACTIVE';
+  }
+  if (ref.startsWith('workload:')) {
+    const workloadId = ref.slice('workload:'.length);
+    const workload = dataset.workloads.find((w) => w.id === workloadId);
+    if (workload) {
+      const host = dataset.assets.find((a) => a.id === workload.hostAssetId);
+      if (host?.lifecycleState === 'MAINTENANCE') {
+        return 'MAINTENANCE';
+      }
+    }
+  }
+  return 'ACTIVE';
+}
+
+function findMatchingWorkload(
+  workloads: readonly GraphWorkloadRecord[],
+  predicate: (workload: GraphWorkloadRecord) => boolean,
+  nodeId: string | undefined,
+): GraphWorkloadRecord | undefined {
+  return workloads.find(
+    (w) =>
+      w.status !== 'INACTIVE' &&
+      predicate(w) &&
+      (!nodeId || w.hostAssetId === nodeId),
+  );
 }
 
 function normalizeNonEmpty(value?: string): string | undefined {

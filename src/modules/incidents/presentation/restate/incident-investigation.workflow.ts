@@ -119,7 +119,7 @@ export class IncidentInvestigationWorkflow implements RestateDefinitionProvider 
     }
 
     const timeoutSeconds =
-      this.config.get<number>('INCIDENT_INVESTIGATION_TIMEOUT_SECONDS') ?? 180;
+      this.config.get<number>('INCIDENT_INVESTIGATION_TIMEOUT_SECONDS') ?? 120;
 
     const winner = await restate.RestatePromise.race([
       ctx

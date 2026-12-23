@@ -11,8 +11,23 @@ export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
 export type AlertStatus = 'firing' | 'resolved';
 
+export type AlertSource = 'grafana' | 'anomaly_detector' | 'external';
+
+export interface IncomingAlert {
+  readonly fingerprint: string;
+  readonly ruleUid: string;
+  readonly signalClass: SignalClass;
+  readonly severity: IncidentSeverity;
+  readonly status: AlertStatus;
+  readonly startsAt: Date;
+  readonly endsAt: Date | null;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly targetHint: TelemetryTargetHint;
+}
+
 export interface NormalizedAlertRecord {
   readonly alertId: string;
+  readonly source?: AlertSource;
   readonly fingerprint: string;
   readonly ruleUid: string;
   readonly signalClass: SignalClass;
@@ -84,6 +99,7 @@ export function extractTelemetryHint(
   return {
     asset_ref: nonEmpty(labels.asset_ref),
     asset_id: nonEmpty(labels.asset_id),
+    node_id: nonEmpty(labels.node_id),
     service_name:
       nonEmpty(labels.service_name) ??
       nonEmpty(labels.service) ??
@@ -113,6 +129,22 @@ export function parseEndsAt(
     return fallbackNow;
   }
   return parsed;
+}
+
+export function deriveUnresolvedScopeKey(
+  ruleUid: string,
+  labels: Readonly<Record<string, string>>,
+  fingerprint: string,
+): string {
+  const host = nonEmpty(labels.host_name) ?? nonEmpty(labels.hostname);
+  const service =
+    nonEmpty(labels.service_name) ??
+    nonEmpty(labels.service) ??
+    nonEmpty(labels.exported_service);
+  const container =
+    nonEmpty(labels.container_name) ?? nonEmpty(labels.container);
+  const entity = host ?? service ?? container ?? fingerprint;
+  return `${ruleUid}::${entity.toLowerCase()}`;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
