@@ -30,10 +30,8 @@ import {
 } from '../../application/queries/fleet-queries';
 import { GetFleetInventorySummaryUseCase } from '../../application/queries/fleet-inventory-summary.query';
 import { UnlinkAgentBindingUseCase } from '../../application/unlink/unlink-agent-binding.use-case';
-import {
-  GetFleetOperationUseCase,
-  operationView,
-} from '../../application/operations/fleet-operation.use-cases';
+import { FleetOperationsService } from '../../application/fleet/fleet-operations.service';
+import { operationView } from '../../application/operations/fleet-operation.use-cases';
 import {
   BindingListDto,
   BindingParamsDto,
@@ -182,7 +180,7 @@ export class FleetBindingController {
 @ApiBearerAuth('HumanAccessToken')
 @Controller('fleet/operations')
 export class FleetOperationController {
-  constructor(private readonly query: GetFleetOperationUseCase) {}
+  constructor(private readonly operations: FleetOperationsService) {}
   @Get(':operationId')
   @RequirePermissions('fleet:read')
   @ApiOperation({
@@ -200,7 +198,10 @@ export class FleetOperationController {
   ) {
     return fleetResponse(async () =>
       operationView(
-        await this.query.execute(params.operationId, actor(principal, request)),
+        await this.operations.getRestartOperation(
+          params.operationId,
+          actor(principal, request),
+        ),
       ),
     );
   }

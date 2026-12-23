@@ -1,16 +1,5 @@
 import { FleetUnavailableError } from '../../application/ports/fleet/fleet-errors';
-import type { FleetInvitationPort } from '../../application/ports/fleet/fleet-invitation.port';
 import type { FleetInstallationPort } from '../../application/ports/fleet/fleet-installation.port';
-import type { FleetRevocationPort } from '../../application/ports/fleet/fleet-revocation.port';
-
-export class DisabledFleetInvitationPort implements FleetInvitationPort {
-  create(): Promise<never> {
-    return Promise.reject(new FleetUnavailableError(false));
-  }
-  cancel(): Promise<never> {
-    return Promise.reject(new FleetUnavailableError(false));
-  }
-}
 
 export class DisabledFleetInstallationPort implements FleetInstallationPort {
   findById(): Promise<null> {
@@ -20,12 +9,6 @@ export class DisabledFleetInstallationPort implements FleetInstallationPort {
     // With the Fleet endpoint unset, this deployment remains in legacy-only
     // mode; configured-but-unavailable Fleet still fails closed in the client.
     return Promise.resolve(null);
-  }
-}
-
-export class DisabledFleetRevocationPort implements FleetRevocationPort {
-  revokeAgent(): Promise<never> {
-    return Promise.reject(new FleetUnavailableError(false));
   }
 }
 

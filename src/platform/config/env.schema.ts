@@ -109,12 +109,6 @@ export const envSchema = z
     ZAMMAD_EXPECTED_GROUP_ID: z.string().optional(),
     ZAMMAD_READ_TIMEOUT_MS: z.string().optional(),
 
-    IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS: z.coerce
-      .number()
-      .int()
-      .positive()
-      .default(30),
-
     IAM_PRESENCE_LEASE_TTL_SECONDS: z.coerce
       .number()
       .int()
@@ -216,26 +210,6 @@ export const envSchema = z
       .optional(),
 
     MONGODB_DB_NAME: z.string().trim().min(1).default('ar_imms_core'),
-
-    POSTGRES_URI: z
-      .string()
-      .trim()
-      .min(1, 'POSTGRES_URI must not be empty')
-      .refine(
-        (value) => /^postgres(?:ql)?:\/\//.test(value),
-        'POSTGRES_URI must use postgres:// or postgresql://',
-      )
-      .optional(),
-
-    POSTGRES_POOL_MAX_SIZE: z.coerce.number().int().positive().default(10),
-
-    POSTGRES_POOL_MIN_SIZE: z.coerce.number().int().nonnegative().default(0),
-
-    POSTGRES_CONNECT_TIMEOUT_MS: z.coerce
-      .number()
-      .int()
-      .positive()
-      .default(5_000),
 
     // OpenTelemetry configurations
     OTEL_SERVICE_NAME: z.string().trim().min(1).default('core-backend'),
@@ -435,25 +409,6 @@ export const envSchema = z
         path: ['IAM_JWT_PRIVATE_KEY'],
         message:
           'IAM_JWT_PRIVATE_KEY and IAM_JWT_PUBLIC_KEY must be configured together',
-      });
-    }
-    if (
-      env.IAM_PRESENCE_LEASE_TTL_SECONDS <=
-      env.IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['IAM_PRESENCE_LEASE_TTL_SECONDS'],
-        message:
-          'IAM_PRESENCE_LEASE_TTL_SECONDS must exceed IAM_PRESENCE_HEARTBEAT_INTERVAL_SECONDS',
-      });
-    }
-    if (env.POSTGRES_POOL_MIN_SIZE > env.POSTGRES_POOL_MAX_SIZE) {
-      context.addIssue({
-        code: 'custom',
-        path: ['POSTGRES_POOL_MIN_SIZE'],
-        message:
-          'POSTGRES_POOL_MIN_SIZE must not exceed POSTGRES_POOL_MAX_SIZE',
       });
     }
     if (

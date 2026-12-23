@@ -81,7 +81,6 @@ import {
   FleetInstallationQueries,
 } from './application/queries/fleet-queries';
 import { GetFleetInventorySummaryUseCase } from './application/queries/fleet-inventory-summary.query';
-import { GetFleetOperationUseCase } from './application/operations/fleet-operation.use-cases';
 import { MongoFleetBindingReadStore } from './infrastructure/mongodb/mongo-fleet-binding-read.store';
 import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-adapter.module';
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
@@ -139,12 +138,6 @@ import { FleetAgentHardwareNatsConsumer } from './infrastructure/nats/fleet-agen
       useFactory: (summaryPort: FleetInventorySummaryPort) =>
         new GetFleetInventorySummaryUseCase(summaryPort),
       inject: [FLEET_INVENTORY_SUMMARY_PORT],
-    },
-    {
-      provide: GetFleetOperationUseCase,
-      useFactory: (fleetOperations: FleetOperationsPort) =>
-        new GetFleetOperationUseCase(fleetOperations),
-      inject: [FLEET_OPERATIONS_PORT],
     },
     {
       provide: FleetAuditEmitter,
