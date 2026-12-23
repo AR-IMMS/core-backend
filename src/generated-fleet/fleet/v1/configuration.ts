@@ -112,6 +112,7 @@ export interface Revision {
   createdBy: string;
   createdAt?: Date | undefined;
   referencedEnvVars: string[];
+  name: string;
 }
 
 export interface RevisionSummary {
@@ -123,11 +124,13 @@ export interface RevisionSummary {
   description: string;
   createdBy: string;
   createdAt?: Date | undefined;
+  name: string;
 }
 
 export interface CreateRevisionRequest {
   rawYaml: string;
   description: string;
+  name: string;
 }
 
 export interface CreateRevisionResponse {
@@ -240,6 +243,7 @@ export interface ComposeRevisionRequest {
   composerJson: string;
   dryRun: boolean;
   description: string;
+  name: string;
 }
 
 export interface ComposeRevisionResponse {
@@ -348,6 +352,7 @@ function createBaseRevision(): Revision {
     createdBy: '',
     createdAt: undefined,
     referencedEnvVars: [],
+    name: '',
   };
 }
 
@@ -388,6 +393,9 @@ export const Revision: MessageFns<Revision> = {
     }
     for (const v of message.referencedEnvVars) {
       writer.uint32(82).string(v!);
+    }
+    if (message.name !== '') {
+      writer.uint32(90).string(message.name);
     }
     return writer;
   },
@@ -484,6 +492,14 @@ export const Revision: MessageFns<Revision> = {
           message.referencedEnvVars.push(reader.string());
           continue;
         }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -517,6 +533,7 @@ export const Revision: MessageFns<Revision> = {
       referencedEnvVars: globalThis.Array.isArray(object?.referencedEnvVars)
         ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
         : [],
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
     };
   },
 
@@ -554,6 +571,9 @@ export const Revision: MessageFns<Revision> = {
     if (message.referencedEnvVars?.length) {
       obj.referencedEnvVars = message.referencedEnvVars;
     }
+    if (message.name !== '') {
+      obj.name = message.name;
+    }
     return obj;
   },
 
@@ -573,6 +593,7 @@ export const Revision: MessageFns<Revision> = {
     message.createdBy = object.createdBy ?? '';
     message.createdAt = object.createdAt ?? undefined;
     message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
+    message.name = object.name ?? '';
     return message;
   },
 };
@@ -587,6 +608,7 @@ function createBaseRevisionSummary(): RevisionSummary {
     description: '',
     createdBy: '',
     createdAt: undefined,
+    name: '',
   };
 }
 
@@ -621,6 +643,9 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
         toTimestamp(message.createdAt),
         writer.uint32(66).fork(),
       ).join();
+    }
+    if (message.name !== '') {
+      writer.uint32(74).string(message.name);
     }
     return writer;
   },
@@ -701,6 +726,14 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
           );
           continue;
         }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -730,6 +763,7 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
       createdAt: isSet(object.createdAt)
         ? fromJsonTimestamp(object.createdAt)
         : undefined,
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
     };
   },
 
@@ -761,6 +795,9 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
     if (message.createdAt !== undefined) {
       obj.createdAt = message.createdAt.toISOString();
     }
+    if (message.name !== '') {
+      obj.name = message.name;
+    }
     return obj;
   },
 
@@ -782,12 +819,13 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
     message.description = object.description ?? '';
     message.createdBy = object.createdBy ?? '';
     message.createdAt = object.createdAt ?? undefined;
+    message.name = object.name ?? '';
     return message;
   },
 };
 
 function createBaseCreateRevisionRequest(): CreateRevisionRequest {
-  return { rawYaml: '', description: '' };
+  return { rawYaml: '', description: '', name: '' };
 }
 
 export const CreateRevisionRequest: MessageFns<CreateRevisionRequest> = {
@@ -800,6 +838,9 @@ export const CreateRevisionRequest: MessageFns<CreateRevisionRequest> = {
     }
     if (message.description !== '') {
       writer.uint32(18).string(message.description);
+    }
+    if (message.name !== '') {
+      writer.uint32(26).string(message.name);
     }
     return writer;
   },
@@ -831,6 +872,14 @@ export const CreateRevisionRequest: MessageFns<CreateRevisionRequest> = {
           message.description = reader.string();
           continue;
         }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -846,6 +895,7 @@ export const CreateRevisionRequest: MessageFns<CreateRevisionRequest> = {
       description: isSet(object.description)
         ? globalThis.String(object.description)
         : '',
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
     };
   },
 
@@ -856,6 +906,9 @@ export const CreateRevisionRequest: MessageFns<CreateRevisionRequest> = {
     }
     if (message.description !== '') {
       obj.description = message.description;
+    }
+    if (message.name !== '') {
+      obj.name = message.name;
     }
     return obj;
   },
@@ -871,6 +924,7 @@ export const CreateRevisionRequest: MessageFns<CreateRevisionRequest> = {
     const message = createBaseCreateRevisionRequest();
     message.rawYaml = object.rawYaml ?? '';
     message.description = object.description ?? '';
+    message.name = object.name ?? '';
     return message;
   },
 };
@@ -2852,7 +2906,7 @@ export const InstantiateTemplateBundleResponse: MessageFns<InstantiateTemplateBu
   };
 
 function createBaseComposeRevisionRequest(): ComposeRevisionRequest {
-  return { composerJson: '', dryRun: false, description: '' };
+  return { composerJson: '', dryRun: false, description: '', name: '' };
 }
 
 export const ComposeRevisionRequest: MessageFns<ComposeRevisionRequest> = {
@@ -2868,6 +2922,9 @@ export const ComposeRevisionRequest: MessageFns<ComposeRevisionRequest> = {
     }
     if (message.description !== '') {
       writer.uint32(26).string(message.description);
+    }
+    if (message.name !== '') {
+      writer.uint32(34).string(message.name);
     }
     return writer;
   },
@@ -2907,6 +2964,14 @@ export const ComposeRevisionRequest: MessageFns<ComposeRevisionRequest> = {
           message.description = reader.string();
           continue;
         }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2925,6 +2990,7 @@ export const ComposeRevisionRequest: MessageFns<ComposeRevisionRequest> = {
       description: isSet(object.description)
         ? globalThis.String(object.description)
         : '',
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
     };
   },
 
@@ -2938,6 +3004,9 @@ export const ComposeRevisionRequest: MessageFns<ComposeRevisionRequest> = {
     }
     if (message.description !== '') {
       obj.description = message.description;
+    }
+    if (message.name !== '') {
+      obj.name = message.name;
     }
     return obj;
   },
@@ -2954,6 +3023,7 @@ export const ComposeRevisionRequest: MessageFns<ComposeRevisionRequest> = {
     message.composerJson = object.composerJson ?? '';
     message.dryRun = object.dryRun ?? false;
     message.description = object.description ?? '';
+    message.name = object.name ?? '';
     return message;
   },
 };

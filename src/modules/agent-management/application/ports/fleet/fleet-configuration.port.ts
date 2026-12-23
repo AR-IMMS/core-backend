@@ -5,18 +5,19 @@ export interface ComponentRefView {
   readonly type: string;
 }
 
-export type RevisionSourceView = 'RAW_YAML' | 'COMPOSER' | 'UNSPECIFIED';
-export type RevisionStatusView = 'VALIDATED' | 'UNSPECIFIED';
+export type RevisionSourceView = 'RAW_YAML' | 'COMPOSER';
+export type RevisionStatusView = 'VALIDATED';
 
 export interface RevisionView {
   readonly revision_id: string;
+  readonly name: string | null;
   readonly sha256: string;
   readonly raw_yaml?: string;
   readonly required_components: readonly ComponentRefView[];
   readonly referenced_env_vars?: readonly string[];
   readonly source: RevisionSourceView;
   readonly status: RevisionStatusView;
-  readonly description?: string;
+  readonly description: string | null;
   readonly created_by: string;
   readonly created_at: string;
 }
@@ -94,7 +95,11 @@ export interface ComposeRevisionResult {
 
 export interface FleetConfigurationPort {
   createRevision(
-    input: { readonly rawYaml: string; readonly description?: string },
+    input: {
+      readonly rawYaml: string;
+      readonly name?: string;
+      readonly description?: string;
+    },
     actor: FleetActorContext,
   ): Promise<CreateRevisionResult>;
 
@@ -148,6 +153,7 @@ export interface FleetConfigurationPort {
     input: {
       readonly composerJson: string;
       readonly dryRun: boolean;
+      readonly name?: string;
       readonly description?: string;
     },
     actor: FleetActorContext,

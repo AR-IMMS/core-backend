@@ -2,7 +2,6 @@ import type { OnModuleDestroy } from '@nestjs/common';
 import {
   ConfigurationServiceClient,
   RevisionSource,
-  RevisionStatus,
   type ComponentRef,
   type ComposeRevisionResponse,
   type CreateRevisionResponse,
@@ -26,7 +25,6 @@ import type {
   ListRevisionsResult,
   ListTemplatesResult,
   RevisionSourceView,
-  RevisionStatusView,
   RevisionView,
   TemplateBundleItemInput,
   ValidateConfigResult,
@@ -56,7 +54,11 @@ export class FleetConfigurationGrpcAdapter
   }
 
   async createRevision(
-    input: { readonly rawYaml: string; readonly description?: string },
+    input: {
+      readonly rawYaml: string;
+      readonly name?: string;
+      readonly description?: string;
+    },
     actor: FleetActorContext,
   ): Promise<CreateRevisionResult> {
     const res = await this.client.invokeGateway<
@@ -68,6 +70,7 @@ export class FleetConfigurationGrpcAdapter
         stub.createRevision(
           {
             rawYaml: input.rawYaml,
+            name: input.name ?? '',
             description: input.description ?? '',
           },
           md,
@@ -288,6 +291,7 @@ export class FleetConfigurationGrpcAdapter
     input: {
       readonly composerJson: string;
       readonly dryRun: boolean;
+      readonly name?: string;
       readonly description?: string;
     },
     actor: FleetActorContext,
@@ -302,6 +306,7 @@ export class FleetConfigurationGrpcAdapter
           {
             composerJson: input.composerJson,
             dryRun: input.dryRun,
+            name: input.name ?? '',
             description: input.description ?? '',
           },
           md,
@@ -327,25 +332,15 @@ function mapComponentRef(ref: ComponentRef): ComponentRefView {
 }
 
 function mapSource(source: RevisionSource): RevisionSourceView {
-  switch (source) {
-    case RevisionSource.REVISION_SOURCE_RAW_YAML:
-      return 'RAW_YAML';
-    case RevisionSource.REVISION_SOURCE_COMPOSER:
-      return 'COMPOSER';
-    default:
-      return 'UNSPECIFIED';
-  }
-}
-
-function mapStatus(st: RevisionStatus): RevisionStatusView {
-  return st === RevisionStatus.REVISION_STATUS_VALIDATED
-    ? 'VALIDATED'
-    : 'UNSPECIFIED';
+  return source === RevisionSource.REVISION_SOURCE_COMPOSER
+    ? 'COMPOSER'
+    : 'RAW_YAML';
 }
 
 function mapRevision(rev: Revision | undefined): RevisionView {
   return {
     revision_id: rev?.revisionId ?? '',
+    name: rev?.name ? rev.name : null,
     sha256: rev?.sha256 ?? '',
     raw_yaml: rev?.rawYaml ?? '',
     required_components: (rev?.requiredComponents ?? []).map(mapComponentRef),
@@ -353,10 +348,8 @@ function mapRevision(rev: Revision | undefined): RevisionView {
     source: mapSource(
       rev?.source ?? RevisionSource.REVISION_SOURCE_UNSPECIFIED,
     ),
-    status: mapStatus(
-      rev?.status ?? RevisionStatus.REVISION_STATUS_UNSPECIFIED,
-    ),
-    ...(rev?.description ? { description: rev.description } : {}),
+    status: 'VALIDATED',
+    description: rev?.description ? rev.description : null,
     created_by: rev?.createdBy ?? '',
     created_at: rev?.createdAt?.toISOString() ?? new Date(0).toISOString(),
   };
@@ -365,11 +358,12 @@ function mapRevision(rev: Revision | undefined): RevisionView {
 function mapRevisionSummary(sum: RevisionSummary): RevisionView {
   return {
     revision_id: sum.revisionId,
+    name: sum.name ? sum.name : null,
     sha256: sum.sha256,
     required_components: sum.requiredComponents.map(mapComponentRef),
     source: mapSource(sum.source),
-    status: mapStatus(sum.status),
-    ...(sum.description ? { description: sum.description } : {}),
+    status: 'VALIDATED',
+    description: sum.description ? sum.description : null,
     created_by: sum.createdBy,
     created_at: sum.createdAt?.toISOString() ?? new Date(0).toISOString(),
   };

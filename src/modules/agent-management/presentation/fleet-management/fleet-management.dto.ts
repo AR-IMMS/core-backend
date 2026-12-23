@@ -4,6 +4,7 @@ import { z } from 'zod';
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_YAML_BYTES = 256 * 1024;
+const MAX_NAME_CHARS = 128;
 const MAX_DESCRIPTION_CHARS = 256;
 const MAX_DEPLOYMENT_TARGETS = 10_000;
 const MAX_POLICY_SELECTOR_KEYS = 16;
@@ -48,6 +49,16 @@ function nonEmptyUtf8Yaml(maxBytes: number, fieldName: string) {
 
 const boundedCursor = z.string().trim().min(1).max(256).optional();
 const boundedLimit = optionalBoundedInt(1, 100);
+const boundedName = z
+  .string()
+  .trim()
+  .refine((v) => unicodeCodePointLength(v) >= 1, {
+    message: `name must be between 1 and ${MAX_NAME_CHARS} characters`,
+  })
+  .refine((v) => unicodeCodePointLength(v) <= MAX_NAME_CHARS, {
+    message: `name exceeds ${MAX_NAME_CHARS} characters`,
+  })
+  .optional();
 const boundedDescription = z
   .string()
   .trim()
@@ -116,6 +127,7 @@ export class CreateRevisionBodyDto extends createZodDto(
   z
     .object({
       raw_yaml: nonEmptyUtf8Yaml(MAX_YAML_BYTES, 'raw_yaml'),
+      name: boundedName,
       description: boundedDescription,
       ...branchGuardFields,
     })
@@ -206,6 +218,7 @@ export class ComposeRevisionBodyDto extends createZodDto(
           }),
       ]),
       dry_run: z.boolean().optional().default(false),
+      name: boundedName,
       description: boundedDescription,
       two_way_sync: z.boolean().optional(),
       ...branchGuardFields,

@@ -28,11 +28,13 @@ describe('FleetAuditEmitter & 0-Secret-Leak Gate', () => {
         deduplicated: false,
         revision: {
           revision_id: 'rev-1',
+          name: canaryValue,
           sha256: 'a'.repeat(64),
           raw_yaml: `headers:\n  Authorization: Bearer ${canaryValue}\n`,
           required_components: [{ kind: 'receiver', type: 'otlp' }],
           source: 'RAW_YAML',
           status: 'VALIDATED',
+          description: canaryValue,
           created_by: 'user-1',
           created_at: '2026-12-09T02:00:00.000Z',
         },
