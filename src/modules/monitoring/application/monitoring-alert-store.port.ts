@@ -1,6 +1,7 @@
 import type { UnitOfWorkContext } from '@platform/events';
 import type { AssetRef, LinkStatus } from '@modules/asset-topology';
 import type {
+  AlertSource,
   AlertStatus,
   IncidentSeverity,
   NormalizedAlertRecord,
@@ -12,11 +13,14 @@ export interface AlertIngestSummary {
   readonly deduplicated: number;
   readonly linked: number;
   readonly unresolved: number;
+  readonly suppressed: number;
+  readonly ignored: number;
   readonly affected_incident_ids: readonly string[];
 }
 
 export interface UpsertAlertInput {
   readonly alertId: string;
+  readonly source?: AlertSource;
   readonly fingerprint: string;
   readonly ruleUid: string;
   readonly signalClass: SignalClass;

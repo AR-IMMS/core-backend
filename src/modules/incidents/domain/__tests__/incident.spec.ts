@@ -20,7 +20,10 @@ describe('Incident domain rules', () => {
     expect(() => assertTransition('CANDIDATE', 'DISMISSED')).not.toThrow();
     expect(() => assertTransition('OPEN', 'REMEDIATING')).not.toThrow();
     expect(() => assertTransition('OPEN', 'VERIFYING')).not.toThrow();
+    expect(() => assertTransition('OPEN', 'RESOLVED')).not.toThrow();
+    expect(() => assertTransition('INVESTIGATING', 'RESOLVED')).not.toThrow();
     expect(() => assertTransition('REMEDIATING', 'VERIFYING')).not.toThrow();
+    expect(() => assertTransition('REMEDIATING', 'RESOLVED')).not.toThrow();
     expect(() => assertTransition('VERIFYING', 'RESOLVED')).not.toThrow();
     expect(() => assertTransition('RESOLVED', 'CLOSED')).not.toThrow();
 
@@ -30,10 +33,16 @@ describe('Incident domain rules', () => {
     expect(() => assertTransition('DISMISSED', 'OPEN')).toThrow(
       IncidentStateConflictError,
     );
+    expect(() => assertTransition('DISMISSED', 'RESOLVED')).toThrow(
+      IncidentStateConflictError,
+    );
     expect(() => assertTransition('VERIFYING', 'CLOSED')).toThrow(
       IncidentStateConflictError,
     );
     expect(() => assertTransition('CLOSED', 'OPEN')).toThrow(
+      IncidentStateConflictError,
+    );
+    expect(() => assertTransition('CLOSED', 'RESOLVED')).toThrow(
       IncidentStateConflictError,
     );
   });

@@ -26,6 +26,8 @@ import {
   FLEET_EVENTS_MAX_BYTES,
   FLEET_EVENTS_STREAM,
   FLEET_EVENTS_SUBJECTS,
+  INCIDENT_EVENTS_STREAM,
+  INCIDENT_EVENTS_SUBJECTS,
 } from './nats.constants';
 
 export interface DurableConsumerOptions {
@@ -74,6 +76,34 @@ export class NatsJetStreamService implements OnModuleInit, OnModuleDestroy {
     this.js = this.nc.jetstream();
     this.jsm = await this.nc.jetstreamManager();
     await this.ensureFleetEventsStream();
+    await this.ensureIncidentEventsStream();
+  }
+
+  /** Idempotently creates or updates the INCIDENT_EVENTS LimitsPolicy stream. */
+  async ensureIncidentEventsStream(): Promise<void> {
+    if (!this.jsm) {
+      throw new Error('NATS JetStream manager is not initialized');
+    }
+    const streamConfig = {
+      name: INCIDENT_EVENTS_STREAM,
+      subjects: [...INCIDENT_EVENTS_SUBJECTS],
+      retention: RetentionPolicy.Limits,
+      storage: StorageType.File,
+      discard: DiscardPolicy.Old,
+      max_age: nanos(FLEET_EVENTS_MAX_AGE_MS),
+      max_bytes: FLEET_EVENTS_MAX_BYTES,
+      num_replicas: 1,
+      duplicate_window: nanos(FLEET_EVENTS_DUPLICATE_WINDOW_MS),
+    };
+    try {
+      await this.jsm.streams.info(INCIDENT_EVENTS_STREAM);
+      await this.jsm.streams.update(INCIDENT_EVENTS_STREAM, streamConfig);
+    } catch (error) {
+      if (!isNatsNotFoundError(error)) {
+        throw error;
+      }
+      await this.jsm.streams.add(streamConfig);
+    }
   }
 
   /** Idempotently creates or updates the FLEET_EVENTS LimitsPolicy stream. */

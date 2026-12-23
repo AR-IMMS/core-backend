@@ -36,7 +36,7 @@ describe('InvestigationContextBuilder', () => {
         name: 'DESKTOP-HHD59JA',
         status: 'ACTIVE',
         asset_type: 'NODE',
-        labels: { hostname: 'DESKTOP-HHD59JA' },
+        labels: { node_id: 'node-win01', hostname: 'DESKTOP-HHD59JA' },
       },
       {
         ref: 'asset:unmapped-pdu',
@@ -183,7 +183,11 @@ describe('InvestigationContextBuilder', () => {
       service_name: 'edge-gateway',
       container_name: 'edge-gw',
     });
-    expect(host?.telemetry).toEqual({ host_name: 'DESKTOP-HHD59JA' });
-    expect(pdu?.telemetry).toBeUndefined();
+    expect(host?.telemetry).toEqual({
+      node_id: 'node-win01',
+      host_name: 'DESKTOP-HHD59JA',
+    });
+    expect(pdu).toBeUndefined();
+    expect(ctx.edges.some((e) => e.kind === 'powered_by')).toBe(false);
   });
 });

@@ -3,13 +3,16 @@ import { Module } from '@nestjs/common';
 import { ConditionalModule } from '@nestjs/config';
 import { TicketModule } from '@modules/ticket/ticket.module';
 import { TicketIdentitySyncConsumer } from '@modules/ticket/application/ticket-identity-sync.consumer';
+import { TicketMaintenanceLinkConsumer } from '@modules/ticket/application/ticket-maintenance-link.consumer';
 
 import { AuditEventConsumer } from '@modules/audit/application/audit-event.consumer';
 import { UserSetupEmailConsumer } from '@modules/iam/application/user-setup-email.consumer';
 import { AuditModule } from '@modules/audit/audit.module';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
+import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
 import { InvestigationDispatchConsumer } from '@modules/incidents/application/investigation-dispatch.consumer';
+import { FeedbackOutboxNatsConsumer } from '@modules/incidents/application/feedback-outbox-nats.consumer';
 import { IncidentInvestigationIngressService } from '@modules/incidents/presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
@@ -40,6 +43,7 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
     IamModule,
     AssetTopologyModule,
     IncidentsModule,
+    MaintenanceModule,
     MonitoringModule,
     AgentManagementModule,
     HttpModule,
@@ -51,9 +55,13 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
         AuditEventConsumer,
         UserSetupEmailConsumer,
         InvestigationDispatchConsumer,
+        FeedbackOutboxNatsConsumer,
         FleetRevocationOutboxConsumer,
       ],
-      optionalConsumers: [TicketIdentitySyncConsumer],
+      optionalConsumers: [
+        TicketIdentitySyncConsumer,
+        TicketMaintenanceLinkConsumer,
+      ],
     }),
     PlatformOrchestrationModule.register({
       imports: [IncidentsModule],

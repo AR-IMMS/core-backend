@@ -211,6 +211,39 @@ paths:
         '409': { $ref: ../baseline.yaml#/components/responses/Problem }
         '503': { $ref: ../baseline.yaml#/components/responses/Problem }
 
+  /api/v1/asset-topology/assets/{asset_id}/maintenance-state:
+    parameters:
+      - name: asset_id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    post:
+      operationId: updateAssetMaintenanceState
+      summary: Manually transition an Asset between ACTIVE and MAINTENANCE (audited)
+      description: Used by authorized operators to manually unlock an Asset after an aborted Maintenance Activity.
+      security:
+        - HumanAccessToken: []
+      x-required-permissions: [maintenance:manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target_state, reason]
+              properties:
+                target_state: { type: string, enum: [ACTIVE, MAINTENANCE] }
+                reason: { type: string, minLength: 1, maxLength: 2000 }
+                ticket_id: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200': { description: Asset maintenance state updated. }
+        '400': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '401': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '403': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '404': { $ref: ../baseline.yaml#/components/responses/Problem }
+        '409': { $ref: ../baseline.yaml#/components/responses/Problem }
+
   /api/v1/asset-topology/data-centers/default:
     get:
       operationId: getDefaultDataCenter

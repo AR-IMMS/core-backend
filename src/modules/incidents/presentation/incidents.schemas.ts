@@ -1,5 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
-import { createZodDto } from 'nestjs-zod';
+import { createZodDto, ZodValidationException } from 'nestjs-zod';
 import { z, ZodError } from 'zod';
 
 const incidentId = z.string().trim().min(1).max(128);
@@ -45,6 +44,38 @@ export const submitInvestigationSchema = z.strictObject({
   investigation_id: z.string().trim().min(1).max(128),
   model: z.string().trim().min(1).max(200),
   graph_version: z.string().trim().min(1).max(128).nullable().default(null),
+  status: z.enum(['ok', 'degraded', 'abstain']).optional(),
+  snapshot_id: z.string().trim().min(1).max(200).nullable().optional(),
+  onset_at: z.string().trim().min(1).max(64).nullable().optional(),
+  timeline: z
+    .array(
+      z.strictObject({
+        asset_ref: z.string().trim().min(1).max(256),
+        signal_type: z.enum(['metric', 'log', 'trace', 'event']),
+        signal_name: z.string().trim().min(1).max(200),
+        onset_at: z.string().trim().min(1).max(64),
+        score: z.number().min(0).max(1),
+        deviation: z.string().max(500),
+      }),
+    )
+    .max(50)
+    .optional(),
+  rag_abstained: z.boolean().optional(),
+  abstain_reason: z.string().trim().max(500).nullable().optional(),
+  citations: z
+    .array(
+      z.strictObject({
+        doc_id: z.string().trim().min(1).max(256),
+        title: z.string().trim().max(300).nullable().optional(),
+        source_uri: z.string().trim().max(512).nullable().optional(),
+        score: z.number().nullable().optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
+  summary: z.string().trim().max(4000).nullable().optional(),
+  worklog_draft: z.string().trim().max(8000).nullable().optional(),
+  release_id: z.string().trim().min(1).max(200).nullable().optional(),
   hypotheses: z.array(
     z.strictObject({
       root_asset_ref: z.string().trim().min(1).max(256),
@@ -92,6 +123,29 @@ export const closeIncidentSchema = z.strictObject({
   closure_note: z.string().trim().max(2000).optional(),
 });
 
+export const submitFeedbackSchema = z.strictObject({
+  investigation_id: z.string().trim().min(1).max(128).nullable().optional(),
+  label: z.enum([
+    'accurate',
+    'false_positive',
+    'wrong_rca',
+    'unhelpful_checklist',
+  ]),
+  confirmed_root_cause: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .nullable()
+    .optional(),
+  effective_steps: z
+    .array(z.string().trim().min(1).max(500))
+    .max(50)
+    .optional(),
+  verified_by_engineer: z.boolean().default(false),
+  notes: z.string().trim().max(4000).nullable().optional(),
+});
+
 export class IncidentParamsDto extends createZodDto(incidentParamsSchema) {}
 export class ListIncidentsQueryDto extends createZodDto(
   listIncidentsQuerySchema,
@@ -107,17 +161,19 @@ export class PrepareTicketDraftDto extends createZodDto(
 ) {}
 export class ResolveIncidentDto extends createZodDto(resolveIncidentSchema) {}
 export class CloseIncidentDto extends createZodDto(closeIncidentSchema) {}
+export class SubmitFeedbackDto extends createZodDto(submitFeedbackSchema) {}
 
 export function parseIncidentRequest<TSchema extends z.ZodType>(
   schema: TSchema,
   value: unknown,
-  message: string,
+  _message: string,
 ): z.output<TSchema> {
+  void _message;
   try {
     return schema.parse(value);
   } catch (error) {
     if (error instanceof ZodError) {
-      throw new BadRequestException({ message });
+      throw new ZodValidationException(error);
     }
     throw error;
   }

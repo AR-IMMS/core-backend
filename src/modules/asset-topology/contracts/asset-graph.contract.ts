@@ -58,6 +58,7 @@ export interface TelemetryTargetHint {
   readonly service_name?: string;
   readonly host_name?: string;
   readonly container_name?: string;
+  readonly node_id?: string;
   readonly asset_ref?: string;
   readonly asset_id?: string;
 }
@@ -66,6 +67,8 @@ export interface LocationScope {
   readonly site_id: string | null;
   readonly room_id: string | null;
 }
+
+export type TargetOperationalState = 'ACTIVE' | 'MAINTENANCE';
 
 export type TelemetryTargetResolution =
   | {
@@ -76,8 +79,11 @@ export type TelemetryTargetResolution =
         | 'explicit_asset_ref'
         | 'explicit_asset_id'
         | 'workload_service'
+        | 'node_id'
         | 'asset_hostname_or_label'
         | 'container_to_workload';
+      readonly target_lifecycle_state?: TargetOperationalState;
+      readonly correlation_scope_key?: string;
     }
   | {
       readonly link_status: 'UNRESOLVED';
@@ -101,6 +107,12 @@ export interface AssetGraphQueriesPort {
     refA: AssetRef,
     refB: AssetRef,
     maxHops?: number,
+  ): Promise<number | null>;
+  computeCausalDistance(
+    refA: AssetRef,
+    refB: AssetRef,
+    maxHops?: number,
+    snapshot?: AssetGraphSnapshot,
   ): Promise<number | null>;
   resolveLocationScope(ref: AssetRef): Promise<LocationScope>;
 }

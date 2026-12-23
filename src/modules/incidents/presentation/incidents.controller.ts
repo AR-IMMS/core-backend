@@ -18,6 +18,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
@@ -72,6 +73,8 @@ import {
   prepareTicketDraftSchema,
   ResolveIncidentDto,
   resolveIncidentSchema,
+  SubmitFeedbackDto,
+  submitFeedbackSchema,
   SubmitInvestigationDto,
   submitInvestigationSchema,
 } from './incidents.schemas';
@@ -322,6 +325,81 @@ export class IncidentsController {
     }
   }
 
+  @Post(':incident_id/investigate')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Queue a manual AI investigation retry (`OPEN` | `INVESTIGATING`)',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiAcceptedResponse({ description: 'Investigation run queued.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({
+    description: 'Invalid state or idempotency conflict.',
+  })
+  async retryInvestigation(
+    @Param() rawParams: IncidentParamsDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    try {
+      return await this.lifecycle.retryInvestigation(
+        params.incident_id,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/feedback')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary:
+      'Submit engineer feedback for an Incident investigation (knowledge flywheel)',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiCreatedResponse({ description: 'Feedback event emitted.' })
+  @ApiBadRequestResponse({ description: 'Invalid feedback payload.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  @ApiConflictResponse({ description: 'Idempotency conflict.' })
+  async submitFeedback(
+    @Param() rawParams: IncidentParamsDto,
+    @Body() rawBody: SubmitFeedbackDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    const body = parseIncidentRequest(
+      submitFeedbackSchema,
+      rawBody,
+      'Invalid feedback payload',
+    );
+    try {
+      return await this.lifecycle.submitFeedback(
+        params.incident_id,
+        body,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
   @Post(':incident_id/ticket-draft')
   @RequirePermissions('incident:manage')
   @HttpCode(HttpStatus.CREATED)
@@ -367,7 +445,8 @@ export class IncidentsController {
   @RequirePermissions('incident:manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Resolve Incident (`VERIFYING` -> `RESOLVED`, BR-11)',
+    summary:
+      'Resolve Incident proactively (`OPEN` | `INVESTIGATING` | `REMEDIATING` | `VERIFYING` -> `RESOLVED`, BR-11)',
   })
   @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ApiOkResponse({ description: 'Incident resolved.' })
