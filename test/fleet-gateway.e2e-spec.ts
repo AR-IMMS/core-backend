@@ -88,11 +88,13 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
           deduplicated: false,
           revision: {
             revision_id: revId,
+            name: input.name ?? null,
             sha256: 'a'.repeat(64),
             raw_yaml: input.rawYaml,
             required_components: [{ kind: 'receiver', type: 'otlp' }],
             source: 'RAW_YAML',
             status: 'VALIDATED',
+            description: input.description ?? null,
             created_by: 'admin-1',
             created_at: '2026-12-09T02:00:00.000Z',
           },
@@ -100,11 +102,13 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       }),
       getRevision: jest.fn().mockResolvedValue({
         revision_id: revId,
+        name: null,
         sha256: 'a'.repeat(64),
         raw_yaml: 'receivers:\n  otlp:\n',
         required_components: [{ kind: 'receiver', type: 'otlp' }],
         source: 'COMPOSER',
         status: 'VALIDATED',
+        description: null,
         created_by: 'admin-1',
         created_at: '2026-12-09T02:00:00.000Z',
       }),
@@ -158,12 +162,14 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
           deduplicated: false,
           revision: {
             revision_id: revId,
+            name: input.name ?? null,
             sha256: 'a'.repeat(64),
             raw_yaml: 'receivers:\n  otlp:\n',
             required_components: [{ kind: 'receiver', type: 'otlp' }],
             referenced_env_vars: ['REDIS_PASSWORD'],
             source: 'COMPOSER',
             status: 'VALIDATED',
+            description: input.description ?? null,
             created_by: 'admin-1',
             created_at: '2026-12-09T02:00:00.000Z',
           },
@@ -663,11 +669,39 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
   it('executes full Compose -> Validate -> CheckCompat -> Deploy -> Ops -> Policy -> Rollback -> Audit workflow with 0 secret leaks', async () => {
     const server = app.getHttpServer() as Server;
 
-    await request(server)
+    const composeRes = await request(server)
       .post('/api/v1/fleet/composer/compile')
       .set(adminAuth)
-      .send({ composer_json: { pipelines: {} }, dry_run: false })
+      .send({
+        composer_json: { pipelines: {} },
+        name: '  composer-base-v1  ',
+        dry_run: false,
+      })
       .expect(201);
+    expect(composeRes.body).toMatchObject({
+      name: 'composer-base-v1',
+      description: null,
+      source: 'COMPOSER',
+      status: 'VALIDATED',
+    });
+
+    await request(server)
+      .post('/api/v1/fleet/revisions')
+      .set(adminAuth)
+      .send({ raw_yaml: 'receivers:\n  otlp:\n', name: '   ' })
+      .expect(400);
+
+    const createUnnamedRes = await request(server)
+      .post('/api/v1/fleet/revisions')
+      .set(adminAuth)
+      .send({ raw_yaml: 'receivers:\n  otlp:\n' })
+      .expect(201);
+    expect(createUnnamedRes.body).toMatchObject({
+      name: null,
+      description: null,
+      source: 'RAW_YAML',
+      status: 'VALIDATED',
+    });
 
     const validateRes = await request(server)
       .post('/api/v1/fleet/revisions/validate')

@@ -23,13 +23,41 @@ function makeSelector(count: number): Record<string, string> {
 }
 
 describe('fleet-management.dto bounds alignment', () => {
-  it('enforces 256KB UTF-8 raw_yaml and 256 Unicode-rune description on CreateRevisionBodyDto', () => {
+  it('enforces 256KB UTF-8 raw_yaml, 1..128 Unicode-rune optional name, and 256-rune description on CreateRevisionBodyDto', () => {
     expect(
       CreateRevisionBodyDto.schema.safeParse({
         raw_yaml: 'a'.repeat(256 * 1024),
+        name: `  ${'😀'.repeat(128)}  `,
         description: `  ${'😀'.repeat(256)}  `,
       }).success,
     ).toBe(true);
+
+    expect(
+      CreateRevisionBodyDto.schema.safeParse({
+        raw_yaml: 'receivers: {}',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CreateRevisionBodyDto.schema.safeParse({
+        raw_yaml: 'receivers: {}',
+        name: '',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateRevisionBodyDto.schema.safeParse({
+        raw_yaml: 'receivers: {}',
+        name: '   ',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateRevisionBodyDto.schema.safeParse({
+        raw_yaml: 'receivers: {}',
+        name: '😀'.repeat(129),
+      }).success,
+    ).toBe(false);
 
     expect(
       CreateRevisionBodyDto.schema.safeParse({
@@ -72,13 +100,28 @@ describe('fleet-management.dto bounds alignment', () => {
     ).toBe(false);
   });
 
-  it('enforces 256KB composer_json (string and object) and 256-rune description on ComposeRevisionBodyDto', () => {
+  it('enforces 256KB composer_json (string and object), 1..128-rune optional name, and 256-rune description on ComposeRevisionBodyDto', () => {
     expect(
       ComposeRevisionBodyDto.schema.safeParse({
         composer_json: 'a'.repeat(256 * 1024),
+        name: '  linux-prod-v1  ',
         description: 'd'.repeat(256),
       }).success,
     ).toBe(true);
+
+    expect(
+      ComposeRevisionBodyDto.schema.safeParse({
+        composer_json: {},
+        name: '   ',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ComposeRevisionBodyDto.schema.safeParse({
+        composer_json: {},
+        name: 'n'.repeat(129),
+      }).success,
+    ).toBe(false);
 
     expect(
       ComposeRevisionBodyDto.schema.safeParse({

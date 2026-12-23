@@ -67,7 +67,11 @@ export class FleetConfigurationController {
     return fleetResponse(async () => {
       assertNoDeferredAbacOrTenant(body);
       const res = await this.config.createRevision(
-        { rawYaml: body.raw_yaml, description: body.description },
+        {
+          rawYaml: body.raw_yaml,
+          name: body.name,
+          description: body.description,
+        },
         buildFleetActor(principal, request),
       );
       return {
@@ -262,6 +266,7 @@ export class FleetConfigurationController {
         {
           composerJson,
           dryRun: body.dry_run,
+          name: body.name,
           description: body.description,
         },
         buildFleetActor(principal, request),

@@ -24,7 +24,11 @@ export class FleetConfigurationService {
   ) {}
 
   async createRevision(
-    input: { readonly rawYaml: string; readonly description?: string },
+    input: {
+      readonly rawYaml: string;
+      readonly name?: string;
+      readonly description?: string;
+    },
     actor: FleetActorContext,
   ): Promise<CreateRevisionResult> {
     const result = await this.port.createRevision(input, actor);
@@ -115,6 +119,7 @@ export class FleetConfigurationService {
     input: {
       readonly composerJson: string;
       readonly dryRun: boolean;
+      readonly name?: string;
       readonly description?: string;
     },
     actor: FleetActorContext,

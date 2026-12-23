@@ -146,6 +146,7 @@ describe('FleetConfigurationGrpcAdapter', () => {
           referencedEnvVars: ['REDIS_PASSWORD'],
           revision: {
             revisionId: '11111111-1111-4111-8111-111111111111',
+            name: 'redis-bundle',
             sha256: 'b'.repeat(64),
             rawYaml: 'receivers:\n  redis:\n',
             requiredComponents: [{ kind: 'receiver', type: 'redis' }],
@@ -162,18 +163,56 @@ describe('FleetConfigurationGrpcAdapter', () => {
         cb(null, {
           revision: {
             revisionId: '11111111-1111-4111-8111-111111111111',
+            name: '',
             sha256: 'b'.repeat(64),
             rawYaml: 'receivers:\n  redis:\n',
             requiredComponents: [{ kind: 'receiver', type: 'redis' }],
-            source: RevisionSource.REVISION_SOURCE_COMPOSER,
-            status: RevisionStatus.REVISION_STATUS_VALIDATED,
-            description: 'Redis bundle',
+            source: RevisionSource.REVISION_SOURCE_UNSPECIFIED,
+            status: RevisionStatus.REVISION_STATUS_UNSPECIFIED,
+            description: '',
             createdBy: 'actor-1',
             createdAt,
             referencedEnvVars: ['REDIS_PASSWORD'],
           },
         });
       }) as ConfigurationServiceClient['getRevision'],
+      listRevisions: ((_req, _md, _opts, cb) => {
+        cb(null, {
+          items: [
+            {
+              revisionId: '11111111-1111-4111-8111-111111111111',
+              name: 'linux-base',
+              sha256: 'c'.repeat(64),
+              requiredComponents: [{ kind: 'receiver', type: 'otlp' }],
+              source: RevisionSource.REVISION_SOURCE_RAW_YAML,
+              status: RevisionStatus.REVISION_STATUS_VALIDATED,
+              description: '',
+              createdBy: 'actor-1',
+              createdAt,
+            },
+          ],
+          nextCursor: '',
+        });
+      }) as ConfigurationServiceClient['listRevisions'],
+      createRevision: ((req, _md, _opts, cb) => {
+        expect(req.name).toBe('linux-base');
+        cb(null, {
+          deduplicated: false,
+          revision: {
+            revisionId: '11111111-1111-4111-8111-111111111111',
+            name: req.name,
+            sha256: 'c'.repeat(64),
+            rawYaml: req.rawYaml,
+            requiredComponents: [{ kind: 'receiver', type: 'otlp' }],
+            source: RevisionSource.REVISION_SOURCE_RAW_YAML,
+            status: RevisionStatus.REVISION_STATUS_VALIDATED,
+            description: req.description,
+            createdBy: 'actor-1',
+            createdAt,
+            referencedEnvVars: [],
+          },
+        });
+      }) as ConfigurationServiceClient['createRevision'],
     });
 
     const adapter = new FleetConfigurationGrpcAdapter(makeClient(), stub);
@@ -192,18 +231,40 @@ describe('FleetConfigurationGrpcAdapter', () => {
       {
         composerJson: '{"schema_version":"v1"}',
         dryRun: false,
+        name: 'redis-bundle',
         description: 'Redis bundle',
       },
       actor,
     );
     expect(composed.referenced_env_vars).toEqual(['REDIS_PASSWORD']);
     expect(composed.revision?.referenced_env_vars).toEqual(['REDIS_PASSWORD']);
+    expect(composed.revision?.name).toBe('redis-bundle');
+    expect(composed.revision?.description).toBe('Redis bundle');
 
     const rev = await adapter.getRevision(
       '11111111-1111-4111-8111-111111111111',
       actor,
     );
     expect(rev.referenced_env_vars).toEqual(['REDIS_PASSWORD']);
+    expect(rev.name).toBeNull();
+    expect(rev.description).toBeNull();
+    expect(rev.source).toBe('RAW_YAML');
+    expect(rev.status).toBe('VALIDATED');
+
+    const created = await adapter.createRevision(
+      { rawYaml: 'receivers:\n  otlp:\n', name: 'linux-base' },
+      actor,
+    );
+    expect(created.revision.name).toBe('linux-base');
+    expect(created.revision.description).toBeNull();
+
+    const list = await adapter.listRevisions({ limit: 10 }, actor);
+    expect(list.items[0]).toMatchObject({
+      name: 'linux-base',
+      description: null,
+      source: 'RAW_YAML',
+      status: 'VALIDATED',
+    });
   });
 
   test('maps TEMPLATE_BUNDLE_CONFLICT gRPC error to FleetInvalidRequestError', async () => {
