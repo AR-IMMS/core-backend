@@ -149,6 +149,7 @@ export class FleetConfigurationGrpcAdapter
     return {
       valid: res.valid,
       required_components: res.requiredComponents.map(mapComponentRef),
+      referenced_env_vars: [...(res.referencedEnvVars ?? [])],
       diagnostics: [...res.diagnostics],
     };
   }
