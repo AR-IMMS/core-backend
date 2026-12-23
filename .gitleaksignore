@@ -24,3 +24,6 @@ d5b8f8d207e0a149e95b75205042ad4c8feb86fa:test/ticket-workflow.real.ts:generic-ap
 
 # False positive: synthetic non-secret PEM marker in FleetBootstrapController unit test.
 a7a9630373de045de0fd934c0d826b0ff48e0d3f:src/modules/agent-management/presentation/fleet-bootstrap/__tests__/fleet-bootstrap.controller.spec.ts:private-key:20
+
+# False positive: synthetic test Idempotency-Key UUID fixture in fleet-gateway.e2e-spec.ts.
+9d13c3789bc40a11f826b696740fba8ac151c4dd:test/fleet-gateway.e2e-spec.ts:generic-api-key:692

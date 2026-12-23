@@ -663,7 +663,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
     const resumeRes = await request(server)
       .post(`/api/v1/fleet/deployments/${depId}/resume`)
       .set(adminAuth)
-      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440020')
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000020')
       .expect(202);
     expect(resumeRes.body).toMatchObject({
       status: 'IN_PROGRESS',
@@ -673,7 +673,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
     const resumeConflict = await request(server)
       .post(`/api/v1/fleet/deployments/${depId}/resume`)
       .set(adminAuth)
-      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440021')
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000021')
       .expect(409);
     expect(resumeConflict.body).toMatchObject({
       code: 'DEPLOYMENT_NOT_PAUSED',
@@ -682,14 +682,14 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
     const cancelRes = await request(server)
       .post(`/api/v1/fleet/deployments/${depId}/cancel`)
       .set(adminAuth)
-      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440022')
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000022')
       .expect(202);
     expect(cancelRes.body).toMatchObject({ status: 'CANCELLED' });
 
     const cancelConflict = await request(server)
       .post(`/api/v1/fleet/deployments/${depId}/cancel`)
       .set(adminAuth)
-      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440023')
+      .set('Idempotency-Key', '00000000-0000-4000-8000-000000000023')
       .expect(409);
     expect(cancelConflict.body).toMatchObject({
       code: 'DEPLOYMENT_ALREADY_TERMINAL',
