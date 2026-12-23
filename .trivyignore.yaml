@@ -12,3 +12,12 @@ vulnerabilities:
       Temporary risk acceptance for Debian libssl3t64.
       No fixed Debian package available at assessment time.
       Core does not expose a QUIC endpoint.
+
+  - id: CVE-2026-146838
+    expired_at: 2027-01-22
+    statement: >-
+      Temporary risk acceptance for Debian libc6 (2.41-12+deb13u6).
+      Debian Security Tracker marks this as <no-dsa> with no fixed trixie
+      package available at assessment time. Vulnerability requires the CP1255
+      charset (yi_US locale) in glibc wcrtomb/wcsrtombs, which Core does not
+      use in its Node.js UTF-8 distroless runtime.
