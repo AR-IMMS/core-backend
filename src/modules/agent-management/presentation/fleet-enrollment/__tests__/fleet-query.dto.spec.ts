@@ -30,6 +30,7 @@ describe('Fleet query and path DTOs', () => {
       InvitationListDto.schema.safeParse({
         status: 'PENDING',
         node_id: VALID_UUID,
+        target_agent_id: VALID_UUID,
         limit: 10,
       }).success,
     ).toBe(true);
@@ -57,6 +58,9 @@ describe('Fleet query and path DTOs', () => {
       expect(BindingListDto.schema.safeParse({ agent_id: bad }).success).toBe(
         false,
       );
+      expect(
+        InvitationListDto.schema.safeParse({ target_agent_id: bad }).success,
+      ).toBe(false);
     },
   );
 

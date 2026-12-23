@@ -1,4 +1,4 @@
-import { forwardRef, Module } from '@nestjs/common';
+import { forwardRef, Logger, Module } from '@nestjs/common';
 import { OUTBOX_WRITER_PORT, UNIT_OF_WORK_PORT } from '@platform/events';
 import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
 import { NatsJetStreamService } from '@platform/nats';
@@ -258,20 +258,31 @@ import { FleetAgentHardwareNatsConsumer } from './infrastructure/nats/fleet-agen
         unitOfWork: UnitOfWorkPort,
         outbox: OutboxWriterPort,
         assetAgentProjection: AssetAgentProjectionCommands,
-      ) =>
-        new UnlinkAgentBindingUseCase(
+        fleetRevocations: FleetRevocationPort,
+      ) => {
+        const logger = new Logger('UnlinkAgentBindingUseCase');
+        return new UnlinkAgentBindingUseCase(
           bindings,
           unitOfWork,
           outbox,
           undefined,
           undefined,
           assetAgentProjection,
-        ),
+          fleetRevocations,
+          2_500,
+          (binding, error) => {
+            logger.warn(
+              `Best-effort sync Fleet revocation failed for binding=${binding.bindingId} agent=${binding.installationId}; relying on NATS outbox retry: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          },
+        );
+      },
       inject: [
         BINDING_PROJECTION_PORT,
         UNIT_OF_WORK_PORT,
         OUTBOX_WRITER_PORT,
         ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+        FLEET_REVOCATION_PORT,
       ],
     },
     {

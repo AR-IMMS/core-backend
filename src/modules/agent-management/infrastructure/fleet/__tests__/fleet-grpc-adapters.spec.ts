@@ -1,4 +1,6 @@
 import { Metadata, status, type ServiceError } from '@grpc/grpc-js';
+import { Status as RpcStatus } from '@/generated-fleet/google/rpc/status';
+import { ErrorInfo } from '@/generated-fleet/google/rpc/error_details';
 import {
   ConfigState,
   ConnectivityStatus,
@@ -479,13 +481,19 @@ describe('Fleet gRPC adapters', () => {
       },
     });
     const page = await new FleetInvitationGrpcAdapter(makeClient(stub)).list(
-      { limit: 10, status: 'REDEEMED', nodeId: 'node-1' },
+      {
+        limit: 10,
+        status: 'REDEEMED',
+        nodeId: 'node-1',
+        targetAgentId: agentId,
+      },
       actor,
     );
     expect(capturedReq).toMatchObject({
       limit: 10,
       status: EnrollmentOperationStatus.ENROLLMENT_OPERATION_STATUS_EXCHANGED,
       nodeId: 'node-1',
+      targetAgentId: agentId,
     });
     expect(page).toEqual({
       items: [
@@ -500,5 +508,89 @@ describe('Fleet gRPC adapters', () => {
       ],
       nextCursor: 'inv-1',
     });
+  });
+
+  test('decodes ACTIVE_INVITATION_EXISTS ErrorInfo metadata on createInvitation FAILED_PRECONDITION', async () => {
+    const errInfoBytes = ErrorInfo.encode({
+      reason: 'ACTIVE_INVITATION_EXISTS',
+      domain: 'fleet.arimms.internal',
+      metadata: {
+        existing_invitation_id: 'inv_01JACTIVE',
+        expires_at: '2026-12-23T11:30:00.000Z',
+      },
+    }).finish();
+    const rpcStatusBytes = RpcStatus.encode({
+      code: status.FAILED_PRECONDITION,
+      message: 'An active pending invitation already exists.',
+      details: [
+        {
+          typeUrl: 'type.googleapis.com/google.rpc.ErrorInfo',
+          value: errInfoBytes,
+        },
+      ],
+    }).finish();
+    const md = new Metadata();
+    md.set('grpc-status-details-bin', Buffer.from(rpcStatusBytes));
+    const serviceErr = makeServiceError(
+      status.FAILED_PRECONDITION,
+      'An active pending invitation already exists.',
+    );
+    serviceErr.metadata = md;
+
+    const stub = makeStub({
+      createInvitation: (_req, _md, _opts, cb) => {
+        cb(serviceErr, {} as never);
+        return {} as never;
+      },
+    });
+    const adapter = new FleetInvitationGrpcAdapter(makeClient(stub));
+    try {
+      await adapter.create({
+        nodeId: 'node-1',
+        idempotencyKey: 'idem-new-12345678',
+        requestedTtlSeconds: 600,
+        actor,
+      });
+      throw new Error('expected FleetConflictError');
+    } catch (error) {
+      expect(error).toBeInstanceOf(FleetConflictError);
+      const conflict = error as FleetConflictError;
+      expect(conflict.code).toBe('ACTIVE_INVITATION_EXISTS');
+      expect(conflict.detail).toBe(
+        'An active pending invitation already exists.',
+      );
+      expect(conflict.metadata).toEqual({
+        existing_invitation_id: 'inv_01JACTIVE',
+        expires_at: '2026-12-23T11:30:00.000Z',
+      });
+    }
+  });
+
+  test('revokeAgent respects custom timeoutMs and retryable=false', async () => {
+    let calls = 0;
+    let capturedDeadline: Date | undefined;
+    const before = Date.now();
+    const stub = makeStub({
+      revokeAgent: (_req, _md, opts, cb) => {
+        calls += 1;
+        capturedDeadline = opts.deadline as Date;
+        cb(makeServiceError(status.UNAVAILABLE, 'temp down'), {});
+        return {} as never;
+      },
+    });
+    await expect(
+      new FleetRevocationGrpcAdapter(makeClient(stub, 3)).revokeAgent({
+        agentId,
+        enrollmentId,
+        nodeId: 'node-1',
+        reason: 'MANUAL_UNLINK',
+        actor,
+        timeoutMs: 2_500,
+        retryable: false,
+      }),
+    ).rejects.toBeInstanceOf(FleetUnavailableError);
+    expect(calls).toBe(1);
+    expect(capturedDeadline).toBeDefined();
+    expect(capturedDeadline!.getTime() - before).toBeLessThanOrEqual(3_000);
   });
 });

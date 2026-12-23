@@ -7,6 +7,8 @@ export interface FleetRevocationPort {
     readonly nodeId?: string;
     readonly reason?: string;
     readonly actor: FleetActorContext;
+    readonly timeoutMs?: number;
+    readonly retryable?: boolean;
   }): Promise<void>;
 }
 

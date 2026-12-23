@@ -12,6 +12,8 @@ export class FleetRevocationGrpcAdapter implements FleetRevocationPort {
     readonly nodeId?: string;
     readonly reason?: string;
     readonly actor: FleetActorContext;
+    readonly timeoutMs?: number;
+    readonly retryable?: boolean;
   }): Promise<void> {
     await this.client.invoke<RevokeAgentResponse>(
       (stub, metadata, options, cb) =>
@@ -26,7 +28,14 @@ export class FleetRevocationGrpcAdapter implements FleetRevocationPort {
           options,
           cb,
         ),
-      { actor: input.actor, readOnly: false, retryable: true },
+      {
+        actor: input.actor,
+        readOnly: false,
+        retryable: input.retryable ?? true,
+        ...(input.timeoutMs !== undefined
+          ? { timeoutMs: input.timeoutMs }
+          : {}),
+      },
     );
   }
 }

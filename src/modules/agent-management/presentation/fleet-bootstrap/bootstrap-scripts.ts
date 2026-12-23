@@ -8,6 +8,86 @@ export interface BootstrapScriptParams {
   readonly defaultEnv: string;
 }
 
+export interface BootstrapHttpRequest {
+  protocol?: string;
+  headers?: Record<string, string | string[] | undefined>;
+}
+
+export interface InvitationCommands {
+  readonly install: {
+    readonly linux: string;
+    readonly windows: string;
+  };
+  readonly re_enroll: {
+    readonly linux: string;
+    readonly windows: string;
+    readonly interactive: string;
+  };
+}
+
+/**
+ * Resolves the public Core API origin from forwarded headers or request metadata.
+ */
+export function resolveRequestOrigin(
+  request: BootstrapHttpRequest,
+): string | undefined {
+  const host = firstHeaderValue(request.headers?.host);
+  if (!host) {
+    return undefined;
+  }
+  const forwardedProto = firstHeaderValue(
+    request.headers?.['x-forwarded-proto'],
+  );
+  const proto = forwardedProto || request.protocol || 'https';
+  return `${proto}://${host}`;
+}
+
+function firstHeaderValue(
+  value: string | string[] | undefined,
+): string | undefined {
+  const first = Array.isArray(value) ? value[0] : value;
+  if (!first) {
+    return undefined;
+  }
+  const segment = first.split(',')[0]?.trim();
+  return segment || undefined;
+}
+
+/**
+ * Renders ready-to-run install and re-enroll commands using `<INVITATION_TOKEN>`
+ * placeholder (never embeds raw secret tokens in URLs or command strings).
+ */
+export function renderInvitationCommands(params: {
+  readonly coreOrigin: string;
+  readonly fleetOrigin: string;
+}): InvitationCommands {
+  const coreOrigin = trimTrailingSlash(params.coreOrigin);
+  const fleetOrigin = trimTrailingSlash(params.fleetOrigin);
+  return {
+    install: {
+      linux: [
+        'export AR_IMMS_FLEET_INVITATION_TOKEN="<INVITATION_TOKEN>"',
+        `curl -fsSL "${coreOrigin}/api/v1/fleet/bootstrap/install.sh" | sudo -E bash`,
+      ].join('\n'),
+      windows: [
+        '$env:AR_IMMS_FLEET_INVITATION_TOKEN = "<INVITATION_TOKEN>"',
+        `irm "${coreOrigin}/api/v1/fleet/bootstrap/install.ps1" | iex`,
+      ].join('\n'),
+    },
+    re_enroll: {
+      linux: [
+        'export AR_IMMS_FLEET_INVITATION_TOKEN="<INVITATION_TOKEN>"',
+        `sudo -E agentctl enroll --re-enroll --fleet-origin "${fleetOrigin}" --provision-supervisor`,
+      ].join('\n'),
+      windows: [
+        '$env:AR_IMMS_FLEET_INVITATION_TOKEN = "<INVITATION_TOKEN>"',
+        `agentctl.exe enroll --re-enroll --fleet-origin "${fleetOrigin}" --provision-supervisor`,
+      ].join('\n'),
+      interactive: 'agentctl enroll',
+    },
+  };
+}
+
 /**
  * Validates that a loaded PEM file contains only public X.509 certificate(s)
  * and never exposes private key material.

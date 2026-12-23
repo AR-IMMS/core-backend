@@ -11,6 +11,7 @@ export class FleetConflictError extends Error {
     readonly detail?: string,
     readonly branchTag?: string,
     readonly fallback?: string,
+    readonly metadata?: Readonly<Record<string, string>>,
   ) {
     super(detail || 'Fleet rejected the operation due to a conflict');
     this.name = 'FleetConflictError';
