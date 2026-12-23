@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -156,6 +157,19 @@ export class FleetOperationsController {
   ) {
     return fleetResponse(async () => {
       assertNoDeferredAbacOrTenant(body);
+      const isBinaryUpgrade =
+        body.upgrade_binary === true ||
+        (body.target_version !== undefined &&
+          body.target_version.trim() !== '');
+      if (
+        isBinaryUpgrade &&
+        !principal.effectivePermissions.includes('fleet:rollout:execute')
+      ) {
+        throw new ForbiddenException({
+          code: 'INSUFFICIENT_PERMISSIONS',
+          message: 'Binary upgrade requires fleet:rollout:execute permission.',
+        });
+      }
       const idempotencyKey = requireIdempotencyKey(idempotencyKeyHeader);
       const res = await this.operations.restartCollector(
         {

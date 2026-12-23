@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   Query,
@@ -11,7 +12,11 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FLEET_AUDIT_PRODUCER } from '@modules/agent-management/contracts';
-import { RequirePermissions } from '@modules/iam';
+import {
+  CurrentHumanPrincipal,
+  RequirePermissions,
+  type AuthenticatedHumanContext,
+} from '@modules/iam';
 import { createPaginatedResult } from '@platform/http/api/pagination/paginated-result';
 import {
   decodeAuditCursor,
@@ -64,7 +69,17 @@ export class FleetAuditController {
   async listFleetAuditEvents(
     @Query() query: FleetAuditQueryDto,
     @Res({ passthrough: true }) response?: Response,
+    @CurrentHumanPrincipal() principal?: AuthenticatedHumanContext,
   ) {
+    if (query.verify_hash_chain === 'true' || query.export !== undefined) {
+      if (!principal?.effectivePermissions.includes('audit:read')) {
+        throw new ForbiddenException({
+          code: 'INSUFFICIENT_PERMISSIONS',
+          message:
+            'Audit export and hash-chain verification require audit:read permission.',
+        });
+      }
+    }
     if (query.verify_hash_chain === 'true') {
       return this.listEvents.verifyHashChain();
     }

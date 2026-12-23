@@ -44,6 +44,7 @@ describe('IAM role permissions', () => {
     ).toEqual([
       'asset:read',
       'fleet:read',
+      'fleet:ops:execute',
       'monitoring:read',
       'incident:read',
       'incident:investigate',
@@ -64,6 +65,7 @@ describe('IAM role permissions', () => {
   test('resolves TECHNICIAN to its fixed baseline', () => {
     expect(resolveEffectivePermissions('TECHNICIAN')).toEqual([
       'asset:read',
+      'fleet:read',
       'monitoring:read',
       'ticket:read',
       'ticket:work',

@@ -163,7 +163,7 @@ export class FleetBindingController {
   }
   @Post(':associationId/unlink')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions('fleet:ops:execute')
+  @RequirePermissions('fleet:rollout:execute')
   @ApiOperation({ summary: 'Revoke an active Agent asset association' })
   @ApiParam({ name: 'associationId', required: true, type: String })
   @ApiNoContentResponse({ description: 'Agent unlinked.' })

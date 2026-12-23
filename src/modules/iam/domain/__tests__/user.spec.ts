@@ -22,6 +22,7 @@ describe('IAM user access', () => {
     expect(changed.additionalPermissions).toEqual([]);
     expect(changed.effectivePermissions).toEqual([
       'asset:read',
+      'fleet:read',
       'monitoring:read',
       'ticket:read',
       'ticket:work',
