@@ -8,6 +8,7 @@ import type {
   CreateDeploymentResult,
   DeploymentView,
   FleetRolloutPort,
+  ListDeploymentTargetsResult,
   ListDeploymentsResult,
   ListPoliciesResult,
   PolicyEvaluationResult,
@@ -168,6 +169,64 @@ export class FleetRolloutService {
     actor: FleetActorContext,
   ): Promise<DeploymentView> {
     return this.port.getDeployment(deploymentId, actor);
+  }
+
+  listDeploymentTargets(
+    query: {
+      readonly deploymentId: string;
+      readonly cursor?: string;
+      readonly limit?: number;
+      readonly waveIndex?: number;
+      readonly state?: string;
+      readonly assignmentState?: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<ListDeploymentTargetsResult> {
+    return this.port.listDeploymentTargets(query, actor);
+  }
+
+  async resumeDeployment(
+    input: {
+      readonly deploymentId: string;
+      readonly idempotencyKey: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<DeploymentView> {
+    const result = await this.port.resumeDeployment(input, actor);
+    await this.audit.emit({
+      actor,
+      action: FLEET_AUDIT_ACTIONS.DEPLOYMENT_RESUMED,
+      resourceType: 'fleet.deployment',
+      resourceId: result.deployment_id,
+      changes: [
+        { field: 'deployment_id', after: result.deployment_id },
+        { field: 'status', after: result.status },
+        { field: 'current_wave', after: result.current_wave },
+      ],
+    });
+    return result;
+  }
+
+  async cancelDeployment(
+    input: {
+      readonly deploymentId: string;
+      readonly idempotencyKey: string;
+    },
+    actor: FleetActorContext,
+  ): Promise<DeploymentView> {
+    const result = await this.port.cancelDeployment(input, actor);
+    await this.audit.emit({
+      actor,
+      action: FLEET_AUDIT_ACTIONS.DEPLOYMENT_CANCELLED,
+      resourceType: 'fleet.deployment',
+      resourceId: result.deployment_id,
+      changes: [
+        { field: 'deployment_id', after: result.deployment_id },
+        { field: 'status', after: result.status },
+        { field: 'skipped_count', after: result.summary.skipped },
+      ],
+    });
+    return result;
   }
 
   async rollbackDeploymentTarget(

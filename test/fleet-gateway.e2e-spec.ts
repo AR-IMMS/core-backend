@@ -193,6 +193,13 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
           revision_hash: 'a'.repeat(64),
           force_override: false,
           status: 'IN_PROGRESS',
+          strategy: 'immediate',
+          canary_percent: null,
+          scheduled_at: null,
+          current_wave: 0,
+          total_waves: 1,
+          auto_rollback: false,
+          paused_reason: null,
           summary: {
             total: 1,
             queued: 0,
@@ -202,7 +209,6 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             converged: 0,
             error: 0,
           },
-          targets: [],
           created_by: 'admin-1',
           created_at: '2026-12-09T02:01:00.000Z',
           updated_at: '2026-12-09T02:01:00.000Z',
@@ -212,6 +218,90 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         .fn()
         .mockResolvedValue({ items: [], next_cursor: null }),
       getDeployment: jest.fn(),
+      listDeploymentTargets: jest.fn().mockResolvedValue({
+        items: [
+          {
+            agent_id: agentId,
+            hostname: 'web-prod-01',
+            state: 'DISPATCHED',
+            assignment_state: 'PENDING',
+            skip_reason: null,
+            can_rollback: true,
+            last_error: null,
+            wave_index: 0,
+            updated_at: '2026-12-09T02:01:00.000Z',
+          },
+        ],
+        next_cursor: null,
+      }),
+      resumeDeployment: jest
+        .fn()
+        .mockResolvedValueOnce({
+          deployment_id: depId,
+          revision_id: revId,
+          revision_hash: 'a'.repeat(64),
+          force_override: false,
+          status: 'IN_PROGRESS',
+          strategy: 'rolling',
+          canary_percent: null,
+          scheduled_at: null,
+          current_wave: 1,
+          total_waves: 2,
+          auto_rollback: false,
+          paused_reason: null,
+          summary: {
+            total: 2,
+            queued: 1,
+            dispatched: 1,
+            skipped: 0,
+            pending: 1,
+            converged: 0,
+            error: 0,
+          },
+          created_by: 'admin-1',
+          created_at: '2026-12-09T02:01:00.000Z',
+          updated_at: '2026-12-09T02:02:00.000Z',
+        })
+        .mockRejectedValueOnce(
+          new FleetConflictError(
+            'DEPLOYMENT_NOT_PAUSED',
+            'deployment is not paused',
+          ),
+        ),
+      cancelDeployment: jest
+        .fn()
+        .mockResolvedValueOnce({
+          deployment_id: depId,
+          revision_id: revId,
+          revision_hash: 'a'.repeat(64),
+          force_override: false,
+          status: 'CANCELLED',
+          strategy: 'rolling',
+          canary_percent: null,
+          scheduled_at: null,
+          current_wave: 1,
+          total_waves: 2,
+          auto_rollback: false,
+          paused_reason: null,
+          summary: {
+            total: 2,
+            queued: 0,
+            dispatched: 1,
+            skipped: 1,
+            pending: 1,
+            converged: 0,
+            error: 0,
+          },
+          created_by: 'admin-1',
+          created_at: '2026-12-09T02:01:00.000Z',
+          updated_at: '2026-12-09T02:03:00.000Z',
+        })
+        .mockRejectedValueOnce(
+          new FleetConflictError(
+            'DEPLOYMENT_ALREADY_TERMINAL',
+            'deployment is already in a terminal state',
+          ),
+        ),
       rollbackDeploymentTarget: jest.fn(),
       createPolicy: jest.fn((input) => {
         if (input.selectorCel) {
@@ -528,12 +618,82 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       .send({ revision_id: revId })
       .expect(200);
 
-    await request(server)
+    const depCreateRes = await request(server)
       .post('/api/v1/fleet/deployments')
       .set(adminAuth)
       .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440010')
       .send({ revision_id: revId, target_agent_ids: [agentId] })
       .expect(202);
+    expect(depCreateRes.body).not.toHaveProperty('targets');
+    expect(depCreateRes.body).toMatchObject({
+      total_targets: 1,
+      deduplicated: false,
+      canary_percent: null,
+      scheduled_at: null,
+      paused_reason: null,
+    });
+
+    const targetsRes = await request(server)
+      .get(
+        `/api/v1/fleet/deployments/${depId}/targets?limit=50&state=DISPATCHED`,
+      )
+      .set(adminAuth)
+      .expect(200);
+    expect(targetsRes.body).toMatchObject({
+      items: [
+        {
+          agent_id: agentId,
+          hostname: 'web-prod-01',
+          state: 'DISPATCHED',
+          assignment_state: 'PENDING',
+          skip_reason: null,
+          can_rollback: true,
+          last_error: null,
+          wave_index: 0,
+        },
+      ],
+      pagination: { type: 'cursor', next_cursor: null },
+    });
+
+    await request(server)
+      .post(`/api/v1/fleet/deployments/${depId}/resume`)
+      .set(adminAuth)
+      .expect(400);
+
+    const resumeRes = await request(server)
+      .post(`/api/v1/fleet/deployments/${depId}/resume`)
+      .set(adminAuth)
+      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440020')
+      .expect(202);
+    expect(resumeRes.body).toMatchObject({
+      status: 'IN_PROGRESS',
+      current_wave: 1,
+    });
+
+    const resumeConflict = await request(server)
+      .post(`/api/v1/fleet/deployments/${depId}/resume`)
+      .set(adminAuth)
+      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440021')
+      .expect(409);
+    expect(resumeConflict.body).toMatchObject({
+      code: 'DEPLOYMENT_NOT_PAUSED',
+    });
+
+    const cancelRes = await request(server)
+      .post(`/api/v1/fleet/deployments/${depId}/cancel`)
+      .set(adminAuth)
+      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440022')
+      .expect(202);
+    expect(cancelRes.body).toMatchObject({ status: 'CANCELLED' });
+
+    const cancelConflict = await request(server)
+      .post(`/api/v1/fleet/deployments/${depId}/cancel`)
+      .set(adminAuth)
+      .set('Idempotency-Key', '550e8400-e29b-41d4-a716-446655440023')
+      .expect(409);
+    expect(cancelConflict.body).toMatchObject({
+      code: 'DEPLOYMENT_ALREADY_TERMINAL',
+    });
 
     await request(server)
       .post(`/api/v1/fleet/agents/${agentId}/snapshots`)
@@ -635,6 +795,13 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         'fleet.snapshot.captured',
         'fleet.collector.restart_requested',
         'fleet.assignment.rolled_back',
+      ]),
+    );
+    const allActions = persistedAuditRecords.map((r) => r.action);
+    expect(allActions).toEqual(
+      expect.arrayContaining([
+        'fleet.deployment.resumed',
+        'fleet.deployment.cancelled',
       ]),
     );
     expect(JSON.stringify(persistedAuditRecords)).not.toContain(canaryValue);

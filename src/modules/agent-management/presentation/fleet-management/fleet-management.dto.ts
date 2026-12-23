@@ -192,8 +192,21 @@ export class ListDeploymentsQueryDto extends createZodDto(
           'SCHEDULED',
           'PAUSED',
           'ROLLED_BACK',
+          'CANCELLED',
         ])
         .optional(),
+    })
+    .strict(),
+) {}
+
+export class ListDeploymentTargetsQueryDto extends createZodDto(
+  z
+    .object({
+      cursor: boundedCursor,
+      limit: boundedLimit,
+      wave_index: z.coerce.number().int().min(0).optional(),
+      state: z.enum(['QUEUED', 'DISPATCHED', 'SKIPPED']).optional(),
+      assignment_state: z.enum(['PENDING', 'CONVERGED', 'ERROR']).optional(),
     })
     .strict(),
 ) {}
