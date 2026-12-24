@@ -15,6 +15,8 @@ import {
   type GetDeploymentResponse,
   type ListDeploymentTargetsRequest,
   type ListDeploymentTargetsResponse,
+  type ListDeploymentsRequest,
+  type ListDeploymentsResponse,
   type ListPoliciesRequest,
   type ListPoliciesResponse,
   type ResumeDeploymentRequest,
@@ -45,6 +47,7 @@ interface RolloutStubHandlers {
     CreateDeploymentRequest,
     CreateDeploymentResponse
   >;
+  listDeployments?: UnaryMock<ListDeploymentsRequest, ListDeploymentsResponse>;
   getDeployment?: UnaryMock<GetDeploymentRequest, GetDeploymentResponse>;
   listDeploymentTargets?: UnaryMock<
     ListDeploymentTargetsRequest,
@@ -152,7 +155,9 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
         cb(null, {
           deployment: {
             deploymentId: depId,
+            configId: '',
             revisionId: revId,
+            revisionVersion: 0,
             revisionHash: 'b'.repeat(64),
             forceOverride: false,
             status: DeploymentStatus.DEPLOYMENT_STATUS_IN_PROGRESS,
@@ -231,7 +236,9 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
         cb(null, {
           deployment: {
             deploymentId: depId,
+            configId: '',
             revisionId: revId,
+            revisionVersion: 0,
             revisionHash: 'b'.repeat(64),
             forceOverride: false,
             status: DeploymentStatus.DEPLOYMENT_STATUS_IN_PROGRESS,
@@ -261,7 +268,9 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
         cb(null, {
           deployment: {
             deploymentId: depId,
+            configId: '',
             revisionId: revId,
+            revisionVersion: 0,
             revisionHash: 'b'.repeat(64),
             forceOverride: false,
             status: DeploymentStatus.DEPLOYMENT_STATUS_CANCELLED,
@@ -300,6 +309,8 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
       converged: 0,
       error: 0,
     });
+    expect(dep.config_id).toBeNull();
+    expect(dep.revision_version).toBeNull();
     expect('targets' in dep).toBe(false);
     expect(dep.canary_percent).toBeNull();
     expect(dep.scheduled_at).toBeNull();
@@ -445,7 +456,9 @@ describe('FleetRolloutGrpcAdapter (V2 contract)', () => {
           deduplicated: false,
           deployment: {
             deploymentId: depId,
+            configId: '',
             revisionId: revId,
+            revisionVersion: 0,
             revisionHash: 'b'.repeat(64),
             forceOverride: false,
             status: DeploymentStatus.DEPLOYMENT_STATUS_SCHEDULED,

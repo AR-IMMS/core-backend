@@ -158,6 +158,8 @@ export class FleetRolloutService {
       readonly cursor?: string;
       readonly limit?: number;
       readonly status?: string;
+      readonly configId?: string;
+      readonly revisionId?: string;
     },
     actor: FleetActorContext,
   ): Promise<ListDeploymentsResult> {

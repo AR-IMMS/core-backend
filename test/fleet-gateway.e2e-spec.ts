@@ -88,6 +88,8 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
           deduplicated: false,
           revision: {
             revision_id: revId,
+            config_id: null,
+            version: null,
             name: input.name ?? null,
             sha256: 'a'.repeat(64),
             raw_yaml: input.rawYaml,
@@ -95,6 +97,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             source: 'RAW_YAML',
             status: 'VALIDATED',
             description: input.description ?? null,
+            change_note: input.description ?? null,
             created_by: 'admin-1',
             created_at: '2026-12-09T02:00:00.000Z',
           },
@@ -102,6 +105,8 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
       }),
       getRevision: jest.fn().mockResolvedValue({
         revision_id: revId,
+        config_id: null,
+        version: null,
         name: null,
         sha256: 'a'.repeat(64),
         raw_yaml: 'receivers:\n  otlp:\n',
@@ -109,6 +114,7 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
         source: 'COMPOSER',
         status: 'VALIDATED',
         description: null,
+        change_note: null,
         created_by: 'admin-1',
         created_at: '2026-12-09T02:00:00.000Z',
       }),
@@ -162,6 +168,8 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
           deduplicated: false,
           revision: {
             revision_id: revId,
+            config_id: null,
+            version: null,
             name: input.name ?? null,
             sha256: 'a'.repeat(64),
             raw_yaml: 'receivers:\n  otlp:\n',
@@ -170,11 +178,22 @@ describe('Fleet Gateway Full-Stack REST -> RBAC -> RFC 7807 -> Audit E2E', () =>
             source: 'COMPOSER',
             status: 'VALIDATED',
             description: input.description ?? null,
+            change_note: input.description ?? null,
             created_by: 'admin-1',
             created_at: '2026-12-09T02:00:00.000Z',
           },
         });
       }),
+      createConfiguration: jest.fn(),
+      listConfigurations: jest
+        .fn()
+        .mockResolvedValue({ items: [], next_cursor: null }),
+      getConfiguration: jest.fn(),
+      updateConfiguration: jest.fn(),
+      listConfigurationRevisions: jest
+        .fn()
+        .mockResolvedValue({ items: [], next_cursor: null }),
+      createConfigurationRevision: jest.fn(),
     };
 
     const rolloutPort: FleetRolloutPort = {
