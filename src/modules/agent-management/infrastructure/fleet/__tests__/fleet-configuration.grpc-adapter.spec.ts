@@ -43,6 +43,12 @@ function makeStub(
     instantiateTemplate: unsupported,
     instantiateTemplateBundle: unsupported,
     composeRevision: unsupported,
+    createConfiguration: unsupported,
+    listConfigurations: unsupported,
+    getConfiguration: unsupported,
+    updateConfiguration: unsupported,
+    listConfigurationRevisions: unsupported,
+    createConfigurationRevision: unsupported,
     close: jest.fn(),
     ...overrides,
   } as unknown as ConfigurationServiceClient;
@@ -146,6 +152,8 @@ describe('FleetConfigurationGrpcAdapter', () => {
           referencedEnvVars: ['REDIS_PASSWORD'],
           revision: {
             revisionId: '11111111-1111-4111-8111-111111111111',
+            configId: '',
+            version: 0,
             name: 'redis-bundle',
             sha256: 'b'.repeat(64),
             rawYaml: 'receivers:\n  redis:\n',
@@ -153,6 +161,7 @@ describe('FleetConfigurationGrpcAdapter', () => {
             source: RevisionSource.REVISION_SOURCE_COMPOSER,
             status: RevisionStatus.REVISION_STATUS_VALIDATED,
             description: 'Redis bundle',
+            changeNote: '',
             createdBy: 'actor-1',
             createdAt,
             referencedEnvVars: ['REDIS_PASSWORD'],
@@ -163,6 +172,8 @@ describe('FleetConfigurationGrpcAdapter', () => {
         cb(null, {
           revision: {
             revisionId: '11111111-1111-4111-8111-111111111111',
+            configId: '',
+            version: 0,
             name: '',
             sha256: 'b'.repeat(64),
             rawYaml: 'receivers:\n  redis:\n',
@@ -170,6 +181,7 @@ describe('FleetConfigurationGrpcAdapter', () => {
             source: RevisionSource.REVISION_SOURCE_UNSPECIFIED,
             status: RevisionStatus.REVISION_STATUS_UNSPECIFIED,
             description: '',
+            changeNote: '',
             createdBy: 'actor-1',
             createdAt,
             referencedEnvVars: ['REDIS_PASSWORD'],
@@ -181,12 +193,15 @@ describe('FleetConfigurationGrpcAdapter', () => {
           items: [
             {
               revisionId: '11111111-1111-4111-8111-111111111111',
+              configId: '',
+              version: 0,
               name: 'linux-base',
               sha256: 'c'.repeat(64),
               requiredComponents: [{ kind: 'receiver', type: 'otlp' }],
               source: RevisionSource.REVISION_SOURCE_RAW_YAML,
               status: RevisionStatus.REVISION_STATUS_VALIDATED,
               description: '',
+              changeNote: '',
               createdBy: 'actor-1',
               createdAt,
             },
@@ -200,6 +215,8 @@ describe('FleetConfigurationGrpcAdapter', () => {
           deduplicated: false,
           revision: {
             revisionId: '11111111-1111-4111-8111-111111111111',
+            configId: '',
+            version: 0,
             name: req.name,
             sha256: 'c'.repeat(64),
             rawYaml: req.rawYaml,
@@ -207,6 +224,7 @@ describe('FleetConfigurationGrpcAdapter', () => {
             source: RevisionSource.REVISION_SOURCE_RAW_YAML,
             status: RevisionStatus.REVISION_STATUS_VALIDATED,
             description: req.description,
+            changeNote: '',
             createdBy: 'actor-1',
             createdAt,
             referencedEnvVars: [],
@@ -333,5 +351,89 @@ describe('FleetConfigurationGrpcAdapter', () => {
       referenced_env_vars: ['OTLP_TOKEN'],
       diagnostics: ['ok'],
     });
+  });
+
+  test('maps 2-tier configuration detail without duplicate root latest_revision_* and omits name on revisions', async () => {
+    const now = new Date('2026-12-24T01:00:00.000Z');
+    const cfgId = '22222222-2222-4222-8222-222222222222';
+    const revId = '33333333-3333-4333-8333-333333333333';
+    const stub = makeStub({
+      createConfiguration: ((req, _md, _opts, cb) => {
+        expect(req.platform).toBe('linux');
+        expect(req.rawYaml).toBe('receivers:\n  journald: {}\n');
+        cb(null, {
+          configuration: {
+            configId: cfgId,
+            name: 'linux-prod',
+            description: 'prod config',
+            platform: 'linux',
+            latestVersion: 1,
+            createdBy: 'actor-1',
+            createdAt: now,
+            updatedAt: now,
+            latestRevision: {
+              revisionId: revId,
+              configId: cfgId,
+              version: 1,
+              sha256: 'c'.repeat(64),
+              rawYaml: 'receivers:\n  journald: {}\n',
+              requiredComponents: [{ kind: 'receiver', type: 'journald' }],
+              referencedEnvVars: ['OTLP_TOKEN'],
+              source: RevisionSource.REVISION_SOURCE_RAW_YAML,
+              status: RevisionStatus.REVISION_STATUS_VALIDATED,
+              changeNote: 'initial v1',
+              createdBy: 'actor-1',
+              createdAt: now,
+            },
+          },
+        });
+      }) as ConfigurationServiceClient['createConfiguration'],
+      listConfigurationRevisions: ((req, _md, _opts, cb) => {
+        expect(req.configId).toBe(cfgId);
+        cb(null, {
+          items: [
+            {
+              revisionId: revId,
+              configId: cfgId,
+              version: 1,
+              sha256: 'c'.repeat(64),
+              requiredComponents: [{ kind: 'receiver', type: 'journald' }],
+              source: RevisionSource.REVISION_SOURCE_RAW_YAML,
+              status: RevisionStatus.REVISION_STATUS_VALIDATED,
+              changeNote: 'initial v1',
+              createdBy: 'actor-1',
+              createdAt: now,
+            },
+          ],
+          nextCursor: '',
+        });
+      }) as ConfigurationServiceClient['listConfigurationRevisions'],
+    });
+
+    const adapter = new FleetConfigurationGrpcAdapter(makeClient(), stub);
+    const detail = await adapter.createConfiguration(
+      {
+        name: 'linux-prod',
+        description: 'prod config',
+        platform: 'linux',
+        changeNote: 'initial v1',
+        rawYaml: 'receivers:\n  journald: {}\n',
+      },
+      actor,
+    );
+    expect(detail).not.toHaveProperty('latest_revision_id');
+    expect(detail).not.toHaveProperty('latest_revision_sha256');
+    expect(detail).not.toHaveProperty('latest_source');
+    expect(detail).not.toHaveProperty('latest_required_components');
+    expect(detail.latest_revision).not.toHaveProperty('name');
+    expect(detail.latest_revision.change_note).toBe('initial v1');
+
+    const revs = await adapter.listConfigurationRevisions(
+      { configId: cfgId, limit: 20 },
+      actor,
+    );
+    expect(revs.items[0]).not.toHaveProperty('name');
+    expect(revs.items[0]).not.toHaveProperty('raw_yaml');
+    expect(revs.items[0]?.change_note).toBe('initial v1');
   });
 });

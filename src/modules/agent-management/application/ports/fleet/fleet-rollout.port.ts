@@ -41,7 +41,9 @@ export interface DeploymentTargetView {
 
 export interface DeploymentView {
   readonly deployment_id: string;
+  readonly config_id: string | null;
   readonly revision_id: string;
+  readonly revision_version: number | null;
   readonly revision_hash: string;
   readonly force_override: boolean;
   readonly status: string;
@@ -169,6 +171,8 @@ export interface FleetRolloutPort {
       readonly cursor?: string;
       readonly limit?: number;
       readonly status?: string;
+      readonly configId?: string;
+      readonly revisionId?: string;
     },
     actor: FleetActorContext,
   ): Promise<ListDeploymentsResult>;

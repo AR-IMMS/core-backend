@@ -1,12 +1,17 @@
 import {
   CaptureSnapshotBodyDto,
   ComposeRevisionBodyDto,
+  CreateConfigurationBodyDto,
+  CreateConfigurationRevisionBodyDto,
   CreateDeploymentBodyDto,
   CreatePolicyBodyDto,
   CreateRevisionBodyDto,
   GetDiagnosticsQueryDto,
+  ListConfigurationsQueryDto,
   ListDeploymentTargetsQueryDto,
+  ListDeploymentsQueryDto,
   PreviewProcessorBodyDto,
+  UpdateConfigurationBodyDto,
   UpdatePolicyBodyDto,
   ValidateConfigBodyDto,
 } from '../fleet-management.dto';
@@ -360,6 +365,83 @@ describe('fleet-management.dto bounds alignment', () => {
     expect(
       GetDiagnosticsQueryDto.schema.safeParse({
         timeout_ms: '10001',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('validates 2-tier Configuration DTOs (XOR raw_yaml/composer_json, platform, non-empty PATCH, deployment filters)', () => {
+    expect(
+      CreateConfigurationBodyDto.schema.safeParse({
+        name: 'linux-base',
+        platform: 'linux',
+        raw_yaml: 'receivers:\n  otlp:\n',
+      }).success,
+    ).toBe(true);
+
+    // Rejects both raw_yaml and composer_json
+    expect(
+      CreateConfigurationBodyDto.schema.safeParse({
+        name: 'both',
+        platform: 'linux',
+        raw_yaml: 'receivers: {}',
+        composer_json: {},
+      }).success,
+    ).toBe(false);
+
+    // Rejects neither raw_yaml nor composer_json
+    expect(
+      CreateConfigurationBodyDto.schema.safeParse({
+        name: 'neither',
+        platform: 'windows',
+      }).success,
+    ).toBe(false);
+
+    // Rejects unsupported platform
+    expect(
+      CreateConfigurationBodyDto.schema.safeParse({
+        name: 'mac-base',
+        platform: 'darwin',
+        raw_yaml: 'receivers: {}',
+      }).success,
+    ).toBe(false);
+
+    // PATCH requires at least one field; allows description: null
+    expect(UpdateConfigurationBodyDto.schema.safeParse({}).success).toBe(false);
+    expect(
+      UpdateConfigurationBodyDto.schema.safeParse({ description: null })
+        .success,
+    ).toBe(true);
+
+    // New revision XOR
+    expect(
+      CreateConfigurationRevisionBodyDto.schema.safeParse({
+        raw_yaml: 'receivers: {}',
+        change_note: 'updated',
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateConfigurationRevisionBodyDto.schema.safeParse({
+        change_note: 'missing content',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ListConfigurationsQueryDto.schema.safeParse({
+        platform: 'windows',
+        source: 'COMPOSER',
+        search: 'event',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      ListDeploymentsQueryDto.schema.safeParse({
+        config_id: REVISION_ID,
+        revision_id: AGENT_ID,
+      }).success,
+    ).toBe(true);
+    expect(
+      ListDeploymentsQueryDto.schema.safeParse({
+        config_id: 'not-a-uuid',
       }).success,
     ).toBe(false);
   });

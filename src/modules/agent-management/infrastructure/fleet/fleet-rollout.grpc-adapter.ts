@@ -224,6 +224,8 @@ export class FleetRolloutGrpcAdapter
       readonly cursor?: string;
       readonly limit?: number;
       readonly status?: string;
+      readonly configId?: string;
+      readonly revisionId?: string;
     },
     actor: FleetActorContext,
   ): Promise<ListDeploymentsResult> {
@@ -238,6 +240,8 @@ export class FleetRolloutGrpcAdapter
             cursor: query.cursor ?? '',
             limit: query.limit ?? 20,
             status: toProtoDeploymentStatus(query.status),
+            configId: query.configId ?? '',
+            revisionId: query.revisionId ?? '',
           },
           md,
           opts,
@@ -730,7 +734,10 @@ function mapDeployment(d: Deployment | undefined): DeploymentView {
   const strategy = d?.strategy || 'immediate';
   return {
     deployment_id: d?.deploymentId ?? '',
+    config_id: d?.configId ? d.configId : null,
     revision_id: d?.revisionId ?? '',
+    revision_version:
+      d?.revisionVersion && d.revisionVersion > 0 ? d.revisionVersion : null,
     revision_hash: d?.revisionHash ?? '',
     force_override: d?.forceOverride ?? false,
     status,
@@ -767,7 +774,10 @@ function mapDeploymentSummaryItem(
   const strategy = d?.strategy || 'immediate';
   return {
     deployment_id: d?.deploymentId ?? '',
+    config_id: d?.configId ? d.configId : null,
     revision_id: d?.revisionId ?? '',
+    revision_version:
+      d?.revisionVersion && d.revisionVersion > 0 ? d.revisionVersion : null,
     revision_hash: d?.revisionHash ?? '',
     force_override: d?.forceOverride ?? false,
     status,

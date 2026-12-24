@@ -320,6 +320,8 @@ export interface Deployment {
   totalWaves: number;
   pausedReason: string;
   autoRollback: boolean;
+  configId: string;
+  revisionVersion: number;
 }
 
 export interface DeploymentSummaryItem {
@@ -339,6 +341,8 @@ export interface DeploymentSummaryItem {
   totalWaves: number;
   pausedReason: string;
   autoRollback: boolean;
+  configId: string;
+  revisionVersion: number;
 }
 
 export interface CreateDeploymentRequest {
@@ -364,6 +368,8 @@ export interface ListDeploymentsRequest {
   cursor: string;
   limit: number;
   status: DeploymentStatus;
+  configId: string;
+  revisionId: string;
 }
 
 export interface ListDeploymentsResponse {
@@ -1994,6 +2000,8 @@ function createBaseDeployment(): Deployment {
     totalWaves: 0,
     pausedReason: '',
     autoRollback: false,
+    configId: '',
+    revisionVersion: 0,
   };
 }
 
@@ -2064,6 +2072,12 @@ export const Deployment: MessageFns<Deployment> = {
     }
     if (message.autoRollback !== false) {
       writer.uint32(136).bool(message.autoRollback);
+    }
+    if (message.configId !== '') {
+      writer.uint32(146).string(message.configId);
+    }
+    if (message.revisionVersion !== 0) {
+      writer.uint32(152).uint32(message.revisionVersion);
     }
     return writer;
   },
@@ -2220,6 +2234,22 @@ export const Deployment: MessageFns<Deployment> = {
           message.autoRollback = reader.bool();
           continue;
         }
+        case 18: {
+          if (tag !== 146) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 19: {
+          if (tag !== 152) {
+            break;
+          }
+
+          message.revisionVersion = reader.uint32();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2282,6 +2312,12 @@ export const Deployment: MessageFns<Deployment> = {
       autoRollback: isSet(object.autoRollback)
         ? globalThis.Boolean(object.autoRollback)
         : false,
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      revisionVersion: isSet(object.revisionVersion)
+        ? globalThis.Number(object.revisionVersion)
+        : 0,
     };
   },
 
@@ -2338,6 +2374,12 @@ export const Deployment: MessageFns<Deployment> = {
     if (message.autoRollback !== false) {
       obj.autoRollback = message.autoRollback;
     }
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.revisionVersion !== 0) {
+      obj.revisionVersion = Math.round(message.revisionVersion);
+    }
     return obj;
   },
 
@@ -2369,6 +2411,8 @@ export const Deployment: MessageFns<Deployment> = {
     message.totalWaves = object.totalWaves ?? 0;
     message.pausedReason = object.pausedReason ?? '';
     message.autoRollback = object.autoRollback ?? false;
+    message.configId = object.configId ?? '';
+    message.revisionVersion = object.revisionVersion ?? 0;
     return message;
   },
 };
@@ -2391,6 +2435,8 @@ function createBaseDeploymentSummaryItem(): DeploymentSummaryItem {
     totalWaves: 0,
     pausedReason: '',
     autoRollback: false,
+    configId: '',
+    revisionVersion: 0,
   };
 }
 
@@ -2458,6 +2504,12 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
     }
     if (message.autoRollback !== false) {
       writer.uint32(128).bool(message.autoRollback);
+    }
+    if (message.configId !== '') {
+      writer.uint32(138).string(message.configId);
+    }
+    if (message.revisionVersion !== 0) {
+      writer.uint32(144).uint32(message.revisionVersion);
     }
     return writer;
   },
@@ -2607,6 +2659,22 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
           message.autoRollback = reader.bool();
           continue;
         }
+        case 17: {
+          if (tag !== 138) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 18: {
+          if (tag !== 144) {
+            break;
+          }
+
+          message.revisionVersion = reader.uint32();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2666,6 +2734,12 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
       autoRollback: isSet(object.autoRollback)
         ? globalThis.Boolean(object.autoRollback)
         : false,
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      revisionVersion: isSet(object.revisionVersion)
+        ? globalThis.Number(object.revisionVersion)
+        : 0,
     };
   },
 
@@ -2719,6 +2793,12 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
     if (message.autoRollback !== false) {
       obj.autoRollback = message.autoRollback;
     }
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.revisionVersion !== 0) {
+      obj.revisionVersion = Math.round(message.revisionVersion);
+    }
     return obj;
   },
 
@@ -2750,6 +2830,8 @@ export const DeploymentSummaryItem: MessageFns<DeploymentSummaryItem> = {
     message.totalWaves = object.totalWaves ?? 0;
     message.pausedReason = object.pausedReason ?? '';
     message.autoRollback = object.autoRollback ?? false;
+    message.configId = object.configId ?? '';
+    message.revisionVersion = object.revisionVersion ?? 0;
     return message;
   },
 };
@@ -3117,7 +3199,7 @@ export const CreateDeploymentResponse: MessageFns<CreateDeploymentResponse> = {
 };
 
 function createBaseListDeploymentsRequest(): ListDeploymentsRequest {
-  return { cursor: '', limit: 0, status: 0 };
+  return { cursor: '', limit: 0, status: 0, configId: '', revisionId: '' };
 }
 
 export const ListDeploymentsRequest: MessageFns<ListDeploymentsRequest> = {
@@ -3133,6 +3215,12 @@ export const ListDeploymentsRequest: MessageFns<ListDeploymentsRequest> = {
     }
     if (message.status !== 0) {
       writer.uint32(24).int32(message.status);
+    }
+    if (message.configId !== '') {
+      writer.uint32(34).string(message.configId);
+    }
+    if (message.revisionId !== '') {
+      writer.uint32(42).string(message.revisionId);
     }
     return writer;
   },
@@ -3172,6 +3260,22 @@ export const ListDeploymentsRequest: MessageFns<ListDeploymentsRequest> = {
           message.status = reader.int32() as any;
           continue;
         }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.revisionId = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -3188,6 +3292,12 @@ export const ListDeploymentsRequest: MessageFns<ListDeploymentsRequest> = {
       status: isSet(object.status)
         ? deploymentStatusFromJSON(object.status)
         : 0,
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      revisionId: isSet(object.revisionId)
+        ? globalThis.String(object.revisionId)
+        : '',
     };
   },
 
@@ -3201,6 +3311,12 @@ export const ListDeploymentsRequest: MessageFns<ListDeploymentsRequest> = {
     }
     if (message.status !== 0) {
       obj.status = deploymentStatusToJSON(message.status);
+    }
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.revisionId !== '') {
+      obj.revisionId = message.revisionId;
     }
     return obj;
   },
@@ -3217,6 +3333,8 @@ export const ListDeploymentsRequest: MessageFns<ListDeploymentsRequest> = {
     message.cursor = object.cursor ?? '';
     message.limit = object.limit ?? 0;
     message.status = object.status ?? 0;
+    message.configId = object.configId ?? '';
+    message.revisionId = object.revisionId ?? '';
     return message;
   },
 };

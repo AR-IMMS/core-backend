@@ -216,7 +216,13 @@ export class FleetRolloutController {
   ) {
     return fleetResponse(async () => {
       const page = await this.rollout.listDeployments(
-        { cursor: query.cursor, limit: query.limit, status: query.status },
+        {
+          cursor: query.cursor,
+          limit: query.limit,
+          status: query.status,
+          configId: query.config_id,
+          revisionId: query.revision_id,
+        },
         buildFleetActor(principal, request),
       );
       return new PaginatedResult([...page.items], {

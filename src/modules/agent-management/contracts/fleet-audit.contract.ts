@@ -18,6 +18,8 @@ export const FLEET_AUDIT_ACTIONS = {
   BINDING_REVOKED: 'agent_management.fleet_binding.revoked',
   REVISION_CREATED: 'fleet.revision.created',
   REVISION_COMPOSED: 'fleet.revision.composed',
+  CONFIGURATION_CREATED: 'fleet.configuration.created',
+  CONFIGURATION_UPDATED: 'fleet.configuration.updated',
   ASSIGNMENT_UPDATED: 'fleet.assignment.updated',
   ASSIGNMENT_ROLLED_BACK: 'fleet.assignment.rolled_back',
   ASSIGNMENT_MANUAL_RELEASED: 'fleet.assignment.manual_released',

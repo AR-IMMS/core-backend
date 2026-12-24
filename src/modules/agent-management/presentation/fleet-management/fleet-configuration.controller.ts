@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -31,14 +32,20 @@ import { FleetBranchDeferredError } from '../../application/ports/fleet/fleet-er
 import { fleetResponse } from '../fleet-enrollment/fleet-api-errors';
 import {
   ComposeRevisionBodyDto,
+  ConfigIdParamsDto,
+  CreateConfigurationBodyDto,
+  CreateConfigurationRevisionBodyDto,
   CreateRevisionBodyDto,
   InstantiateTemplateBodyDto,
   InstantiateTemplateBundleBodyDto,
   ListCatalogQueryDto,
+  ListConfigurationRevisionsQueryDto,
+  ListConfigurationsQueryDto,
   ListRevisionsQueryDto,
   ListTemplatesQueryDto,
   RevisionIdParamsDto,
   TemplateIdParamsDto,
+  UpdateConfigurationBodyDto,
   ValidateConfigBodyDto,
 } from './fleet-management.dto';
 import {
@@ -51,6 +58,186 @@ import {
 @Controller('fleet')
 export class FleetConfigurationController {
   constructor(private readonly config: FleetConfigurationService) {}
+
+  @Get('configurations')
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'List 2-tier Fleet Configurations' })
+  @ApiOkResponse({ description: 'Cursor-paginated Fleet Configurations.' })
+  listConfigurations(
+    @Query() query: ListConfigurationsQueryDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(async () => {
+      assertNoDeferredAbacOrTenant(query);
+      const page = await this.config.listConfigurations(
+        {
+          cursor: query.cursor,
+          limit: query.limit,
+          platform: query.platform,
+          source: query.source,
+          search: query.search,
+        },
+        buildFleetActor(principal, request),
+      );
+      return new PaginatedResult([...page.items], {
+        type: 'cursor',
+        next_cursor: page.next_cursor,
+      });
+    });
+  }
+
+  @Post('configurations')
+  @HttpCode(HttpStatus.CREATED)
+  @RequirePermissions('fleet:config:write')
+  @ApiOperation({
+    summary: 'Create a Configuration and its initial Revision (v1) atomically',
+  })
+  @ApiCreatedResponse({ description: 'Configuration and Revision v1 created.' })
+  createConfiguration(
+    @Body() body: CreateConfigurationBodyDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() => {
+      assertNoDeferredAbacOrTenant(body);
+      const composerJson =
+        body.composer_json === undefined
+          ? undefined
+          : typeof body.composer_json === 'string'
+            ? body.composer_json
+            : JSON.stringify(body.composer_json);
+      return this.config.createConfiguration(
+        {
+          name: body.name,
+          description: body.description,
+          platform: body.platform,
+          changeNote: body.change_note,
+          rawYaml: body.raw_yaml,
+          composerJson,
+        },
+        buildFleetActor(principal, request),
+      );
+    });
+  }
+
+  @Get('configurations/:configId')
+  @RequirePermissions('fleet:read')
+  @ApiOperation({ summary: 'Read a Configuration and its latest Revision' })
+  @ApiParam({ name: 'configId', required: true, type: String })
+  @ApiOkResponse({ description: 'Configuration detail with latest_revision.' })
+  @ApiNotFoundResponse({ description: 'Configuration was not found.' })
+  getConfiguration(
+    @Param() params: ConfigIdParamsDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() =>
+      this.config.getConfiguration(
+        params.configId,
+        buildFleetActor(principal, request),
+      ),
+    );
+  }
+
+  @Patch('configurations/:configId')
+  @RequirePermissions('fleet:config:write')
+  @ApiOperation({
+    summary:
+      'Update Configuration name or description without creating a revision',
+  })
+  @ApiParam({ name: 'configId', required: true, type: String })
+  @ApiOkResponse({ description: 'Updated Configuration summary.' })
+  @ApiNotFoundResponse({ description: 'Configuration was not found.' })
+  updateConfiguration(
+    @Param() params: ConfigIdParamsDto,
+    @Body() body: UpdateConfigurationBodyDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(() => {
+      assertNoDeferredAbacOrTenant(body);
+      return this.config.updateConfiguration(
+        {
+          configId: params.configId,
+          name: body.name,
+          description: body.description,
+        },
+        buildFleetActor(principal, request),
+      );
+    });
+  }
+
+  @Get('configurations/:configId/revisions')
+  @RequirePermissions('fleet:read')
+  @ApiOperation({
+    summary: 'List version history of a Configuration (version DESC)',
+  })
+  @ApiParam({ name: 'configId', required: true, type: String })
+  @ApiOkResponse({ description: 'Cursor-paginated Configuration Revisions.' })
+  @ApiNotFoundResponse({ description: 'Configuration was not found.' })
+  listConfigurationRevisions(
+    @Param() params: ConfigIdParamsDto,
+    @Query() query: ListConfigurationRevisionsQueryDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(async () => {
+      assertNoDeferredAbacOrTenant(query);
+      const page = await this.config.listConfigurationRevisions(
+        {
+          configId: params.configId,
+          cursor: query.cursor,
+          limit: query.limit,
+        },
+        buildFleetActor(principal, request),
+      );
+      return new PaginatedResult([...page.items], {
+        type: 'cursor',
+        next_cursor: page.next_cursor,
+      });
+    });
+  }
+
+  @Post('configurations/:configId/revisions')
+  @HttpCode(HttpStatus.CREATED)
+  @RequirePermissions('fleet:config:write')
+  @ApiOperation({
+    summary: 'Save a new immutable Revision version v(n+1) for a Configuration',
+  })
+  @ApiParam({ name: 'configId', required: true, type: String })
+  @ApiCreatedResponse({
+    description: 'Revision v(n+1) created (or deduplicated against latest).',
+  })
+  createConfigurationRevision(
+    @Param() params: ConfigIdParamsDto,
+    @Body() body: CreateConfigurationRevisionBodyDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: { id?: unknown },
+  ) {
+    return fleetResponse(async () => {
+      assertNoDeferredAbacOrTenant(body);
+      const composerJson =
+        body.composer_json === undefined
+          ? undefined
+          : typeof body.composer_json === 'string'
+            ? body.composer_json
+            : JSON.stringify(body.composer_json);
+      const res = await this.config.createConfigurationRevision(
+        {
+          configId: params.configId,
+          rawYaml: body.raw_yaml,
+          composerJson,
+          changeNote: body.change_note,
+        },
+        buildFleetActor(principal, request),
+      );
+      return {
+        ...res.revision,
+        deduplicated: res.deduplicated,
+      };
+    });
+  }
 
   @Post('revisions')
   @HttpCode(HttpStatus.CREATED)
