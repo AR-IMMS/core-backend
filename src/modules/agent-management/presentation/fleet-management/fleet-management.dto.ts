@@ -95,6 +95,10 @@ export class RevisionIdParamsDto extends createZodDto(
   z.object({ revisionId: z.string().regex(CANONICAL_UUID) }).strict(),
 ) {}
 
+export class ConfigIdParamsDto extends createZodDto(
+  z.object({ configId: z.string().regex(CANONICAL_UUID) }).strict(),
+) {}
+
 export class TemplateIdParamsDto extends createZodDto(
   z.object({ templateId: z.string().trim().min(1).max(128) }).strict(),
 ) {}
@@ -143,6 +147,125 @@ export class ListRevisionsQueryDto extends createZodDto(
       ...branchGuardFields,
     })
     .strict(),
+) {}
+
+const boundedComposerJson = z.union([
+  z
+    .string()
+    .min(2)
+    .refine((v) => utf8ByteLength(v) <= MAX_YAML_BYTES, {
+      message: `composer_json exceeds max size of ${MAX_YAML_BYTES} bytes`,
+    }),
+  z
+    .record(z.string(), z.unknown())
+    .refine((v) => utf8ByteLength(JSON.stringify(v)) <= MAX_YAML_BYTES, {
+      message: `composer_json exceeds max size of ${MAX_YAML_BYTES} bytes`,
+    }),
+]);
+
+const boundedChangeNote = z
+  .string()
+  .trim()
+  .refine((v) => unicodeCodePointLength(v) <= MAX_DESCRIPTION_CHARS, {
+    message: `change_note exceeds ${MAX_DESCRIPTION_CHARS} characters`,
+  })
+  .optional();
+
+export class ListConfigurationsQueryDto extends createZodDto(
+  z
+    .object({
+      cursor: boundedCursor,
+      limit: boundedLimit,
+      platform: z.enum(['linux', 'windows']).optional(),
+      source: z.enum(['RAW_YAML', 'COMPOSER']).optional(),
+      search: z
+        .string()
+        .trim()
+        .refine((v) => unicodeCodePointLength(v) >= 1, {
+          message: 'search must not be empty',
+        })
+        .refine((v) => unicodeCodePointLength(v) <= MAX_NAME_CHARS, {
+          message: `search exceeds ${MAX_NAME_CHARS} characters`,
+        })
+        .optional(),
+      ...branchGuardFields,
+    })
+    .strict(),
+) {}
+
+export class CreateConfigurationBodyDto extends createZodDto(
+  z
+    .object({
+      name: z
+        .string()
+        .trim()
+        .refine((v) => unicodeCodePointLength(v) >= 1, {
+          message: `name must be between 1 and ${MAX_NAME_CHARS} characters`,
+        })
+        .refine((v) => unicodeCodePointLength(v) <= MAX_NAME_CHARS, {
+          message: `name exceeds ${MAX_NAME_CHARS} characters`,
+        }),
+      description: boundedDescription,
+      platform: z.enum(['linux', 'windows']),
+      change_note: boundedChangeNote,
+      raw_yaml: nonEmptyUtf8Yaml(MAX_YAML_BYTES, 'raw_yaml').optional(),
+      composer_json: boundedComposerJson.optional(),
+      ...branchGuardFields,
+    })
+    .strict()
+    .refine(
+      (v) => (v.raw_yaml !== undefined) !== (v.composer_json !== undefined),
+      {
+        message: 'provide exactly one of raw_yaml or composer_json',
+      },
+    ),
+) {}
+
+export class UpdateConfigurationBodyDto extends createZodDto(
+  z
+    .object({
+      name: boundedName,
+      description: z
+        .string()
+        .trim()
+        .refine((v) => unicodeCodePointLength(v) <= MAX_DESCRIPTION_CHARS, {
+          message: `description exceeds ${MAX_DESCRIPTION_CHARS} characters`,
+        })
+        .nullable()
+        .optional(),
+      ...branchGuardFields,
+    })
+    .strict()
+    .refine((v) => v.name !== undefined || v.description !== undefined, {
+      message: 'at least one of name or description is required',
+    }),
+) {}
+
+export class ListConfigurationRevisionsQueryDto extends createZodDto(
+  z
+    .object({
+      cursor: boundedCursor,
+      limit: boundedLimit,
+      ...branchGuardFields,
+    })
+    .strict(),
+) {}
+
+export class CreateConfigurationRevisionBodyDto extends createZodDto(
+  z
+    .object({
+      raw_yaml: nonEmptyUtf8Yaml(MAX_YAML_BYTES, 'raw_yaml').optional(),
+      composer_json: boundedComposerJson.optional(),
+      change_note: boundedChangeNote,
+      ...branchGuardFields,
+    })
+    .strict()
+    .refine(
+      (v) => (v.raw_yaml !== undefined) !== (v.composer_json !== undefined),
+      {
+        message: 'provide exactly one of raw_yaml or composer_json',
+      },
+    ),
 ) {}
 
 export class ValidateConfigBodyDto extends createZodDto(
@@ -287,6 +410,8 @@ export class ListDeploymentsQueryDto extends createZodDto(
           'CANCELLED',
         ])
         .optional(),
+      config_id: z.string().regex(CANONICAL_UUID).optional(),
+      revision_id: z.string().regex(CANONICAL_UUID).optional(),
     })
     .strict(),
 ) {}
