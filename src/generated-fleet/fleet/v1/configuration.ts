@@ -113,6 +113,9 @@ export interface Revision {
   createdAt?: Date | undefined;
   referencedEnvVars: string[];
   name: string;
+  configId: string;
+  version: number;
+  changeNote: string;
 }
 
 export interface RevisionSummary {
@@ -125,6 +128,9 @@ export interface RevisionSummary {
   createdBy: string;
   createdAt?: Date | undefined;
   name: string;
+  configId: string;
+  version: number;
+  changeNote: string;
 }
 
 export interface CreateRevisionRequest {
@@ -256,6 +262,129 @@ export interface ComposeRevisionResponse {
   referencedEnvVars: string[];
 }
 
+export interface ConfigurationSummary {
+  configId: string;
+  name: string;
+  description: string;
+  platform: string;
+  latestVersion: number;
+  latestRevisionId: string;
+  latestRevisionSha256: string;
+  latestSource: RevisionSource;
+  latestRequiredComponents: ComponentRef[];
+  createdBy: string;
+  createdAt?: Date | undefined;
+  updatedAt?: Date | undefined;
+}
+
+export interface ConfigurationRevisionSummary {
+  revisionId: string;
+  configId: string;
+  version: number;
+  sha256: string;
+  requiredComponents: ComponentRef[];
+  source: RevisionSource;
+  status: RevisionStatus;
+  changeNote: string;
+  createdBy: string;
+  createdAt?: Date | undefined;
+}
+
+export interface ConfigurationRevision {
+  revisionId: string;
+  configId: string;
+  version: number;
+  sha256: string;
+  rawYaml: string;
+  requiredComponents: ComponentRef[];
+  referencedEnvVars: string[];
+  source: RevisionSource;
+  status: RevisionStatus;
+  changeNote: string;
+  createdBy: string;
+  createdAt?: Date | undefined;
+}
+
+export interface ConfigurationDetail {
+  configId: string;
+  name: string;
+  description: string;
+  platform: string;
+  latestVersion: number;
+  createdBy: string;
+  createdAt?: Date | undefined;
+  updatedAt?: Date | undefined;
+  latestRevision?: ConfigurationRevision | undefined;
+}
+
+export interface CreateConfigurationRequest {
+  name: string;
+  description: string;
+  platform: string;
+  changeNote: string;
+  rawYaml?: string | undefined;
+  composerJson?: string | undefined;
+}
+
+export interface CreateConfigurationResponse {
+  configuration?: ConfigurationDetail | undefined;
+}
+
+export interface ListConfigurationsRequest {
+  cursor: string;
+  limit: number;
+  platform: string;
+  source: RevisionSource;
+  search: string;
+}
+
+export interface ListConfigurationsResponse {
+  items: ConfigurationSummary[];
+  nextCursor: string;
+}
+
+export interface GetConfigurationRequest {
+  configId: string;
+}
+
+export interface GetConfigurationResponse {
+  configuration?: ConfigurationDetail | undefined;
+}
+
+export interface UpdateConfigurationRequest {
+  configId: string;
+  name?: string | undefined;
+  description?: string | undefined;
+  clearDescription: boolean;
+}
+
+export interface UpdateConfigurationResponse {
+  configuration?: ConfigurationSummary | undefined;
+}
+
+export interface ListConfigurationRevisionsRequest {
+  configId: string;
+  cursor: string;
+  limit: number;
+}
+
+export interface ListConfigurationRevisionsResponse {
+  items: ConfigurationRevisionSummary[];
+  nextCursor: string;
+}
+
+export interface CreateConfigurationRevisionRequest {
+  configId: string;
+  changeNote: string;
+  rawYaml?: string | undefined;
+  composerJson?: string | undefined;
+}
+
+export interface CreateConfigurationRevisionResponse {
+  revision?: ConfigurationRevision | undefined;
+  deduplicated: boolean;
+}
+
 function createBaseComponentRef(): ComponentRef {
   return { kind: '', type: '' };
 }
@@ -353,6 +482,9 @@ function createBaseRevision(): Revision {
     createdAt: undefined,
     referencedEnvVars: [],
     name: '',
+    configId: '',
+    version: 0,
+    changeNote: '',
   };
 }
 
@@ -396,6 +528,15 @@ export const Revision: MessageFns<Revision> = {
     }
     if (message.name !== '') {
       writer.uint32(90).string(message.name);
+    }
+    if (message.configId !== '') {
+      writer.uint32(98).string(message.configId);
+    }
+    if (message.version !== 0) {
+      writer.uint32(104).uint32(message.version);
+    }
+    if (message.changeNote !== '') {
+      writer.uint32(114).string(message.changeNote);
     }
     return writer;
   },
@@ -500,6 +641,30 @@ export const Revision: MessageFns<Revision> = {
           message.name = reader.string();
           continue;
         }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 13: {
+          if (tag !== 104) {
+            break;
+          }
+
+          message.version = reader.uint32();
+          continue;
+        }
+        case 14: {
+          if (tag !== 114) {
+            break;
+          }
+
+          message.changeNote = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -534,6 +699,13 @@ export const Revision: MessageFns<Revision> = {
         ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
         : [],
       name: isSet(object.name) ? globalThis.String(object.name) : '',
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      version: isSet(object.version) ? globalThis.Number(object.version) : 0,
+      changeNote: isSet(object.changeNote)
+        ? globalThis.String(object.changeNote)
+        : '',
     };
   },
 
@@ -574,6 +746,15 @@ export const Revision: MessageFns<Revision> = {
     if (message.name !== '') {
       obj.name = message.name;
     }
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.version !== 0) {
+      obj.version = Math.round(message.version);
+    }
+    if (message.changeNote !== '') {
+      obj.changeNote = message.changeNote;
+    }
     return obj;
   },
 
@@ -594,6 +775,9 @@ export const Revision: MessageFns<Revision> = {
     message.createdAt = object.createdAt ?? undefined;
     message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
     message.name = object.name ?? '';
+    message.configId = object.configId ?? '';
+    message.version = object.version ?? 0;
+    message.changeNote = object.changeNote ?? '';
     return message;
   },
 };
@@ -609,6 +793,9 @@ function createBaseRevisionSummary(): RevisionSummary {
     createdBy: '',
     createdAt: undefined,
     name: '',
+    configId: '',
+    version: 0,
+    changeNote: '',
   };
 }
 
@@ -646,6 +833,15 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
     }
     if (message.name !== '') {
       writer.uint32(74).string(message.name);
+    }
+    if (message.configId !== '') {
+      writer.uint32(82).string(message.configId);
+    }
+    if (message.version !== 0) {
+      writer.uint32(88).uint32(message.version);
+    }
+    if (message.changeNote !== '') {
+      writer.uint32(98).string(message.changeNote);
     }
     return writer;
   },
@@ -734,6 +930,30 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
           message.name = reader.string();
           continue;
         }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.version = reader.uint32();
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.changeNote = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -764,6 +984,13 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
         ? fromJsonTimestamp(object.createdAt)
         : undefined,
       name: isSet(object.name) ? globalThis.String(object.name) : '',
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      version: isSet(object.version) ? globalThis.Number(object.version) : 0,
+      changeNote: isSet(object.changeNote)
+        ? globalThis.String(object.changeNote)
+        : '',
     };
   },
 
@@ -798,6 +1025,15 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
     if (message.name !== '') {
       obj.name = message.name;
     }
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.version !== 0) {
+      obj.version = Math.round(message.version);
+    }
+    if (message.changeNote !== '') {
+      obj.changeNote = message.changeNote;
+    }
     return obj;
   },
 
@@ -820,6 +1056,9 @@ export const RevisionSummary: MessageFns<RevisionSummary> = {
     message.createdBy = object.createdBy ?? '';
     message.createdAt = object.createdAt ?? undefined;
     message.name = object.name ?? '';
+    message.configId = object.configId ?? '';
+    message.version = object.version ?? 0;
+    message.changeNote = object.changeNote ?? '';
     return message;
   },
 };
@@ -3221,6 +3460,2396 @@ export const ComposeRevisionResponse: MessageFns<ComposeRevisionResponse> = {
   },
 };
 
+function createBaseConfigurationSummary(): ConfigurationSummary {
+  return {
+    configId: '',
+    name: '',
+    description: '',
+    platform: '',
+    latestVersion: 0,
+    latestRevisionId: '',
+    latestRevisionSha256: '',
+    latestSource: 0,
+    latestRequiredComponents: [],
+    createdBy: '',
+    createdAt: undefined,
+    updatedAt: undefined,
+  };
+}
+
+export const ConfigurationSummary: MessageFns<ConfigurationSummary> = {
+  encode(
+    message: ConfigurationSummary,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.configId !== '') {
+      writer.uint32(10).string(message.configId);
+    }
+    if (message.name !== '') {
+      writer.uint32(18).string(message.name);
+    }
+    if (message.description !== '') {
+      writer.uint32(26).string(message.description);
+    }
+    if (message.platform !== '') {
+      writer.uint32(34).string(message.platform);
+    }
+    if (message.latestVersion !== 0) {
+      writer.uint32(40).uint32(message.latestVersion);
+    }
+    if (message.latestRevisionId !== '') {
+      writer.uint32(50).string(message.latestRevisionId);
+    }
+    if (message.latestRevisionSha256 !== '') {
+      writer.uint32(58).string(message.latestRevisionSha256);
+    }
+    if (message.latestSource !== 0) {
+      writer.uint32(64).int32(message.latestSource);
+    }
+    for (const v of message.latestRequiredComponents) {
+      ComponentRef.encode(v!, writer.uint32(74).fork()).join();
+    }
+    if (message.createdBy !== '') {
+      writer.uint32(82).string(message.createdBy);
+    }
+    if (message.createdAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.createdAt),
+        writer.uint32(90).fork(),
+      ).join();
+    }
+    if (message.updatedAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.updatedAt),
+        writer.uint32(98).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ConfigurationSummary {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseConfigurationSummary();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.description = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.platform = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.latestVersion = reader.uint32();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.latestRevisionId = reader.string();
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.latestRevisionSha256 = reader.string();
+          continue;
+        }
+        case 8: {
+          if (tag !== 64) {
+            break;
+          }
+
+          message.latestSource = reader.int32() as any;
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.latestRequiredComponents.push(
+            ComponentRef.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.createdBy = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.createdAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.updatedAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ConfigurationSummary {
+    return {
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
+      description: isSet(object.description)
+        ? globalThis.String(object.description)
+        : '',
+      platform: isSet(object.platform)
+        ? globalThis.String(object.platform)
+        : '',
+      latestVersion: isSet(object.latestVersion)
+        ? globalThis.Number(object.latestVersion)
+        : 0,
+      latestRevisionId: isSet(object.latestRevisionId)
+        ? globalThis.String(object.latestRevisionId)
+        : '',
+      latestRevisionSha256: isSet(object.latestRevisionSha256)
+        ? globalThis.String(object.latestRevisionSha256)
+        : '',
+      latestSource: isSet(object.latestSource)
+        ? revisionSourceFromJSON(object.latestSource)
+        : 0,
+      latestRequiredComponents: globalThis.Array.isArray(
+        object?.latestRequiredComponents,
+      )
+        ? object.latestRequiredComponents.map((e: any) =>
+            ComponentRef.fromJSON(e),
+          )
+        : [],
+      createdBy: isSet(object.createdBy)
+        ? globalThis.String(object.createdBy)
+        : '',
+      createdAt: isSet(object.createdAt)
+        ? fromJsonTimestamp(object.createdAt)
+        : undefined,
+      updatedAt: isSet(object.updatedAt)
+        ? fromJsonTimestamp(object.updatedAt)
+        : undefined,
+    };
+  },
+
+  toJSON(message: ConfigurationSummary): unknown {
+    const obj: any = {};
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.name !== '') {
+      obj.name = message.name;
+    }
+    if (message.description !== '') {
+      obj.description = message.description;
+    }
+    if (message.platform !== '') {
+      obj.platform = message.platform;
+    }
+    if (message.latestVersion !== 0) {
+      obj.latestVersion = Math.round(message.latestVersion);
+    }
+    if (message.latestRevisionId !== '') {
+      obj.latestRevisionId = message.latestRevisionId;
+    }
+    if (message.latestRevisionSha256 !== '') {
+      obj.latestRevisionSha256 = message.latestRevisionSha256;
+    }
+    if (message.latestSource !== 0) {
+      obj.latestSource = revisionSourceToJSON(message.latestSource);
+    }
+    if (message.latestRequiredComponents?.length) {
+      obj.latestRequiredComponents = message.latestRequiredComponents.map((e) =>
+        ComponentRef.toJSON(e),
+      );
+    }
+    if (message.createdBy !== '') {
+      obj.createdBy = message.createdBy;
+    }
+    if (message.createdAt !== undefined) {
+      obj.createdAt = message.createdAt.toISOString();
+    }
+    if (message.updatedAt !== undefined) {
+      obj.updatedAt = message.updatedAt.toISOString();
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ConfigurationSummary>, I>>(
+    base?: I,
+  ): ConfigurationSummary {
+    return ConfigurationSummary.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ConfigurationSummary>, I>>(
+    object: I,
+  ): ConfigurationSummary {
+    const message = createBaseConfigurationSummary();
+    message.configId = object.configId ?? '';
+    message.name = object.name ?? '';
+    message.description = object.description ?? '';
+    message.platform = object.platform ?? '';
+    message.latestVersion = object.latestVersion ?? 0;
+    message.latestRevisionId = object.latestRevisionId ?? '';
+    message.latestRevisionSha256 = object.latestRevisionSha256 ?? '';
+    message.latestSource = object.latestSource ?? 0;
+    message.latestRequiredComponents =
+      object.latestRequiredComponents?.map((e) =>
+        ComponentRef.fromPartial(e),
+      ) || [];
+    message.createdBy = object.createdBy ?? '';
+    message.createdAt = object.createdAt ?? undefined;
+    message.updatedAt = object.updatedAt ?? undefined;
+    return message;
+  },
+};
+
+function createBaseConfigurationRevisionSummary(): ConfigurationRevisionSummary {
+  return {
+    revisionId: '',
+    configId: '',
+    version: 0,
+    sha256: '',
+    requiredComponents: [],
+    source: 0,
+    status: 0,
+    changeNote: '',
+    createdBy: '',
+    createdAt: undefined,
+  };
+}
+
+export const ConfigurationRevisionSummary: MessageFns<ConfigurationRevisionSummary> =
+  {
+    encode(
+      message: ConfigurationRevisionSummary,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.revisionId !== '') {
+        writer.uint32(10).string(message.revisionId);
+      }
+      if (message.configId !== '') {
+        writer.uint32(18).string(message.configId);
+      }
+      if (message.version !== 0) {
+        writer.uint32(24).uint32(message.version);
+      }
+      if (message.sha256 !== '') {
+        writer.uint32(34).string(message.sha256);
+      }
+      for (const v of message.requiredComponents) {
+        ComponentRef.encode(v!, writer.uint32(42).fork()).join();
+      }
+      if (message.source !== 0) {
+        writer.uint32(48).int32(message.source);
+      }
+      if (message.status !== 0) {
+        writer.uint32(56).int32(message.status);
+      }
+      if (message.changeNote !== '') {
+        writer.uint32(66).string(message.changeNote);
+      }
+      if (message.createdBy !== '') {
+        writer.uint32(74).string(message.createdBy);
+      }
+      if (message.createdAt !== undefined) {
+        Timestamp.encode(
+          toTimestamp(message.createdAt),
+          writer.uint32(82).fork(),
+        ).join();
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): ConfigurationRevisionSummary {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseConfigurationRevisionSummary();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.revisionId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.configId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.version = reader.uint32();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.sha256 = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.requiredComponents.push(
+              ComponentRef.decode(reader, reader.uint32()),
+            );
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.source = reader.int32() as any;
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.status = reader.int32() as any;
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.changeNote = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.createdBy = reader.string();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.createdAt = fromTimestamp(
+              Timestamp.decode(reader, reader.uint32()),
+            );
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): ConfigurationRevisionSummary {
+      return {
+        revisionId: isSet(object.revisionId)
+          ? globalThis.String(object.revisionId)
+          : '',
+        configId: isSet(object.configId)
+          ? globalThis.String(object.configId)
+          : '',
+        version: isSet(object.version) ? globalThis.Number(object.version) : 0,
+        sha256: isSet(object.sha256) ? globalThis.String(object.sha256) : '',
+        requiredComponents: globalThis.Array.isArray(object?.requiredComponents)
+          ? object.requiredComponents.map((e: any) => ComponentRef.fromJSON(e))
+          : [],
+        source: isSet(object.source)
+          ? revisionSourceFromJSON(object.source)
+          : 0,
+        status: isSet(object.status)
+          ? revisionStatusFromJSON(object.status)
+          : 0,
+        changeNote: isSet(object.changeNote)
+          ? globalThis.String(object.changeNote)
+          : '',
+        createdBy: isSet(object.createdBy)
+          ? globalThis.String(object.createdBy)
+          : '',
+        createdAt: isSet(object.createdAt)
+          ? fromJsonTimestamp(object.createdAt)
+          : undefined,
+      };
+    },
+
+    toJSON(message: ConfigurationRevisionSummary): unknown {
+      const obj: any = {};
+      if (message.revisionId !== '') {
+        obj.revisionId = message.revisionId;
+      }
+      if (message.configId !== '') {
+        obj.configId = message.configId;
+      }
+      if (message.version !== 0) {
+        obj.version = Math.round(message.version);
+      }
+      if (message.sha256 !== '') {
+        obj.sha256 = message.sha256;
+      }
+      if (message.requiredComponents?.length) {
+        obj.requiredComponents = message.requiredComponents.map((e) =>
+          ComponentRef.toJSON(e),
+        );
+      }
+      if (message.source !== 0) {
+        obj.source = revisionSourceToJSON(message.source);
+      }
+      if (message.status !== 0) {
+        obj.status = revisionStatusToJSON(message.status);
+      }
+      if (message.changeNote !== '') {
+        obj.changeNote = message.changeNote;
+      }
+      if (message.createdBy !== '') {
+        obj.createdBy = message.createdBy;
+      }
+      if (message.createdAt !== undefined) {
+        obj.createdAt = message.createdAt.toISOString();
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<ConfigurationRevisionSummary>, I>>(
+      base?: I,
+    ): ConfigurationRevisionSummary {
+      return ConfigurationRevisionSummary.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<ConfigurationRevisionSummary>, I>>(
+      object: I,
+    ): ConfigurationRevisionSummary {
+      const message = createBaseConfigurationRevisionSummary();
+      message.revisionId = object.revisionId ?? '';
+      message.configId = object.configId ?? '';
+      message.version = object.version ?? 0;
+      message.sha256 = object.sha256 ?? '';
+      message.requiredComponents =
+        object.requiredComponents?.map((e) => ComponentRef.fromPartial(e)) ||
+        [];
+      message.source = object.source ?? 0;
+      message.status = object.status ?? 0;
+      message.changeNote = object.changeNote ?? '';
+      message.createdBy = object.createdBy ?? '';
+      message.createdAt = object.createdAt ?? undefined;
+      return message;
+    },
+  };
+
+function createBaseConfigurationRevision(): ConfigurationRevision {
+  return {
+    revisionId: '',
+    configId: '',
+    version: 0,
+    sha256: '',
+    rawYaml: '',
+    requiredComponents: [],
+    referencedEnvVars: [],
+    source: 0,
+    status: 0,
+    changeNote: '',
+    createdBy: '',
+    createdAt: undefined,
+  };
+}
+
+export const ConfigurationRevision: MessageFns<ConfigurationRevision> = {
+  encode(
+    message: ConfigurationRevision,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.revisionId !== '') {
+      writer.uint32(10).string(message.revisionId);
+    }
+    if (message.configId !== '') {
+      writer.uint32(18).string(message.configId);
+    }
+    if (message.version !== 0) {
+      writer.uint32(24).uint32(message.version);
+    }
+    if (message.sha256 !== '') {
+      writer.uint32(34).string(message.sha256);
+    }
+    if (message.rawYaml !== '') {
+      writer.uint32(42).string(message.rawYaml);
+    }
+    for (const v of message.requiredComponents) {
+      ComponentRef.encode(v!, writer.uint32(50).fork()).join();
+    }
+    for (const v of message.referencedEnvVars) {
+      writer.uint32(58).string(v!);
+    }
+    if (message.source !== 0) {
+      writer.uint32(64).int32(message.source);
+    }
+    if (message.status !== 0) {
+      writer.uint32(72).int32(message.status);
+    }
+    if (message.changeNote !== '') {
+      writer.uint32(82).string(message.changeNote);
+    }
+    if (message.createdBy !== '') {
+      writer.uint32(90).string(message.createdBy);
+    }
+    if (message.createdAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.createdAt),
+        writer.uint32(98).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ConfigurationRevision {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseConfigurationRevision();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.revisionId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.version = reader.uint32();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.sha256 = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.rawYaml = reader.string();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.requiredComponents.push(
+            ComponentRef.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.referencedEnvVars.push(reader.string());
+          continue;
+        }
+        case 8: {
+          if (tag !== 64) {
+            break;
+          }
+
+          message.source = reader.int32() as any;
+          continue;
+        }
+        case 9: {
+          if (tag !== 72) {
+            break;
+          }
+
+          message.status = reader.int32() as any;
+          continue;
+        }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.changeNote = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.createdBy = reader.string();
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.createdAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ConfigurationRevision {
+    return {
+      revisionId: isSet(object.revisionId)
+        ? globalThis.String(object.revisionId)
+        : '',
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      version: isSet(object.version) ? globalThis.Number(object.version) : 0,
+      sha256: isSet(object.sha256) ? globalThis.String(object.sha256) : '',
+      rawYaml: isSet(object.rawYaml) ? globalThis.String(object.rawYaml) : '',
+      requiredComponents: globalThis.Array.isArray(object?.requiredComponents)
+        ? object.requiredComponents.map((e: any) => ComponentRef.fromJSON(e))
+        : [],
+      referencedEnvVars: globalThis.Array.isArray(object?.referencedEnvVars)
+        ? object.referencedEnvVars.map((e: any) => globalThis.String(e))
+        : [],
+      source: isSet(object.source) ? revisionSourceFromJSON(object.source) : 0,
+      status: isSet(object.status) ? revisionStatusFromJSON(object.status) : 0,
+      changeNote: isSet(object.changeNote)
+        ? globalThis.String(object.changeNote)
+        : '',
+      createdBy: isSet(object.createdBy)
+        ? globalThis.String(object.createdBy)
+        : '',
+      createdAt: isSet(object.createdAt)
+        ? fromJsonTimestamp(object.createdAt)
+        : undefined,
+    };
+  },
+
+  toJSON(message: ConfigurationRevision): unknown {
+    const obj: any = {};
+    if (message.revisionId !== '') {
+      obj.revisionId = message.revisionId;
+    }
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.version !== 0) {
+      obj.version = Math.round(message.version);
+    }
+    if (message.sha256 !== '') {
+      obj.sha256 = message.sha256;
+    }
+    if (message.rawYaml !== '') {
+      obj.rawYaml = message.rawYaml;
+    }
+    if (message.requiredComponents?.length) {
+      obj.requiredComponents = message.requiredComponents.map((e) =>
+        ComponentRef.toJSON(e),
+      );
+    }
+    if (message.referencedEnvVars?.length) {
+      obj.referencedEnvVars = message.referencedEnvVars;
+    }
+    if (message.source !== 0) {
+      obj.source = revisionSourceToJSON(message.source);
+    }
+    if (message.status !== 0) {
+      obj.status = revisionStatusToJSON(message.status);
+    }
+    if (message.changeNote !== '') {
+      obj.changeNote = message.changeNote;
+    }
+    if (message.createdBy !== '') {
+      obj.createdBy = message.createdBy;
+    }
+    if (message.createdAt !== undefined) {
+      obj.createdAt = message.createdAt.toISOString();
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ConfigurationRevision>, I>>(
+    base?: I,
+  ): ConfigurationRevision {
+    return ConfigurationRevision.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ConfigurationRevision>, I>>(
+    object: I,
+  ): ConfigurationRevision {
+    const message = createBaseConfigurationRevision();
+    message.revisionId = object.revisionId ?? '';
+    message.configId = object.configId ?? '';
+    message.version = object.version ?? 0;
+    message.sha256 = object.sha256 ?? '';
+    message.rawYaml = object.rawYaml ?? '';
+    message.requiredComponents =
+      object.requiredComponents?.map((e) => ComponentRef.fromPartial(e)) || [];
+    message.referencedEnvVars = object.referencedEnvVars?.map((e) => e) || [];
+    message.source = object.source ?? 0;
+    message.status = object.status ?? 0;
+    message.changeNote = object.changeNote ?? '';
+    message.createdBy = object.createdBy ?? '';
+    message.createdAt = object.createdAt ?? undefined;
+    return message;
+  },
+};
+
+function createBaseConfigurationDetail(): ConfigurationDetail {
+  return {
+    configId: '',
+    name: '',
+    description: '',
+    platform: '',
+    latestVersion: 0,
+    createdBy: '',
+    createdAt: undefined,
+    updatedAt: undefined,
+    latestRevision: undefined,
+  };
+}
+
+export const ConfigurationDetail: MessageFns<ConfigurationDetail> = {
+  encode(
+    message: ConfigurationDetail,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.configId !== '') {
+      writer.uint32(10).string(message.configId);
+    }
+    if (message.name !== '') {
+      writer.uint32(18).string(message.name);
+    }
+    if (message.description !== '') {
+      writer.uint32(26).string(message.description);
+    }
+    if (message.platform !== '') {
+      writer.uint32(34).string(message.platform);
+    }
+    if (message.latestVersion !== 0) {
+      writer.uint32(40).uint32(message.latestVersion);
+    }
+    if (message.createdBy !== '') {
+      writer.uint32(50).string(message.createdBy);
+    }
+    if (message.createdAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.createdAt),
+        writer.uint32(58).fork(),
+      ).join();
+    }
+    if (message.updatedAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.updatedAt),
+        writer.uint32(66).fork(),
+      ).join();
+    }
+    if (message.latestRevision !== undefined) {
+      ConfigurationRevision.encode(
+        message.latestRevision,
+        writer.uint32(74).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): ConfigurationDetail {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseConfigurationDetail();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.description = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.platform = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.latestVersion = reader.uint32();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.createdBy = reader.string();
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.createdAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.updatedAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.latestRevision = ConfigurationRevision.decode(
+            reader,
+            reader.uint32(),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ConfigurationDetail {
+    return {
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
+      description: isSet(object.description)
+        ? globalThis.String(object.description)
+        : '',
+      platform: isSet(object.platform)
+        ? globalThis.String(object.platform)
+        : '',
+      latestVersion: isSet(object.latestVersion)
+        ? globalThis.Number(object.latestVersion)
+        : 0,
+      createdBy: isSet(object.createdBy)
+        ? globalThis.String(object.createdBy)
+        : '',
+      createdAt: isSet(object.createdAt)
+        ? fromJsonTimestamp(object.createdAt)
+        : undefined,
+      updatedAt: isSet(object.updatedAt)
+        ? fromJsonTimestamp(object.updatedAt)
+        : undefined,
+      latestRevision: isSet(object.latestRevision)
+        ? ConfigurationRevision.fromJSON(object.latestRevision)
+        : undefined,
+    };
+  },
+
+  toJSON(message: ConfigurationDetail): unknown {
+    const obj: any = {};
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    if (message.name !== '') {
+      obj.name = message.name;
+    }
+    if (message.description !== '') {
+      obj.description = message.description;
+    }
+    if (message.platform !== '') {
+      obj.platform = message.platform;
+    }
+    if (message.latestVersion !== 0) {
+      obj.latestVersion = Math.round(message.latestVersion);
+    }
+    if (message.createdBy !== '') {
+      obj.createdBy = message.createdBy;
+    }
+    if (message.createdAt !== undefined) {
+      obj.createdAt = message.createdAt.toISOString();
+    }
+    if (message.updatedAt !== undefined) {
+      obj.updatedAt = message.updatedAt.toISOString();
+    }
+    if (message.latestRevision !== undefined) {
+      obj.latestRevision = ConfigurationRevision.toJSON(message.latestRevision);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ConfigurationDetail>, I>>(
+    base?: I,
+  ): ConfigurationDetail {
+    return ConfigurationDetail.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ConfigurationDetail>, I>>(
+    object: I,
+  ): ConfigurationDetail {
+    const message = createBaseConfigurationDetail();
+    message.configId = object.configId ?? '';
+    message.name = object.name ?? '';
+    message.description = object.description ?? '';
+    message.platform = object.platform ?? '';
+    message.latestVersion = object.latestVersion ?? 0;
+    message.createdBy = object.createdBy ?? '';
+    message.createdAt = object.createdAt ?? undefined;
+    message.updatedAt = object.updatedAt ?? undefined;
+    message.latestRevision =
+      object.latestRevision !== undefined && object.latestRevision !== null
+        ? ConfigurationRevision.fromPartial(object.latestRevision)
+        : undefined;
+    return message;
+  },
+};
+
+function createBaseCreateConfigurationRequest(): CreateConfigurationRequest {
+  return {
+    name: '',
+    description: '',
+    platform: '',
+    changeNote: '',
+    rawYaml: undefined,
+    composerJson: undefined,
+  };
+}
+
+export const CreateConfigurationRequest: MessageFns<CreateConfigurationRequest> =
+  {
+    encode(
+      message: CreateConfigurationRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.name !== '') {
+        writer.uint32(10).string(message.name);
+      }
+      if (message.description !== '') {
+        writer.uint32(18).string(message.description);
+      }
+      if (message.platform !== '') {
+        writer.uint32(26).string(message.platform);
+      }
+      if (message.changeNote !== '') {
+        writer.uint32(34).string(message.changeNote);
+      }
+      if (message.rawYaml !== undefined) {
+        writer.uint32(42).string(message.rawYaml);
+      }
+      if (message.composerJson !== undefined) {
+        writer.uint32(50).string(message.composerJson);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): CreateConfigurationRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateConfigurationRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.name = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.description = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.platform = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.changeNote = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.rawYaml = reader.string();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.composerJson = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): CreateConfigurationRequest {
+      return {
+        name: isSet(object.name) ? globalThis.String(object.name) : '',
+        description: isSet(object.description)
+          ? globalThis.String(object.description)
+          : '',
+        platform: isSet(object.platform)
+          ? globalThis.String(object.platform)
+          : '',
+        changeNote: isSet(object.changeNote)
+          ? globalThis.String(object.changeNote)
+          : '',
+        rawYaml: isSet(object.rawYaml)
+          ? globalThis.String(object.rawYaml)
+          : undefined,
+        composerJson: isSet(object.composerJson)
+          ? globalThis.String(object.composerJson)
+          : undefined,
+      };
+    },
+
+    toJSON(message: CreateConfigurationRequest): unknown {
+      const obj: any = {};
+      if (message.name !== '') {
+        obj.name = message.name;
+      }
+      if (message.description !== '') {
+        obj.description = message.description;
+      }
+      if (message.platform !== '') {
+        obj.platform = message.platform;
+      }
+      if (message.changeNote !== '') {
+        obj.changeNote = message.changeNote;
+      }
+      if (message.rawYaml !== undefined) {
+        obj.rawYaml = message.rawYaml;
+      }
+      if (message.composerJson !== undefined) {
+        obj.composerJson = message.composerJson;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<CreateConfigurationRequest>, I>>(
+      base?: I,
+    ): CreateConfigurationRequest {
+      return CreateConfigurationRequest.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<CreateConfigurationRequest>, I>>(
+      object: I,
+    ): CreateConfigurationRequest {
+      const message = createBaseCreateConfigurationRequest();
+      message.name = object.name ?? '';
+      message.description = object.description ?? '';
+      message.platform = object.platform ?? '';
+      message.changeNote = object.changeNote ?? '';
+      message.rawYaml = object.rawYaml ?? undefined;
+      message.composerJson = object.composerJson ?? undefined;
+      return message;
+    },
+  };
+
+function createBaseCreateConfigurationResponse(): CreateConfigurationResponse {
+  return { configuration: undefined };
+}
+
+export const CreateConfigurationResponse: MessageFns<CreateConfigurationResponse> =
+  {
+    encode(
+      message: CreateConfigurationResponse,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.configuration !== undefined) {
+        ConfigurationDetail.encode(
+          message.configuration,
+          writer.uint32(10).fork(),
+        ).join();
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): CreateConfigurationResponse {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateConfigurationResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.configuration = ConfigurationDetail.decode(
+              reader,
+              reader.uint32(),
+            );
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): CreateConfigurationResponse {
+      return {
+        configuration: isSet(object.configuration)
+          ? ConfigurationDetail.fromJSON(object.configuration)
+          : undefined,
+      };
+    },
+
+    toJSON(message: CreateConfigurationResponse): unknown {
+      const obj: any = {};
+      if (message.configuration !== undefined) {
+        obj.configuration = ConfigurationDetail.toJSON(message.configuration);
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<CreateConfigurationResponse>, I>>(
+      base?: I,
+    ): CreateConfigurationResponse {
+      return CreateConfigurationResponse.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<CreateConfigurationResponse>, I>>(
+      object: I,
+    ): CreateConfigurationResponse {
+      const message = createBaseCreateConfigurationResponse();
+      message.configuration =
+        object.configuration !== undefined && object.configuration !== null
+          ? ConfigurationDetail.fromPartial(object.configuration)
+          : undefined;
+      return message;
+    },
+  };
+
+function createBaseListConfigurationsRequest(): ListConfigurationsRequest {
+  return { cursor: '', limit: 0, platform: '', source: 0, search: '' };
+}
+
+export const ListConfigurationsRequest: MessageFns<ListConfigurationsRequest> =
+  {
+    encode(
+      message: ListConfigurationsRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.cursor !== '') {
+        writer.uint32(10).string(message.cursor);
+      }
+      if (message.limit !== 0) {
+        writer.uint32(16).uint32(message.limit);
+      }
+      if (message.platform !== '') {
+        writer.uint32(26).string(message.platform);
+      }
+      if (message.source !== 0) {
+        writer.uint32(32).int32(message.source);
+      }
+      if (message.search !== '') {
+        writer.uint32(42).string(message.search);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): ListConfigurationsRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListConfigurationsRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.limit = reader.uint32();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.platform = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.source = reader.int32() as any;
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.search = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): ListConfigurationsRequest {
+      return {
+        cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : '',
+        limit: isSet(object.limit) ? globalThis.Number(object.limit) : 0,
+        platform: isSet(object.platform)
+          ? globalThis.String(object.platform)
+          : '',
+        source: isSet(object.source)
+          ? revisionSourceFromJSON(object.source)
+          : 0,
+        search: isSet(object.search) ? globalThis.String(object.search) : '',
+      };
+    },
+
+    toJSON(message: ListConfigurationsRequest): unknown {
+      const obj: any = {};
+      if (message.cursor !== '') {
+        obj.cursor = message.cursor;
+      }
+      if (message.limit !== 0) {
+        obj.limit = Math.round(message.limit);
+      }
+      if (message.platform !== '') {
+        obj.platform = message.platform;
+      }
+      if (message.source !== 0) {
+        obj.source = revisionSourceToJSON(message.source);
+      }
+      if (message.search !== '') {
+        obj.search = message.search;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<ListConfigurationsRequest>, I>>(
+      base?: I,
+    ): ListConfigurationsRequest {
+      return ListConfigurationsRequest.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<ListConfigurationsRequest>, I>>(
+      object: I,
+    ): ListConfigurationsRequest {
+      const message = createBaseListConfigurationsRequest();
+      message.cursor = object.cursor ?? '';
+      message.limit = object.limit ?? 0;
+      message.platform = object.platform ?? '';
+      message.source = object.source ?? 0;
+      message.search = object.search ?? '';
+      return message;
+    },
+  };
+
+function createBaseListConfigurationsResponse(): ListConfigurationsResponse {
+  return { items: [], nextCursor: '' };
+}
+
+export const ListConfigurationsResponse: MessageFns<ListConfigurationsResponse> =
+  {
+    encode(
+      message: ListConfigurationsResponse,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      for (const v of message.items) {
+        ConfigurationSummary.encode(v!, writer.uint32(10).fork()).join();
+      }
+      if (message.nextCursor !== '') {
+        writer.uint32(18).string(message.nextCursor);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): ListConfigurationsResponse {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListConfigurationsResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.items.push(
+              ConfigurationSummary.decode(reader, reader.uint32()),
+            );
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.nextCursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): ListConfigurationsResponse {
+      return {
+        items: globalThis.Array.isArray(object?.items)
+          ? object.items.map((e: any) => ConfigurationSummary.fromJSON(e))
+          : [],
+        nextCursor: isSet(object.nextCursor)
+          ? globalThis.String(object.nextCursor)
+          : '',
+      };
+    },
+
+    toJSON(message: ListConfigurationsResponse): unknown {
+      const obj: any = {};
+      if (message.items?.length) {
+        obj.items = message.items.map((e) => ConfigurationSummary.toJSON(e));
+      }
+      if (message.nextCursor !== '') {
+        obj.nextCursor = message.nextCursor;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<ListConfigurationsResponse>, I>>(
+      base?: I,
+    ): ListConfigurationsResponse {
+      return ListConfigurationsResponse.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<ListConfigurationsResponse>, I>>(
+      object: I,
+    ): ListConfigurationsResponse {
+      const message = createBaseListConfigurationsResponse();
+      message.items =
+        object.items?.map((e) => ConfigurationSummary.fromPartial(e)) || [];
+      message.nextCursor = object.nextCursor ?? '';
+      return message;
+    },
+  };
+
+function createBaseGetConfigurationRequest(): GetConfigurationRequest {
+  return { configId: '' };
+}
+
+export const GetConfigurationRequest: MessageFns<GetConfigurationRequest> = {
+  encode(
+    message: GetConfigurationRequest,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.configId !== '') {
+      writer.uint32(10).string(message.configId);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): GetConfigurationRequest {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseGetConfigurationRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.configId = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): GetConfigurationRequest {
+    return {
+      configId: isSet(object.configId)
+        ? globalThis.String(object.configId)
+        : '',
+    };
+  },
+
+  toJSON(message: GetConfigurationRequest): unknown {
+    const obj: any = {};
+    if (message.configId !== '') {
+      obj.configId = message.configId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetConfigurationRequest>, I>>(
+    base?: I,
+  ): GetConfigurationRequest {
+    return GetConfigurationRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetConfigurationRequest>, I>>(
+    object: I,
+  ): GetConfigurationRequest {
+    const message = createBaseGetConfigurationRequest();
+    message.configId = object.configId ?? '';
+    return message;
+  },
+};
+
+function createBaseGetConfigurationResponse(): GetConfigurationResponse {
+  return { configuration: undefined };
+}
+
+export const GetConfigurationResponse: MessageFns<GetConfigurationResponse> = {
+  encode(
+    message: GetConfigurationResponse,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.configuration !== undefined) {
+      ConfigurationDetail.encode(
+        message.configuration,
+        writer.uint32(10).fork(),
+      ).join();
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): GetConfigurationResponse {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseGetConfigurationResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.configuration = ConfigurationDetail.decode(
+            reader,
+            reader.uint32(),
+          );
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): GetConfigurationResponse {
+    return {
+      configuration: isSet(object.configuration)
+        ? ConfigurationDetail.fromJSON(object.configuration)
+        : undefined,
+    };
+  },
+
+  toJSON(message: GetConfigurationResponse): unknown {
+    const obj: any = {};
+    if (message.configuration !== undefined) {
+      obj.configuration = ConfigurationDetail.toJSON(message.configuration);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetConfigurationResponse>, I>>(
+    base?: I,
+  ): GetConfigurationResponse {
+    return GetConfigurationResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetConfigurationResponse>, I>>(
+    object: I,
+  ): GetConfigurationResponse {
+    const message = createBaseGetConfigurationResponse();
+    message.configuration =
+      object.configuration !== undefined && object.configuration !== null
+        ? ConfigurationDetail.fromPartial(object.configuration)
+        : undefined;
+    return message;
+  },
+};
+
+function createBaseUpdateConfigurationRequest(): UpdateConfigurationRequest {
+  return {
+    configId: '',
+    name: undefined,
+    description: undefined,
+    clearDescription: false,
+  };
+}
+
+export const UpdateConfigurationRequest: MessageFns<UpdateConfigurationRequest> =
+  {
+    encode(
+      message: UpdateConfigurationRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.configId !== '') {
+        writer.uint32(10).string(message.configId);
+      }
+      if (message.name !== undefined) {
+        writer.uint32(18).string(message.name);
+      }
+      if (message.description !== undefined) {
+        writer.uint32(26).string(message.description);
+      }
+      if (message.clearDescription !== false) {
+        writer.uint32(32).bool(message.clearDescription);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): UpdateConfigurationRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseUpdateConfigurationRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.configId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.name = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.description = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.clearDescription = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): UpdateConfigurationRequest {
+      return {
+        configId: isSet(object.configId)
+          ? globalThis.String(object.configId)
+          : '',
+        name: isSet(object.name) ? globalThis.String(object.name) : undefined,
+        description: isSet(object.description)
+          ? globalThis.String(object.description)
+          : undefined,
+        clearDescription: isSet(object.clearDescription)
+          ? globalThis.Boolean(object.clearDescription)
+          : false,
+      };
+    },
+
+    toJSON(message: UpdateConfigurationRequest): unknown {
+      const obj: any = {};
+      if (message.configId !== '') {
+        obj.configId = message.configId;
+      }
+      if (message.name !== undefined) {
+        obj.name = message.name;
+      }
+      if (message.description !== undefined) {
+        obj.description = message.description;
+      }
+      if (message.clearDescription !== false) {
+        obj.clearDescription = message.clearDescription;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<UpdateConfigurationRequest>, I>>(
+      base?: I,
+    ): UpdateConfigurationRequest {
+      return UpdateConfigurationRequest.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<UpdateConfigurationRequest>, I>>(
+      object: I,
+    ): UpdateConfigurationRequest {
+      const message = createBaseUpdateConfigurationRequest();
+      message.configId = object.configId ?? '';
+      message.name = object.name ?? undefined;
+      message.description = object.description ?? undefined;
+      message.clearDescription = object.clearDescription ?? false;
+      return message;
+    },
+  };
+
+function createBaseUpdateConfigurationResponse(): UpdateConfigurationResponse {
+  return { configuration: undefined };
+}
+
+export const UpdateConfigurationResponse: MessageFns<UpdateConfigurationResponse> =
+  {
+    encode(
+      message: UpdateConfigurationResponse,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.configuration !== undefined) {
+        ConfigurationSummary.encode(
+          message.configuration,
+          writer.uint32(10).fork(),
+        ).join();
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): UpdateConfigurationResponse {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseUpdateConfigurationResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.configuration = ConfigurationSummary.decode(
+              reader,
+              reader.uint32(),
+            );
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): UpdateConfigurationResponse {
+      return {
+        configuration: isSet(object.configuration)
+          ? ConfigurationSummary.fromJSON(object.configuration)
+          : undefined,
+      };
+    },
+
+    toJSON(message: UpdateConfigurationResponse): unknown {
+      const obj: any = {};
+      if (message.configuration !== undefined) {
+        obj.configuration = ConfigurationSummary.toJSON(message.configuration);
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<UpdateConfigurationResponse>, I>>(
+      base?: I,
+    ): UpdateConfigurationResponse {
+      return UpdateConfigurationResponse.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<I extends Exact<DeepPartial<UpdateConfigurationResponse>, I>>(
+      object: I,
+    ): UpdateConfigurationResponse {
+      const message = createBaseUpdateConfigurationResponse();
+      message.configuration =
+        object.configuration !== undefined && object.configuration !== null
+          ? ConfigurationSummary.fromPartial(object.configuration)
+          : undefined;
+      return message;
+    },
+  };
+
+function createBaseListConfigurationRevisionsRequest(): ListConfigurationRevisionsRequest {
+  return { configId: '', cursor: '', limit: 0 };
+}
+
+export const ListConfigurationRevisionsRequest: MessageFns<ListConfigurationRevisionsRequest> =
+  {
+    encode(
+      message: ListConfigurationRevisionsRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.configId !== '') {
+        writer.uint32(10).string(message.configId);
+      }
+      if (message.cursor !== '') {
+        writer.uint32(18).string(message.cursor);
+      }
+      if (message.limit !== 0) {
+        writer.uint32(24).uint32(message.limit);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): ListConfigurationRevisionsRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListConfigurationRevisionsRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.configId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.limit = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): ListConfigurationRevisionsRequest {
+      return {
+        configId: isSet(object.configId)
+          ? globalThis.String(object.configId)
+          : '',
+        cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : '',
+        limit: isSet(object.limit) ? globalThis.Number(object.limit) : 0,
+      };
+    },
+
+    toJSON(message: ListConfigurationRevisionsRequest): unknown {
+      const obj: any = {};
+      if (message.configId !== '') {
+        obj.configId = message.configId;
+      }
+      if (message.cursor !== '') {
+        obj.cursor = message.cursor;
+      }
+      if (message.limit !== 0) {
+        obj.limit = Math.round(message.limit);
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<ListConfigurationRevisionsRequest>, I>>(
+      base?: I,
+    ): ListConfigurationRevisionsRequest {
+      return ListConfigurationRevisionsRequest.fromPartial(base ?? ({} as any));
+    },
+    fromPartial<
+      I extends Exact<DeepPartial<ListConfigurationRevisionsRequest>, I>,
+    >(object: I): ListConfigurationRevisionsRequest {
+      const message = createBaseListConfigurationRevisionsRequest();
+      message.configId = object.configId ?? '';
+      message.cursor = object.cursor ?? '';
+      message.limit = object.limit ?? 0;
+      return message;
+    },
+  };
+
+function createBaseListConfigurationRevisionsResponse(): ListConfigurationRevisionsResponse {
+  return { items: [], nextCursor: '' };
+}
+
+export const ListConfigurationRevisionsResponse: MessageFns<ListConfigurationRevisionsResponse> =
+  {
+    encode(
+      message: ListConfigurationRevisionsResponse,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      for (const v of message.items) {
+        ConfigurationRevisionSummary.encode(
+          v!,
+          writer.uint32(10).fork(),
+        ).join();
+      }
+      if (message.nextCursor !== '') {
+        writer.uint32(18).string(message.nextCursor);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): ListConfigurationRevisionsResponse {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListConfigurationRevisionsResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.items.push(
+              ConfigurationRevisionSummary.decode(reader, reader.uint32()),
+            );
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.nextCursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): ListConfigurationRevisionsResponse {
+      return {
+        items: globalThis.Array.isArray(object?.items)
+          ? object.items.map((e: any) =>
+              ConfigurationRevisionSummary.fromJSON(e),
+            )
+          : [],
+        nextCursor: isSet(object.nextCursor)
+          ? globalThis.String(object.nextCursor)
+          : '',
+      };
+    },
+
+    toJSON(message: ListConfigurationRevisionsResponse): unknown {
+      const obj: any = {};
+      if (message.items?.length) {
+        obj.items = message.items.map((e) =>
+          ConfigurationRevisionSummary.toJSON(e),
+        );
+      }
+      if (message.nextCursor !== '') {
+        obj.nextCursor = message.nextCursor;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<ListConfigurationRevisionsResponse>, I>>(
+      base?: I,
+    ): ListConfigurationRevisionsResponse {
+      return ListConfigurationRevisionsResponse.fromPartial(
+        base ?? ({} as any),
+      );
+    },
+    fromPartial<
+      I extends Exact<DeepPartial<ListConfigurationRevisionsResponse>, I>,
+    >(object: I): ListConfigurationRevisionsResponse {
+      const message = createBaseListConfigurationRevisionsResponse();
+      message.items =
+        object.items?.map((e) => ConfigurationRevisionSummary.fromPartial(e)) ||
+        [];
+      message.nextCursor = object.nextCursor ?? '';
+      return message;
+    },
+  };
+
+function createBaseCreateConfigurationRevisionRequest(): CreateConfigurationRevisionRequest {
+  return {
+    configId: '',
+    changeNote: '',
+    rawYaml: undefined,
+    composerJson: undefined,
+  };
+}
+
+export const CreateConfigurationRevisionRequest: MessageFns<CreateConfigurationRevisionRequest> =
+  {
+    encode(
+      message: CreateConfigurationRevisionRequest,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.configId !== '') {
+        writer.uint32(10).string(message.configId);
+      }
+      if (message.changeNote !== '') {
+        writer.uint32(18).string(message.changeNote);
+      }
+      if (message.rawYaml !== undefined) {
+        writer.uint32(26).string(message.rawYaml);
+      }
+      if (message.composerJson !== undefined) {
+        writer.uint32(34).string(message.composerJson);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): CreateConfigurationRevisionRequest {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateConfigurationRevisionRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.configId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.changeNote = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.rawYaml = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.composerJson = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): CreateConfigurationRevisionRequest {
+      return {
+        configId: isSet(object.configId)
+          ? globalThis.String(object.configId)
+          : '',
+        changeNote: isSet(object.changeNote)
+          ? globalThis.String(object.changeNote)
+          : '',
+        rawYaml: isSet(object.rawYaml)
+          ? globalThis.String(object.rawYaml)
+          : undefined,
+        composerJson: isSet(object.composerJson)
+          ? globalThis.String(object.composerJson)
+          : undefined,
+      };
+    },
+
+    toJSON(message: CreateConfigurationRevisionRequest): unknown {
+      const obj: any = {};
+      if (message.configId !== '') {
+        obj.configId = message.configId;
+      }
+      if (message.changeNote !== '') {
+        obj.changeNote = message.changeNote;
+      }
+      if (message.rawYaml !== undefined) {
+        obj.rawYaml = message.rawYaml;
+      }
+      if (message.composerJson !== undefined) {
+        obj.composerJson = message.composerJson;
+      }
+      return obj;
+    },
+
+    create<I extends Exact<DeepPartial<CreateConfigurationRevisionRequest>, I>>(
+      base?: I,
+    ): CreateConfigurationRevisionRequest {
+      return CreateConfigurationRevisionRequest.fromPartial(
+        base ?? ({} as any),
+      );
+    },
+    fromPartial<
+      I extends Exact<DeepPartial<CreateConfigurationRevisionRequest>, I>,
+    >(object: I): CreateConfigurationRevisionRequest {
+      const message = createBaseCreateConfigurationRevisionRequest();
+      message.configId = object.configId ?? '';
+      message.changeNote = object.changeNote ?? '';
+      message.rawYaml = object.rawYaml ?? undefined;
+      message.composerJson = object.composerJson ?? undefined;
+      return message;
+    },
+  };
+
+function createBaseCreateConfigurationRevisionResponse(): CreateConfigurationRevisionResponse {
+  return { revision: undefined, deduplicated: false };
+}
+
+export const CreateConfigurationRevisionResponse: MessageFns<CreateConfigurationRevisionResponse> =
+  {
+    encode(
+      message: CreateConfigurationRevisionResponse,
+      writer: BinaryWriter = new BinaryWriter(),
+    ): BinaryWriter {
+      if (message.revision !== undefined) {
+        ConfigurationRevision.encode(
+          message.revision,
+          writer.uint32(10).fork(),
+        ).join();
+      }
+      if (message.deduplicated !== false) {
+        writer.uint32(16).bool(message.deduplicated);
+      }
+      return writer;
+    },
+
+    decode(
+      input: BinaryReader | Uint8Array,
+      length?: number,
+    ): CreateConfigurationRevisionResponse {
+      const reader =
+        input instanceof BinaryReader ? input : new BinaryReader(input);
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateConfigurationRevisionResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.revision = ConfigurationRevision.decode(
+              reader,
+              reader.uint32(),
+            );
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.deduplicated = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    },
+
+    fromJSON(object: any): CreateConfigurationRevisionResponse {
+      return {
+        revision: isSet(object.revision)
+          ? ConfigurationRevision.fromJSON(object.revision)
+          : undefined,
+        deduplicated: isSet(object.deduplicated)
+          ? globalThis.Boolean(object.deduplicated)
+          : false,
+      };
+    },
+
+    toJSON(message: CreateConfigurationRevisionResponse): unknown {
+      const obj: any = {};
+      if (message.revision !== undefined) {
+        obj.revision = ConfigurationRevision.toJSON(message.revision);
+      }
+      if (message.deduplicated !== false) {
+        obj.deduplicated = message.deduplicated;
+      }
+      return obj;
+    },
+
+    create<
+      I extends Exact<DeepPartial<CreateConfigurationRevisionResponse>, I>,
+    >(base?: I): CreateConfigurationRevisionResponse {
+      return CreateConfigurationRevisionResponse.fromPartial(
+        base ?? ({} as any),
+      );
+    },
+    fromPartial<
+      I extends Exact<DeepPartial<CreateConfigurationRevisionResponse>, I>,
+    >(object: I): CreateConfigurationRevisionResponse {
+      const message = createBaseCreateConfigurationRevisionResponse();
+      message.revision =
+        object.revision !== undefined && object.revision !== null
+          ? ConfigurationRevision.fromPartial(object.revision)
+          : undefined;
+      message.deduplicated = object.deduplicated ?? false;
+      return message;
+    },
+  };
+
 /**
  * Internal unary Configuration API for Core Backend over mTLS.
  * Mutating RPCs require gRPC metadata x-arimms-actor-id (fail-closed PermissionDenied).
@@ -3357,6 +5986,90 @@ export const ConfigurationServiceService = {
     responseDeserialize: (value: Buffer): ComposeRevisionResponse =>
       ComposeRevisionResponse.decode(value),
   },
+  /** Creates a 2-tier Configuration and its initial immutable Revision (v1) atomically. */
+  createConfiguration: {
+    path: '/arimms.fleet.config.v1.ConfigurationService/CreateConfiguration',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: CreateConfigurationRequest): Buffer =>
+      Buffer.from(CreateConfigurationRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): CreateConfigurationRequest =>
+      CreateConfigurationRequest.decode(value),
+    responseSerialize: (value: CreateConfigurationResponse): Buffer =>
+      Buffer.from(CreateConfigurationResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): CreateConfigurationResponse =>
+      CreateConfigurationResponse.decode(value),
+  },
+  /** Lists 2-tier Configurations ordered by updated_at DESC, config_id DESC. */
+  listConfigurations: {
+    path: '/arimms.fleet.config.v1.ConfigurationService/ListConfigurations',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: ListConfigurationsRequest): Buffer =>
+      Buffer.from(ListConfigurationsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListConfigurationsRequest =>
+      ListConfigurationsRequest.decode(value),
+    responseSerialize: (value: ListConfigurationsResponse): Buffer =>
+      Buffer.from(ListConfigurationsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListConfigurationsResponse =>
+      ListConfigurationsResponse.decode(value),
+  },
+  /** Reads a Configuration together with its latest immutable Revision. */
+  getConfiguration: {
+    path: '/arimms.fleet.config.v1.ConfigurationService/GetConfiguration',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: GetConfigurationRequest): Buffer =>
+      Buffer.from(GetConfigurationRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetConfigurationRequest =>
+      GetConfigurationRequest.decode(value),
+    responseSerialize: (value: GetConfigurationResponse): Buffer =>
+      Buffer.from(GetConfigurationResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetConfigurationResponse =>
+      GetConfigurationResponse.decode(value),
+  },
+  /** Updates Configuration metadata (name/description) without creating a new Revision. */
+  updateConfiguration: {
+    path: '/arimms.fleet.config.v1.ConfigurationService/UpdateConfiguration',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: UpdateConfigurationRequest): Buffer =>
+      Buffer.from(UpdateConfigurationRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): UpdateConfigurationRequest =>
+      UpdateConfigurationRequest.decode(value),
+    responseSerialize: (value: UpdateConfigurationResponse): Buffer =>
+      Buffer.from(UpdateConfigurationResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): UpdateConfigurationResponse =>
+      UpdateConfigurationResponse.decode(value),
+  },
+  /** Lists version history summaries for a Configuration ordered by version DESC. */
+  listConfigurationRevisions: {
+    path: '/arimms.fleet.config.v1.ConfigurationService/ListConfigurationRevisions',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: ListConfigurationRevisionsRequest): Buffer =>
+      Buffer.from(ListConfigurationRevisionsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListConfigurationRevisionsRequest =>
+      ListConfigurationRevisionsRequest.decode(value),
+    responseSerialize: (value: ListConfigurationRevisionsResponse): Buffer =>
+      Buffer.from(ListConfigurationRevisionsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListConfigurationRevisionsResponse =>
+      ListConfigurationRevisionsResponse.decode(value),
+  },
+  /** Appends Revision v(n+1) to a Configuration (deduplicates only against latest_revision). */
+  createConfigurationRevision: {
+    path: '/arimms.fleet.config.v1.ConfigurationService/CreateConfigurationRevision',
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: CreateConfigurationRevisionRequest): Buffer =>
+      Buffer.from(CreateConfigurationRevisionRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): CreateConfigurationRevisionRequest =>
+      CreateConfigurationRevisionRequest.decode(value),
+    responseSerialize: (value: CreateConfigurationRevisionResponse): Buffer =>
+      Buffer.from(CreateConfigurationRevisionResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): CreateConfigurationRevisionResponse =>
+      CreateConfigurationRevisionResponse.decode(value),
+  },
 } as const;
 
 export interface ConfigurationServiceServer extends UntypedServiceImplementation {
@@ -3398,6 +6111,36 @@ export interface ConfigurationServiceServer extends UntypedServiceImplementation
   composeRevision: handleUnaryCall<
     ComposeRevisionRequest,
     ComposeRevisionResponse
+  >;
+  /** Creates a 2-tier Configuration and its initial immutable Revision (v1) atomically. */
+  createConfiguration: handleUnaryCall<
+    CreateConfigurationRequest,
+    CreateConfigurationResponse
+  >;
+  /** Lists 2-tier Configurations ordered by updated_at DESC, config_id DESC. */
+  listConfigurations: handleUnaryCall<
+    ListConfigurationsRequest,
+    ListConfigurationsResponse
+  >;
+  /** Reads a Configuration together with its latest immutable Revision. */
+  getConfiguration: handleUnaryCall<
+    GetConfigurationRequest,
+    GetConfigurationResponse
+  >;
+  /** Updates Configuration metadata (name/description) without creating a new Revision. */
+  updateConfiguration: handleUnaryCall<
+    UpdateConfigurationRequest,
+    UpdateConfigurationResponse
+  >;
+  /** Lists version history summaries for a Configuration ordered by version DESC. */
+  listConfigurationRevisions: handleUnaryCall<
+    ListConfigurationRevisionsRequest,
+    ListConfigurationRevisionsResponse
+  >;
+  /** Appends Revision v(n+1) to a Configuration (deduplicates only against latest_revision). */
+  createConfigurationRevision: handleUnaryCall<
+    CreateConfigurationRevisionRequest,
+    CreateConfigurationRevisionResponse
   >;
 }
 
@@ -3628,6 +6371,156 @@ export interface ConfigurationServiceClient extends Client {
     callback: (
       error: ServiceError | null,
       response: ComposeRevisionResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Creates a 2-tier Configuration and its initial immutable Revision (v1) atomically. */
+  createConfiguration(
+    request: CreateConfigurationRequest,
+    callback: (
+      error: ServiceError | null,
+      response: CreateConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  createConfiguration(
+    request: CreateConfigurationRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: CreateConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  createConfiguration(
+    request: CreateConfigurationRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: CreateConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Lists 2-tier Configurations ordered by updated_at DESC, config_id DESC. */
+  listConfigurations(
+    request: ListConfigurationsRequest,
+    callback: (
+      error: ServiceError | null,
+      response: ListConfigurationsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listConfigurations(
+    request: ListConfigurationsRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: ListConfigurationsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listConfigurations(
+    request: ListConfigurationsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: ListConfigurationsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Reads a Configuration together with its latest immutable Revision. */
+  getConfiguration(
+    request: GetConfigurationRequest,
+    callback: (
+      error: ServiceError | null,
+      response: GetConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  getConfiguration(
+    request: GetConfigurationRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: GetConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  getConfiguration(
+    request: GetConfigurationRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: GetConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Updates Configuration metadata (name/description) without creating a new Revision. */
+  updateConfiguration(
+    request: UpdateConfigurationRequest,
+    callback: (
+      error: ServiceError | null,
+      response: UpdateConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  updateConfiguration(
+    request: UpdateConfigurationRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: UpdateConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  updateConfiguration(
+    request: UpdateConfigurationRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: UpdateConfigurationResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Lists version history summaries for a Configuration ordered by version DESC. */
+  listConfigurationRevisions(
+    request: ListConfigurationRevisionsRequest,
+    callback: (
+      error: ServiceError | null,
+      response: ListConfigurationRevisionsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listConfigurationRevisions(
+    request: ListConfigurationRevisionsRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: ListConfigurationRevisionsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  listConfigurationRevisions(
+    request: ListConfigurationRevisionsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: ListConfigurationRevisionsResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  /** Appends Revision v(n+1) to a Configuration (deduplicates only against latest_revision). */
+  createConfigurationRevision(
+    request: CreateConfigurationRevisionRequest,
+    callback: (
+      error: ServiceError | null,
+      response: CreateConfigurationRevisionResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  createConfigurationRevision(
+    request: CreateConfigurationRevisionRequest,
+    metadata: Metadata,
+    callback: (
+      error: ServiceError | null,
+      response: CreateConfigurationRevisionResponse,
+    ) => void,
+  ): ClientUnaryCall;
+  createConfigurationRevision(
+    request: CreateConfigurationRevisionRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (
+      error: ServiceError | null,
+      response: CreateConfigurationRevisionResponse,
     ) => void,
   ): ClientUnaryCall;
 }
