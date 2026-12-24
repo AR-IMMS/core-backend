@@ -47,6 +47,7 @@ import type {
   TemplateBundleItemInput,
   ValidateConfigResult,
 } from '../../application/ports/fleet/fleet-configuration.port';
+import { FleetProtocolError } from '../../application/ports/fleet/fleet-errors';
 import type { FleetActorContext } from '../../application/ports/fleet/fleet.types';
 import { FleetGrpcClient } from './fleet-grpc-client';
 
@@ -444,9 +445,12 @@ export class FleetConfigurationGrpcAdapter
     },
     actor: FleetActorContext,
   ): Promise<ConfigurationSummaryView> {
+    const trimmedDescription =
+      typeof input.description === 'string'
+        ? input.description.trim()
+        : undefined;
     const clearDescription =
-      input.description === null ||
-      (typeof input.description === 'string' && input.description === '');
+      input.description === null || trimmedDescription === '';
     const res = await this.client.invokeGateway<
       ConfigurationServiceClient,
       UpdateConfigurationResponse
@@ -457,8 +461,8 @@ export class FleetConfigurationGrpcAdapter
           {
             configId: input.configId,
             ...(input.name !== undefined ? { name: input.name } : {}),
-            ...(typeof input.description === 'string' && !clearDescription
-              ? { description: input.description }
+            ...(trimmedDescription !== undefined && !clearDescription
+              ? { description: trimmedDescription }
               : {}),
             clearDescription,
           },
@@ -594,24 +598,23 @@ function mapPlatform(platform: string | undefined): ConfigurationPlatformView {
 function mapConfigurationSummary(
   cfg: ConfigurationSummary | undefined,
 ): ConfigurationSummaryView {
+  if (!cfg) {
+    throw new FleetProtocolError();
+  }
   return {
-    config_id: cfg?.configId ?? '',
-    name: cfg?.name ?? '',
-    description: cfg?.description ? cfg.description : null,
-    platform: mapPlatform(cfg?.platform),
-    latest_version:
-      cfg?.latestVersion && cfg.latestVersion > 0 ? cfg.latestVersion : 1,
-    latest_revision_id: cfg?.latestRevisionId ?? '',
-    latest_revision_sha256: cfg?.latestRevisionSha256 ?? '',
-    latest_source: mapSource(
-      cfg?.latestSource ?? RevisionSource.REVISION_SOURCE_UNSPECIFIED,
-    ),
-    latest_required_components: (cfg?.latestRequiredComponents ?? []).map(
-      mapComponentRef,
-    ),
-    created_by: cfg?.createdBy ?? '',
-    created_at: cfg?.createdAt?.toISOString() ?? new Date(0).toISOString(),
-    updated_at: cfg?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+    config_id: cfg.configId,
+    name: cfg.name,
+    description: cfg.description ? cfg.description : null,
+    platform: mapPlatform(cfg.platform),
+    latest_version: cfg.latestVersion > 0 ? cfg.latestVersion : 1,
+    latest_revision_id: cfg.latestRevisionId,
+    latest_revision_sha256: cfg.latestRevisionSha256,
+    latest_source: mapSource(cfg.latestSource),
+    latest_required_components:
+      cfg.latestRequiredComponents.map(mapComponentRef),
+    created_by: cfg.createdBy,
+    created_at: cfg.createdAt?.toISOString() ?? new Date(0).toISOString(),
+    updated_at: cfg.updatedAt?.toISOString() ?? new Date(0).toISOString(),
   };
 }
 
@@ -656,17 +659,19 @@ function mapConfigurationRevision(
 function mapConfigurationDetail(
   cfg: ConfigurationDetail | undefined,
 ): ConfigurationDetailView {
+  if (!cfg || !cfg.latestRevision) {
+    throw new FleetProtocolError();
+  }
   return {
-    config_id: cfg?.configId ?? '',
-    name: cfg?.name ?? '',
-    description: cfg?.description ? cfg.description : null,
-    platform: mapPlatform(cfg?.platform),
-    latest_version:
-      cfg?.latestVersion && cfg.latestVersion > 0 ? cfg.latestVersion : 1,
-    created_by: cfg?.createdBy ?? '',
-    created_at: cfg?.createdAt?.toISOString() ?? new Date(0).toISOString(),
-    updated_at: cfg?.updatedAt?.toISOString() ?? new Date(0).toISOString(),
-    latest_revision: mapConfigurationRevision(cfg?.latestRevision),
+    config_id: cfg.configId,
+    name: cfg.name,
+    description: cfg.description ? cfg.description : null,
+    platform: mapPlatform(cfg.platform),
+    latest_version: cfg.latestVersion > 0 ? cfg.latestVersion : 1,
+    created_by: cfg.createdBy,
+    created_at: cfg.createdAt?.toISOString() ?? new Date(0).toISOString(),
+    updated_at: cfg.updatedAt?.toISOString() ?? new Date(0).toISOString(),
+    latest_revision: mapConfigurationRevision(cfg.latestRevision),
   };
 }
 

@@ -178,16 +178,20 @@ export class ListConfigurationsQueryDto extends createZodDto(
       limit: boundedLimit,
       platform: z.enum(['linux', 'windows']).optional(),
       source: z.enum(['RAW_YAML', 'COMPOSER']).optional(),
-      search: z
-        .string()
-        .trim()
-        .refine((v) => unicodeCodePointLength(v) >= 1, {
-          message: 'search must not be empty',
-        })
-        .refine((v) => unicodeCodePointLength(v) <= MAX_NAME_CHARS, {
-          message: `search exceeds ${MAX_NAME_CHARS} characters`,
-        })
-        .optional(),
+      search: z.preprocess(
+        (value) =>
+          typeof value === 'string' && value.trim() === '' ? undefined : value,
+        z
+          .string()
+          .trim()
+          .refine((v) => unicodeCodePointLength(v) >= 1, {
+            message: 'search must not be empty',
+          })
+          .refine((v) => unicodeCodePointLength(v) <= MAX_NAME_CHARS, {
+            message: `search exceeds ${MAX_NAME_CHARS} characters`,
+          })
+          .optional(),
+      ),
       ...branchGuardFields,
     })
     .strict(),
@@ -327,19 +331,7 @@ export class InstantiateTemplateBundleBodyDto extends createZodDto(
 export class ComposeRevisionBodyDto extends createZodDto(
   z
     .object({
-      composer_json: z.union([
-        z
-          .string()
-          .min(2)
-          .refine((v) => utf8ByteLength(v) <= MAX_YAML_BYTES, {
-            message: `composer_json exceeds max size of ${MAX_YAML_BYTES} bytes`,
-          }),
-        z
-          .record(z.string(), z.unknown())
-          .refine((v) => utf8ByteLength(JSON.stringify(v)) <= MAX_YAML_BYTES, {
-            message: `composer_json exceeds max size of ${MAX_YAML_BYTES} bytes`,
-          }),
-      ]),
+      composer_json: boundedComposerJson,
       dry_run: z.boolean().optional().default(false),
       name: boundedName,
       description: boundedDescription,
