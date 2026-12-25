@@ -300,7 +300,7 @@ describe('UserAdministrationService', () => {
       displayName: null,
       role: 'TECHNICIAN' as const,
       status: 'ACTIVE' as const,
-      additionalPermissions: ['incident:read'] as const,
+      additionalPermissions: ['incident:investigate'] as const,
       mustChangePassword: false,
       createdAt: now,
       updatedAt: now,
@@ -328,7 +328,7 @@ describe('UserAdministrationService', () => {
           { field: 'role', before: 'TECHNICIAN', after: 'OPERATOR' },
           {
             field: 'additional_permissions',
-            before: ['incident:read'],
+            before: ['incident:investigate'],
             after: [],
           },
         ],
@@ -357,7 +357,7 @@ describe('UserAdministrationService', () => {
       displayName: null,
       role: 'TECHNICIAN' as const,
       status: 'ACTIVE' as const,
-      additionalPermissions: ['incident:read'] as const,
+      additionalPermissions: ['incident:investigate'] as const,
       mustChangePassword: false,
       createdAt: now,
       updatedAt: now,
@@ -384,7 +384,7 @@ describe('UserAdministrationService', () => {
         changes: [
           {
             field: 'additional_permissions',
-            before: ['incident:read'],
+            before: ['incident:investigate'],
             after: [],
           },
         ],

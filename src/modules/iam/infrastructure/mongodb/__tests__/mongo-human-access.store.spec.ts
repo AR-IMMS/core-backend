@@ -29,6 +29,7 @@ describe('MongoHumanAccessStore', () => {
         'asset:read',
         'fleet:read',
         'monitoring:read',
+        'incident:read',
         'ticket:read',
         'ticket:work',
         'maintenance:read',
