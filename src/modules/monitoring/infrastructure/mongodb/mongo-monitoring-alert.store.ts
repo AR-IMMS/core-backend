@@ -73,11 +73,19 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
     context: UnitOfWorkContext,
   ): Promise<UpsertAlertResult> {
     const session = context as unknown as ClientSession;
+    const isSuppressed = Boolean(input.suppressed);
+    const suppressedFilter = isSuppressed
+      ? { suppressed: true }
+      : { suppressed: { $ne: true } };
 
     const existing =
       input.status === 'resolved'
         ? ((await this.alerts
-            .findOne({ fingerprint: input.fingerprint, status: 'firing' })
+            .findOne({
+              fingerprint: input.fingerprint,
+              status: 'firing',
+              ...suppressedFilter,
+            })
             .sort({ lastSeenAt: -1 })
             .session(session)
             .lean()
@@ -86,13 +94,18 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
             .findOne({
               fingerprint: input.fingerprint,
               startsAt: input.startsAt,
+              ...suppressedFilter,
             })
             .sort({ lastSeenAt: -1 })
             .session(session)
             .lean()
             .exec()))
         : await this.alerts
-            .findOne({ fingerprint: input.fingerprint, status: 'firing' })
+            .findOne({
+              fingerprint: input.fingerprint,
+              status: 'firing',
+              ...suppressedFilter,
+            })
             .sort({ lastSeenAt: -1 })
             .session(session)
             .lean()
@@ -108,6 +121,8 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
               signalClass: input.signalClass,
               assetRef: input.assetRef,
               linkStatus: input.linkStatus,
+              suppressed: isSuppressed,
+              suppressionReason: input.suppressionReason ?? null,
               severity: input.severity,
               status: input.status,
               endsAt: input.status === 'resolved' ? input.endsAt : null,
@@ -141,6 +156,8 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
           signalClass: input.signalClass,
           assetRef: input.assetRef,
           linkStatus: input.linkStatus,
+          suppressed: isSuppressed,
+          suppressionReason: input.suppressionReason ?? null,
           incidentId: input.incidentId,
           severity: input.severity,
           status: input.status,
@@ -159,6 +176,62 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
       alert: toRecord(created),
       deduplicated: false,
     };
+  }
+
+  async resolveSuppressedAlert(
+    input: UpsertAlertInput,
+    context: UnitOfWorkContext,
+  ): Promise<NormalizedAlertRecord | null> {
+    const session = context as unknown as ClientSession;
+    const existing =
+      (await this.alerts
+        .findOne({
+          fingerprint: input.fingerprint,
+          status: 'firing',
+          suppressed: true,
+        })
+        .sort({ lastSeenAt: -1 })
+        .session(session)
+        .lean()
+        .exec()) ??
+      (await this.alerts
+        .findOne({
+          fingerprint: input.fingerprint,
+          startsAt: input.startsAt,
+          suppressed: true,
+        })
+        .sort({ lastSeenAt: -1 })
+        .session(session)
+        .lean()
+        .exec());
+
+    if (!existing) {
+      return null;
+    }
+
+    const updated = await this.alerts
+      .findOneAndUpdate(
+        { alertId: existing.alertId },
+        {
+          $set: {
+            ruleUid: input.ruleUid,
+            signalClass: input.signalClass,
+            assetRef: input.assetRef,
+            linkStatus: input.linkStatus,
+            severity: input.severity,
+            status: 'resolved',
+            endsAt: input.endsAt,
+            lastSeenAt: input.lastSeenAt,
+            labels: { ...input.labels },
+          },
+          $inc: { occurrenceCount: 1, auditSequence: 1 },
+        },
+        { new: true, session },
+      )
+      .lean()
+      .exec();
+
+    return updated ? toRecord(updated) : null;
   }
 
   async attachIncidentId(
@@ -192,6 +265,9 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
     }
     if (filter.assetRef) {
       queryFilter.assetRef = filter.assetRef;
+    }
+    if (filter.suppressed !== undefined) {
+      queryFilter.suppressed = filter.suppressed ? true : { $ne: true };
     }
 
     const docs = await this.alerts
@@ -262,6 +338,8 @@ function toRecord(doc: MonitoringAlertEntry): NormalizedAlertRecord {
     signalClass: doc.signalClass,
     assetRef: (doc.assetRef as AssetRef | null) ?? null,
     linkStatus: doc.linkStatus,
+    suppressed: Boolean(doc.suppressed),
+    suppressionReason: doc.suppressionReason ?? null,
     incidentId: doc.incidentId ?? null,
     severity: doc.severity,
     status: doc.status,

@@ -130,6 +130,7 @@ export class IngestAlertsUseCase {
           assetRef: link.asset_ref,
           linkStatus: link.link_status,
           suppressed,
+          suppressionReason: suppressed ? 'MAINTENANCE' : null,
           correlationScopeKey,
           incidentId: null,
           severity: alert.severity,
@@ -143,11 +144,7 @@ export class IngestAlertsUseCase {
     );
 
     const partitionKeys = [
-      ...new Set(
-        prepared
-          .filter((item) => !item.suppressed)
-          .map((item) => item.correlationScopeKey),
-      ),
+      ...new Set(prepared.map((item) => item.correlationScopeKey)),
     ];
     if (partitionKeys.length === 0 && input.idempotencyKey) {
       partitionKeys.push(`idem:${input.idempotencyKey}`);
@@ -194,12 +191,6 @@ export class IngestAlertsUseCase {
           const incidentIds = new Set<string>();
 
           for (const item of prepared) {
-            if (item.suppressed) {
-              linked += 1;
-              suppressed += 1;
-              continue;
-            }
-
             if (item.status === 'resolved') {
               const correlated = await this.correlator.correlateAlert(
                 {
@@ -221,11 +212,26 @@ export class IngestAlertsUseCase {
                 context,
               );
               if (correlated.incidentId === null) {
+                if (item.suppressed) {
+                  const resolvedSuppressed =
+                    await this.store.resolveSuppressedAlert(item, context);
+                  if (resolvedSuppressed !== null) {
+                    deduplicated += 1;
+                    linked += 1;
+                    suppressed += 1;
+                    continue;
+                  }
+                }
                 ignored += 1;
                 continue;
               }
 
-              const result = await this.store.upsertAlert(item, context);
+              const result = await this.store.upsertAlert(
+                item.suppressed
+                  ? { ...item, suppressed: false, suppressionReason: null }
+                  : item,
+                context,
+              );
               if (result.deduplicated) {
                 deduplicated += 1;
               }
@@ -245,6 +251,16 @@ export class IngestAlertsUseCase {
                 txEvents.push(...correlated.pendingEvents);
               }
               incidentIds.add(correlated.incidentId);
+              continue;
+            }
+
+            if (item.suppressed) {
+              const result = await this.store.upsertAlert(item, context);
+              if (result.deduplicated) {
+                deduplicated += 1;
+              }
+              linked += 1;
+              suppressed += 1;
               continue;
             }
 

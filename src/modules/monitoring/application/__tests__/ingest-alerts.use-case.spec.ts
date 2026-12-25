@@ -43,6 +43,8 @@ function createHarness() {
         signalClass: input.signalClass,
         assetRef: input.assetRef,
         linkStatus: input.linkStatus,
+        suppressed: Boolean(input.suppressed),
+        suppressionReason: input.suppressionReason ?? null,
         incidentId: input.incidentId,
         severity: input.severity,
         status: input.status,
@@ -65,8 +67,16 @@ function createHarness() {
     .fn<Promise<void>, [WebhookIdempotencyRecord, UnitOfWorkContext]>()
     .mockResolvedValue(undefined);
 
+  const resolveSuppressedAlertMock = jest
+    .fn<
+      Promise<UpsertAlertResult['alert'] | null>,
+      [UpsertAlertInput, UnitOfWorkContext]
+    >()
+    .mockResolvedValue(null);
+
   const store: jest.Mocked<MonitoringAlertStorePort> = {
     upsertAlert: upsertAlertMock,
+    resolveSuppressedAlert: resolveSuppressedAlertMock,
     attachIncidentId: jest.fn().mockResolvedValue(undefined),
     listAlerts: jest.fn(),
     findWebhookIdempotency: findWebhookIdempotencyMock,
@@ -188,6 +198,7 @@ function createHarness() {
     useCase,
     resolveTelemetryTargetMock,
     upsertAlertMock,
+    resolveSuppressedAlertMock,
     correlateAlertMock,
     publishCommittedEventsMock,
     unitOfWorkRunMock,
@@ -280,7 +291,7 @@ describe('IngestAlertsUseCase', () => {
     );
   });
 
-  it('suppresses MAINTENANCE alerts and ignores orphan resolved alerts without DB writes', async () => {
+  it('persists suppressed MAINTENANCE alerts without correlating and ignores orphan resolved alerts', async () => {
     const {
       useCase,
       upsertAlertMock,
@@ -288,22 +299,24 @@ describe('IngestAlertsUseCase', () => {
       publishCommittedEventsMock,
     } = createHarness();
 
-    const maintRes = await useCase.execute({
-      source: 'grafana',
+    const maintAlert = {
+      source: 'grafana' as const,
       alerts: [
         {
           fingerprint: 'fp-maint-1',
           ruleUid: 'arimms_node_unreachable',
-          signalClass: 'availability',
-          severity: 'CRITICAL',
-          status: 'firing',
+          signalClass: 'availability' as const,
+          severity: 'CRITICAL' as const,
+          status: 'firing' as const,
           startsAt: NOW,
           endsAt: null,
           labels: { node_id: 'rack-01-node-maint' },
           targetHint: { node_id: 'rack-01-node-maint' },
         },
       ],
-    });
+    };
+
+    const maintRes = await useCase.execute(maintAlert);
     expect(maintRes).toEqual({
       received: 1,
       deduplicated: 0,
@@ -313,9 +326,56 @@ describe('IngestAlertsUseCase', () => {
       ignored: 0,
       affected_incident_ids: [],
     });
-    expect(upsertAlertMock).not.toHaveBeenCalled();
+    expect(upsertAlertMock).toHaveBeenCalledTimes(1);
+    expect(upsertAlertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fingerprint: 'fp-maint-1',
+        assetRef: 'asset:rack-01-node-maint',
+        linkStatus: 'LINKED',
+        suppressed: true,
+        suppressionReason: 'MAINTENANCE',
+        incidentId: null,
+      }),
+      DUMMY_CONTEXT,
+    );
     expect(correlateAlertMock).not.toHaveBeenCalled();
 
+    upsertAlertMock.mockResolvedValueOnce({
+      deduplicated: true,
+      alert: {
+        alertId: 'alt-existing',
+        source: 'grafana',
+        fingerprint: 'fp-maint-1',
+        ruleUid: 'arimms_node_unreachable',
+        signalClass: 'availability',
+        assetRef: 'asset:rack-01-node-maint',
+        linkStatus: 'LINKED',
+        suppressed: true,
+        suppressionReason: 'MAINTENANCE',
+        incidentId: null,
+        severity: 'CRITICAL',
+        status: 'firing',
+        startsAt: NOW,
+        endsAt: null,
+        lastSeenAt: NOW,
+        occurrenceCount: 2,
+        labels: { node_id: 'rack-01-node-maint' },
+        auditSequence: 2,
+      },
+    });
+    const maintDupRes = await useCase.execute(maintAlert);
+    expect(maintDupRes).toEqual({
+      received: 1,
+      deduplicated: 1,
+      linked: 1,
+      unresolved: 0,
+      suppressed: 1,
+      ignored: 0,
+      affected_incident_ids: [],
+    });
+    expect(correlateAlertMock).not.toHaveBeenCalled();
+
+    upsertAlertMock.mockClear();
     const orphanRes = await useCase.execute({
       source: 'grafana',
       alerts: [
@@ -343,6 +403,135 @@ describe('IngestAlertsUseCase', () => {
     });
     expect(upsertAlertMock).not.toHaveBeenCalled();
     expect(publishCommittedEventsMock).not.toHaveBeenCalled();
+  });
+
+  it('handles resolved alerts during MAINTENANCE for active incident, suppressed firing, and orphan cases', async () => {
+    const {
+      useCase,
+      upsertAlertMock,
+      resolveSuppressedAlertMock,
+      correlateAlertMock,
+    } = createHarness();
+
+    // Case 1: resolved during MAINTENANCE matching a pre-maintenance open incident
+    const activeResolved = await useCase.execute({
+      source: 'grafana',
+      alerts: [
+        {
+          fingerprint: 'fp-pre-maint',
+          ruleUid: 'arimms_node_unreachable',
+          signalClass: 'availability',
+          severity: 'CRITICAL',
+          status: 'resolved',
+          startsAt: NOW,
+          endsAt: NOW,
+          labels: { node_id: 'rack-01-node-maint' },
+          targetHint: { node_id: 'rack-01-node-maint' },
+        },
+      ],
+    });
+    expect(activeResolved).toEqual({
+      received: 1,
+      deduplicated: 0,
+      linked: 1,
+      unresolved: 0,
+      suppressed: 0,
+      ignored: 0,
+      affected_incident_ids: ['inc-linked-1'],
+    });
+    expect(correlateAlertMock).toHaveBeenCalledTimes(1);
+    expect(upsertAlertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fingerprint: 'fp-pre-maint',
+        status: 'resolved',
+        suppressed: false,
+        suppressionReason: null,
+      }),
+      DUMMY_CONTEXT,
+    );
+    expect(resolveSuppressedAlertMock).not.toHaveBeenCalled();
+
+    // Case 2: resolved during MAINTENANCE closing an existing suppressed firing alert (no open incident)
+    upsertAlertMock.mockClear();
+    correlateAlertMock.mockClear();
+    resolveSuppressedAlertMock.mockResolvedValueOnce({
+      alertId: 'alt-sup-open',
+      source: 'grafana',
+      fingerprint: 'fp-orphan',
+      ruleUid: 'arimms_node_unreachable',
+      signalClass: 'availability',
+      assetRef: 'asset:rack-01-node-maint',
+      linkStatus: 'LINKED',
+      suppressed: true,
+      suppressionReason: 'MAINTENANCE',
+      incidentId: null,
+      severity: 'CRITICAL',
+      status: 'resolved',
+      startsAt: NOW,
+      endsAt: NOW,
+      lastSeenAt: NOW,
+      occurrenceCount: 2,
+      labels: { node_id: 'rack-01-node-maint' },
+      auditSequence: 2,
+    });
+    const closedSuppressed = await useCase.execute({
+      source: 'grafana',
+      alerts: [
+        {
+          fingerprint: 'fp-orphan',
+          ruleUid: 'arimms_node_unreachable',
+          signalClass: 'availability',
+          severity: 'CRITICAL',
+          status: 'resolved',
+          startsAt: NOW,
+          endsAt: NOW,
+          labels: { node_id: 'rack-01-node-maint' },
+          targetHint: { node_id: 'rack-01-node-maint' },
+        },
+      ],
+    });
+    expect(closedSuppressed).toEqual({
+      received: 1,
+      deduplicated: 1,
+      linked: 1,
+      unresolved: 0,
+      suppressed: 1,
+      ignored: 0,
+      affected_incident_ids: [],
+    });
+    expect(resolveSuppressedAlertMock).toHaveBeenCalledTimes(1);
+    expect(upsertAlertMock).not.toHaveBeenCalled();
+
+    // Case 3: orphan resolved during MAINTENANCE (no open incident, no suppressed firing alert)
+    resolveSuppressedAlertMock.mockClear();
+    resolveSuppressedAlertMock.mockResolvedValueOnce(null);
+    const orphanMaint = await useCase.execute({
+      source: 'grafana',
+      alerts: [
+        {
+          fingerprint: 'fp-orphan',
+          ruleUid: 'arimms_node_unreachable',
+          signalClass: 'availability',
+          severity: 'CRITICAL',
+          status: 'resolved',
+          startsAt: NOW,
+          endsAt: NOW,
+          labels: { node_id: 'rack-01-node-maint' },
+          targetHint: { node_id: 'rack-01-node-maint' },
+        },
+      ],
+    });
+    expect(orphanMaint).toEqual({
+      received: 1,
+      deduplicated: 0,
+      linked: 0,
+      unresolved: 0,
+      suppressed: 0,
+      ignored: 1,
+      affected_incident_ids: [],
+    });
+    expect(resolveSuppressedAlertMock).toHaveBeenCalledTimes(1);
+    expect(upsertAlertMock).not.toHaveBeenCalled();
   });
 
   it('runs independent partitions concurrently without cross-blocking while serializing same partition', async () => {

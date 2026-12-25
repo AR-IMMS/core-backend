@@ -140,6 +140,7 @@ export class MonitoringController {
     enum: ['metric', 'log', 'trace', 'availability', 'anomaly'],
   })
   @ApiQuery({ name: 'asset_ref', required: false, type: String })
+  @ApiQuery({ name: 'suppressed', required: false, type: Boolean })
   @ApiOkResponse({ description: 'Cursor-paginated normalized alerts.' })
   @ApiUnauthorizedResponse({
     description: 'Access token is missing or invalid.',
@@ -161,6 +162,7 @@ export class MonitoringController {
       linkStatus: query.link_status,
       signalClass: query.signal_class,
       assetRef: query.asset_ref,
+      suppressed: query.suppressed,
     });
     return createPaginatedResult(page.alerts.map(serializeAlert), {
       type: 'cursor',
@@ -179,6 +181,8 @@ function serializeAlert(alert: NormalizedAlertRecord) {
     signal_class: alert.signalClass,
     asset_ref: alert.assetRef,
     link_status: alert.linkStatus,
+    suppressed: alert.suppressed,
+    suppression_reason: alert.suppressionReason,
     incident_id: alert.incidentId,
     severity: alert.severity,
     status: alert.status,
