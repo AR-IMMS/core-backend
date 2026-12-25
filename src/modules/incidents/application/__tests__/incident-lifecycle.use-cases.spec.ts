@@ -426,6 +426,8 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
             onset_at: '2026-12-12T09:59:10Z',
             score: 0.9,
             deviation: 'z=6.10',
+            observed: 94.5,
+            baseline: 32.1,
           },
         ],
         rag_abstained: true,
@@ -461,6 +463,12 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
     expect(stored.rag_abstained).toBe(true);
     expect(stored.abstain_reason).toBe('No matching runbook found');
     expect((stored.timeline as Array<unknown>).length).toBe(1);
+    expect(
+      (stored.timeline as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({
+      observed: 94.5,
+      baseline: 32.1,
+    });
     expect((stored.citations as Array<{ doc_id: string }>)[0].doc_id).toBe(
       'rb-cpu-1',
     );

@@ -56,6 +56,14 @@ export const submitInvestigationSchema = z.strictObject({
         onset_at: z.string().trim().min(1).max(64),
         score: z.number().min(0).max(1),
         deviation: z.string().max(500),
+        observed: z
+          .union([z.number(), z.string().max(256)])
+          .nullable()
+          .optional(),
+        baseline: z
+          .union([z.number(), z.string().max(256)])
+          .nullable()
+          .optional(),
       }),
     )
     .max(50)
