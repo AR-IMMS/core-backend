@@ -25,9 +25,12 @@ const fact: BusinessFactEnvelope<{ readonly changed: true }> = {
 };
 
 class FakeQuery<TResult> {
+  readonly selectSpy = jest.fn();
+
   constructor(private readonly result: TResult) {}
 
-  select(): this {
+  select(fields?: string): this {
+    this.selectSpy(fields);
     return this;
   }
 
@@ -126,11 +129,12 @@ describe('MongoOutboxStore', () => {
         modifiedCount: 1,
       }),
     );
+    const initQuery = new FakeQuery([
+      { _id: 'entry-1', createdAt: new Date('2026-10-08T00:00:00.000Z') },
+    ]);
     const find = jest
       .fn()
-      .mockReturnValueOnce(
-        new FakeQuery([{ _id: 'entry-1', fact, deliveries: [] }]),
-      )
+      .mockReturnValueOnce(initQuery)
       .mockReturnValueOnce(
         new FakeCursorQuery([
           { _id: 'entry-1', fact, deliveries: [pendingDelivery] },
@@ -179,6 +183,18 @@ describe('MongoOutboxStore', () => {
         leaseExpiresAt: new Date('2026-10-08T00:00:30.000Z'),
       },
     ]);
+    expect(find).toHaveBeenNthCalledWith(1, {
+      $or: [
+        {
+          'fact.event_type': fact.event_type,
+          'fact.event_version': fact.event_version,
+        },
+      ],
+      deliveries: {
+        $not: { $elemMatch: { consumerId: 'audit' } },
+      },
+    });
+    expect(initQuery.selectSpy).toHaveBeenCalledWith('_id createdAt');
     expect(updateOne).toHaveBeenCalledWith(
       {
         _id: 'entry-1',
@@ -436,6 +452,16 @@ describe('MongoOutboxStore', () => {
     expect(indexes).toContainEqual([
       { 'fact.event_id': 1 },
       expect.objectContaining({ unique: true }),
+    ]);
+    expect(indexes).toContainEqual([
+      {
+        'fact.event_type': 1,
+        'fact.event_version': 1,
+        'deliveries.consumerId': 1,
+      },
+      expect.objectContaining({
+        name: 'ix_platform_event_outbox_contract_consumer',
+      }),
     ]);
     expect(indexes).toContainEqual([
       expect.objectContaining({

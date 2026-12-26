@@ -92,6 +92,15 @@ OutboxEntrySchema.index(
 
 OutboxEntrySchema.index(
   {
+    'fact.event_type': 1,
+    'fact.event_version': 1,
+    'deliveries.consumerId': 1,
+  },
+  { name: 'ix_platform_event_outbox_contract_consumer' },
+);
+
+OutboxEntrySchema.index(
+  {
     'deliveries.state': 1,
     'deliveries.nextAttemptAt': 1,
     'deliveries.leaseExpiresAt': 1,

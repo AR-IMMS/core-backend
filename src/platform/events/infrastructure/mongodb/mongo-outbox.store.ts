@@ -333,20 +333,17 @@ export class MongoOutboxStore implements OutboxWriterPort, OutboxDeliveryPort {
     matchingFactsFilter: MongoFilter,
   ): Promise<void> {
     const matchingFacts = await this.outboxModel
-      .find(matchingFactsFilter)
-      .select('fact deliveries createdAt')
+      .find({
+        ...matchingFactsFilter,
+        deliveries: {
+          $not: { $elemMatch: { consumerId: query.consumerId } },
+        },
+      })
+      .select('_id createdAt')
       .lean()
       .exec();
 
     for (const entry of matchingFacts) {
-      if (
-        entry.deliveries.some(
-          (delivery) => delivery.consumerId === query.consumerId,
-        )
-      ) {
-        continue;
-      }
-
       await this.outboxModel
         .updateOne(
           {
