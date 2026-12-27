@@ -26,6 +26,9 @@ export const IAM_PERMISSION_CODES = [
   'maintenance:execute',
   'maintenance:verify',
   'audit:read',
+  'scheduling:read',
+  'scheduling:manage',
+  'scheduling:override',
 ] as const;
 
 const permissionCodeSet: ReadonlySet<string> = new Set(IAM_PERMISSION_CODES);

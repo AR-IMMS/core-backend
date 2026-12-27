@@ -15,6 +15,7 @@ import { map, type Observable } from 'rxjs';
 import { createApiMeta } from './api-meta';
 import { createListResponse, createSingleResponse } from './response.factory';
 import { RAW_RESPONSE_METADATA } from './raw-response.decorator';
+import { API_SCHEMA_VERSION_METADATA } from './schema-version.decorator';
 import { PaginatedResult } from './pagination/paginated-result';
 
 @Injectable()
@@ -46,7 +47,12 @@ export class ApiResponseInterceptor implements NestInterceptor<
         }
 
         const spanContext = trace.getActiveSpan()?.spanContext();
-        const meta = createApiMeta(this.cls.getId(), spanContext?.traceId);
+        const schemaVersion = this.getSchemaVersion(context);
+        const meta = createApiMeta(
+          this.cls.getId(),
+          spanContext?.traceId,
+          schemaVersion,
+        );
 
         let responseBody: unknown;
         if (payload instanceof PaginatedResult) {
@@ -84,6 +90,13 @@ export class ApiResponseInterceptor implements NestInterceptor<
         context.getHandler(),
         context.getClass(),
       ]) ?? false
+    );
+  }
+
+  private getSchemaVersion(context: ExecutionContext): string | undefined {
+    return this.reflector.getAllAndOverride<string>(
+      API_SCHEMA_VERSION_METADATA,
+      [context.getHandler(), context.getClass()],
     );
   }
 }

@@ -19,6 +19,8 @@ export interface ProblemDetailsResponse {
   fallback?: string;
   existing_invitation_id?: string;
   expires_at?: string;
+  override_eligibility?: string;
+  conflicts?: readonly Record<string, unknown>[];
   errors?: ValidationFieldError[];
 }
 
@@ -174,6 +176,11 @@ function mapHttpException(
     'existing_invitation_id',
   );
   const expiresAt = getHttpExceptionStringField(response, 'expires_at');
+  const overrideEligibility = getHttpExceptionStringField(
+    response,
+    'override_eligibility',
+  );
+  const conflicts = getHttpExceptionRecordArray(response, 'conflicts');
 
   return {
     type: 'about:blank',
@@ -191,7 +198,22 @@ function mapHttpException(
       ? { existing_invitation_id: existingInvitationId }
       : {}),
     ...(expiresAt ? { expires_at: expiresAt } : {}),
+    ...(overrideEligibility
+      ? { override_eligibility: overrideEligibility }
+      : {}),
+    ...(conflicts ? { conflicts } : {}),
   };
+}
+
+function getHttpExceptionRecordArray(
+  exceptionResponse: unknown,
+  field: string,
+): readonly Record<string, unknown>[] | undefined {
+  if (!isRecord(exceptionResponse)) return undefined;
+  const value = exceptionResponse[field];
+  if (!Array.isArray(value)) return undefined;
+  const records = value.filter(isRecord);
+  return records.length === value.length ? records : undefined;
 }
 
 function getHttpExceptionStringField(

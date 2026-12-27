@@ -34,6 +34,7 @@ describe('MongoHumanAccessStore', () => {
         'ticket:work',
         'maintenance:read',
         'maintenance:execute',
+        'scheduling:read',
       ],
     });
     expect(query.select).toHaveBeenCalledWith(

@@ -270,6 +270,46 @@ export const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+
+    // Scheduling & Scheduling Proposal Agent configuration
+    SCHEDULING_DC_TIMEZONE: defaultWhenEmpty(
+      z.string().trim().min(1).default('Asia/Ho_Chi_Minh'),
+    ),
+    SCHEDULING_AGENT_URL: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().url().optional(),
+    ),
+    SCHEDULING_AGENT_TOKEN: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().min(1).optional(),
+    ),
+    SCHEDULING_AGENT_CALLBACK_BASE_URL: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().url().optional(),
+    ),
+    CORE_CALLBACK_BASE_URL: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().url().optional(),
+    ),
+    SCHEDULING_RESTATE_SUBMISSION_KEY: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().min(1).optional(),
+    ),
+    SCHEDULING_PROPOSAL_TTL_MINUTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(1440),
+    SCHEDULING_PROPOSAL_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(120),
   })
   .superRefine((env, context) => {
     const emailEnabled = env.MAIL_DRIVER !== 'disabled';

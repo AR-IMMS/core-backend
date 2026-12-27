@@ -29,6 +29,7 @@ describe('IAM user access', () => {
       'ticket:work',
       'maintenance:read',
       'maintenance:execute',
+      'scheduling:read',
     ]);
   });
 
