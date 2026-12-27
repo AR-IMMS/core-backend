@@ -10,6 +10,8 @@ export interface ListMaintenanceFilter {
   readonly incidentId?: string;
   readonly status?: MaintenanceStatus;
   readonly assetId?: string;
+  readonly scheduleId?: string;
+  readonly maintenanceWindowId?: string;
 }
 
 /** Cursor-paginated list of Maintenance Activities. */

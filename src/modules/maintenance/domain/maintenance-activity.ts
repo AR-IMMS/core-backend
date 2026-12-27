@@ -35,6 +35,12 @@ export interface MaintenanceActivityRecord {
   readonly abortReason: string | null;
   readonly cancelReason: string | null;
   readonly assignedTo: string | null;
+  readonly scheduleId: string | null;
+  readonly occurrenceId: string | null;
+  readonly maintenanceWindowId: string | null;
+  readonly scheduledStartAtUtc: Date | null;
+  readonly scheduledEndAtUtc: Date | null;
+  readonly dueAtUtc: Date | null;
   readonly createdBy: string;
   readonly startedBy: string | null;
   readonly completedBy: string | null;

@@ -88,6 +88,8 @@ export class MaintenanceController {
   @ApiQuery({ name: 'incident_id', required: false, type: String })
   @ApiQuery({ name: 'status', required: false, type: String })
   @ApiQuery({ name: 'asset_id', required: false, type: String })
+  @ApiQuery({ name: 'schedule_id', required: false, type: String })
+  @ApiQuery({ name: 'maintenance_window_id', required: false, type: String })
   @ApiOkResponse({ description: 'Cursor-paginated Maintenance Activities.' })
   async list(@Query() rawQuery: ListMaintenanceQueryDto) {
     const query = parseMaintenanceRequest(
@@ -105,6 +107,8 @@ export class MaintenanceController {
       incidentId: query.incident_id,
       status: query.status,
       assetId: query.asset_id,
+      scheduleId: query.schedule_id,
+      maintenanceWindowId: query.maintenance_window_id,
     });
     return createPaginatedResult(
       page.activities.map(serializeMaintenanceActivity),

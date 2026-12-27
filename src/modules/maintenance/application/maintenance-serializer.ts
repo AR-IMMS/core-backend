@@ -34,6 +34,16 @@ export function serializeMaintenanceActivity(
     abort_reason: activity.abortReason,
     cancel_reason: activity.cancelReason,
     assigned_to: activity.assignedTo,
+    schedule_id: activity.scheduleId,
+    occurrence_id: activity.occurrenceId,
+    maintenance_window_id: activity.maintenanceWindowId,
+    scheduled_start_at_utc: activity.scheduledStartAtUtc
+      ? activity.scheduledStartAtUtc.toISOString()
+      : null,
+    scheduled_end_at_utc: activity.scheduledEndAtUtc
+      ? activity.scheduledEndAtUtc.toISOString()
+      : null,
+    due_at_utc: activity.dueAtUtc ? activity.dueAtUtc.toISOString() : null,
     created_by: activity.createdBy,
     started_by: activity.startedBy,
     completed_by: activity.completedBy,

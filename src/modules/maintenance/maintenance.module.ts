@@ -3,7 +3,11 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
-import { MAINTENANCE_TICKET_LINKS_PORT } from './contracts';
+import {
+  MAINTENANCE_ACTIVITY_COMMANDS_PORT,
+  MAINTENANCE_TICKET_LINKS_PORT,
+} from './contracts';
+import { MaintenanceActivityCommandsAdapter } from './application/maintenance-activity-commands.adapter';
 import { MaintenanceActivityUseCases } from './application/maintenance-activity.use-cases';
 import {
   MAINTENANCE_CLOCK,
@@ -42,12 +46,17 @@ import { MaintenanceController } from './presentation/maintenance.controller';
     { provide: MAINTENANCE_CLOCK, useValue: () => new Date() },
     { provide: MAINTENANCE_ID_GENERATOR, useValue: randomUUID },
     MaintenanceActivityUseCases,
+    MaintenanceActivityCommandsAdapter,
+    {
+      provide: MAINTENANCE_ACTIVITY_COMMANDS_PORT,
+      useExisting: MaintenanceActivityCommandsAdapter,
+    },
     MaintenanceTicketLinksAdapter,
     {
       provide: MAINTENANCE_TICKET_LINKS_PORT,
       useExisting: MaintenanceTicketLinksAdapter,
     },
   ],
-  exports: [MAINTENANCE_TICKET_LINKS_PORT],
+  exports: [MAINTENANCE_ACTIVITY_COMMANDS_PORT, MAINTENANCE_TICKET_LINKS_PORT],
 })
 export class MaintenanceModule {}
