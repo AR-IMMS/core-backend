@@ -66,6 +66,7 @@ export interface TelemetryTargetHint {
 export interface LocationScope {
   readonly site_id: string | null;
   readonly room_id: string | null;
+  readonly rack_id?: string | null;
 }
 
 export type TargetOperationalState = 'ACTIVE' | 'MAINTENANCE';
@@ -84,6 +85,7 @@ export type TelemetryTargetResolution =
         | 'container_to_workload';
       readonly target_lifecycle_state?: TargetOperationalState;
       readonly correlation_scope_key?: string;
+      readonly location_scope?: LocationScope;
     }
   | {
       readonly link_status: 'UNRESOLVED';

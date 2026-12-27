@@ -225,11 +225,18 @@ export class AssetGraphService implements AssetGraphQueriesPort {
 
   async resolveLocationScope(ref: AssetRef): Promise<LocationScope> {
     const snapshot = await this.getSnapshot();
+    return this.resolveLocationScopeFromSnapshot(ref, snapshot);
+  }
+
+  private resolveLocationScopeFromSnapshot(
+    ref: AssetRef,
+    snapshot: AssetGraphSnapshot,
+  ): LocationScope {
     const nodeByRef = new Map<AssetRef, AssetGraphNode>(
       snapshot.nodes.map((node) => [node.ref, node]),
     );
     if (!nodeByRef.has(ref)) {
-      return { site_id: null, room_id: null };
+      return { site_id: null, room_id: null, rack_id: null };
     }
 
     const parentByChild = new Map<AssetRef, AssetRef[]>();
@@ -247,6 +254,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
 
     let siteId: string | null = null;
     let roomId: string | null = null;
+    let rackId: string | null = null;
     const visited = new Set<AssetRef>([ref]);
     const queue: AssetRef[] = [ref];
 
@@ -256,6 +264,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       if (node) {
         if (node.kind === 'site' && !siteId) siteId = node.id;
         if (node.kind === 'room' && !roomId) roomId = node.id;
+        if (node.kind === 'rack' && !rackId) rackId = node.id;
       }
       for (const parentRef of parentByChild.get(currentRef) ?? []) {
         if (!visited.has(parentRef)) {
@@ -265,7 +274,27 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       }
     }
 
-    return { site_id: siteId, room_id: roomId };
+    return { site_id: siteId, room_id: roomId, rack_id: rackId };
+  }
+
+  private buildLinkedResolution(
+    ref: AssetRef,
+    matchReason: Extract<
+      TelemetryTargetResolution,
+      { link_status: 'LINKED' }
+    >['match_reason'],
+    snapshot: AssetGraphSnapshot,
+    dataset: AssetGraphReadDataset,
+  ): TelemetryTargetResolution {
+    return {
+      link_status: 'LINKED',
+      asset_ref: ref,
+      graph_version: snapshot.graph_version,
+      match_reason: matchReason,
+      target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
+      correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
+      location_scope: this.resolveLocationScopeFromSnapshot(ref, snapshot),
+    };
   }
 
   async resolveTelemetryTarget(
@@ -279,35 +308,24 @@ export class AssetGraphService implements AssetGraphQueriesPort {
 
     const explicitRef = normalizeNonEmpty(hint.asset_ref);
     if (explicitRef && nodeByRef.has(explicitRef as AssetRef)) {
-      const ref = explicitRef as AssetRef;
-      return {
-        link_status: 'LINKED',
-        asset_ref: ref,
-        graph_version: snapshot.graph_version,
-        match_reason: 'explicit_asset_ref',
-        target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
-        correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
-      };
+      return this.buildLinkedResolution(
+        explicitRef as AssetRef,
+        'explicit_asset_ref',
+        snapshot,
+        dataset,
+      );
     }
 
     const explicitAssetId = normalizeNonEmpty(hint.asset_id);
     if (explicitAssetId) {
       const candidate = `asset:${explicitAssetId}` as AssetRef;
       if (nodeByRef.has(candidate)) {
-        return {
-          link_status: 'LINKED',
-          asset_ref: candidate,
-          graph_version: snapshot.graph_version,
-          match_reason: 'explicit_asset_id',
-          target_lifecycle_state: resolveTargetOperationalState(
-            candidate,
-            dataset,
-          ),
-          correlation_scope_key: resolveCorrelationScopeKey(
-            candidate,
-            snapshot,
-          ),
-        };
+        return this.buildLinkedResolution(
+          candidate,
+          'explicit_asset_id',
+          snapshot,
+          dataset,
+        );
       }
     }
 
@@ -326,14 +344,12 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       if (workload) {
         const ref = `workload:${workload.id}` as AssetRef;
         if (nodeByRef.has(ref)) {
-          return {
-            link_status: 'LINKED',
-            asset_ref: ref,
-            graph_version: snapshot.graph_version,
-            match_reason: 'workload_service',
-            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
-            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
-          };
+          return this.buildLinkedResolution(
+            ref,
+            'workload_service',
+            snapshot,
+            dataset,
+          );
         }
       }
     }
@@ -352,14 +368,12 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       if (workload) {
         const ref = `workload:${workload.id}` as AssetRef;
         if (nodeByRef.has(ref)) {
-          return {
-            link_status: 'LINKED',
-            asset_ref: ref,
-            graph_version: snapshot.graph_version,
-            match_reason: 'container_to_workload',
-            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
-            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
-          };
+          return this.buildLinkedResolution(
+            ref,
+            'container_to_workload',
+            snapshot,
+            dataset,
+          );
         }
       }
     }
@@ -374,14 +388,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       if (asset) {
         const ref = `asset:${asset.id}` as AssetRef;
         if (nodeByRef.has(ref)) {
-          return {
-            link_status: 'LINKED',
-            asset_ref: ref,
-            graph_version: snapshot.graph_version,
-            match_reason: 'node_id',
-            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
-            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
-          };
+          return this.buildLinkedResolution(ref, 'node_id', snapshot, dataset);
         }
       }
     }
@@ -402,14 +409,12 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       if (asset) {
         const ref = `asset:${asset.id}` as AssetRef;
         if (nodeByRef.has(ref)) {
-          return {
-            link_status: 'LINKED',
-            asset_ref: ref,
-            graph_version: snapshot.graph_version,
-            match_reason: 'asset_hostname_or_label',
-            target_lifecycle_state: resolveTargetOperationalState(ref, dataset),
-            correlation_scope_key: resolveCorrelationScopeKey(ref, snapshot),
-          };
+          return this.buildLinkedResolution(
+            ref,
+            'asset_hostname_or_label',
+            snapshot,
+            dataset,
+          );
         }
       }
     }
