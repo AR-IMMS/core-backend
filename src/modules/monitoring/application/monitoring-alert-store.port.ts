@@ -85,6 +85,12 @@ export interface WebhookIdempotencyRecord {
   readonly result: AlertIngestSummary;
 }
 
+export interface UpdateAlertSuppressionInput {
+  readonly alertId: string;
+  readonly suppressionState: AlertSuppressionState;
+  readonly suppressedByWindowId: string | null;
+}
+
 export interface MonitoringAlertStorePort {
   upsertAlert(
     input: UpsertAlertInput,
@@ -95,6 +101,14 @@ export interface MonitoringAlertStorePort {
     incidentId: string,
     context: UnitOfWorkContext,
   ): Promise<void>;
+  listFiringAlertsByWindow(
+    windowId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<readonly NormalizedAlertRecord[]>;
+  updateAlertSuppression(
+    input: UpdateAlertSuppressionInput,
+    context: UnitOfWorkContext,
+  ): Promise<NormalizedAlertRecord>;
   listAlerts(filter: ListAlertsFilter): Promise<ListAlertsPage>;
   findWebhookIdempotency(
     key: string,

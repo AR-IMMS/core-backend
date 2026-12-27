@@ -3,8 +3,14 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
+import {
+  MONITORING_ALERT_QUERIES_PORT,
+  MONITORING_WINDOW_RECONCILIATION_PORT,
+} from './contracts';
 import { IngestAlertsUseCase } from './application/ingest-alerts.use-case';
 import { ListAlertsUseCase } from './application/list-alerts.use-case';
+import { MonitoringAlertQueriesAdapter } from './application/monitoring-alert-queries.adapter';
+import { ReconcileClosedWindowUseCase } from './application/reconcile-closed-window.use-case';
 import {
   MONITORING_ALERT_STORE,
   MONITORING_CLOCK,
@@ -41,6 +47,20 @@ import { MonitoringController } from './presentation/monitoring.controller';
     GrafanaWebhookGuard,
     IngestAlertsUseCase,
     ListAlertsUseCase,
+    ReconcileClosedWindowUseCase,
+    {
+      provide: MONITORING_WINDOW_RECONCILIATION_PORT,
+      useExisting: ReconcileClosedWindowUseCase,
+    },
+    MonitoringAlertQueriesAdapter,
+    {
+      provide: MONITORING_ALERT_QUERIES_PORT,
+      useExisting: MonitoringAlertQueriesAdapter,
+    },
+  ],
+  exports: [
+    MONITORING_WINDOW_RECONCILIATION_PORT,
+    MONITORING_ALERT_QUERIES_PORT,
   ],
 })
 export class MonitoringModule {}

@@ -8,6 +8,7 @@ import type {
   ListAlertsFilter,
   ListAlertsPage,
   MonitoringAlertStorePort,
+  UpdateAlertSuppressionInput,
   UpsertAlertInput,
   UpsertAlertResult,
   WebhookIdempotencyRecord,
@@ -190,6 +191,47 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
       .findOneAndUpdate({ alertId }, { $set: { incidentId } }, { session })
       .lean()
       .exec();
+  }
+
+  async listFiringAlertsByWindow(
+    windowId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<readonly NormalizedAlertRecord[]> {
+    let query = this.alerts
+      .find({ suppressedByWindowId: windowId, status: 'firing' })
+      .sort({ alertId: 1 });
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const docs = await query.lean().exec();
+    return docs.map(toRecord);
+  }
+
+  async updateAlertSuppression(
+    input: UpdateAlertSuppressionInput,
+    context: UnitOfWorkContext,
+  ): Promise<NormalizedAlertRecord> {
+    const session = context as unknown as ClientSession;
+    const updated = await this.alerts
+      .findOneAndUpdate(
+        { alertId: input.alertId },
+        {
+          $set: {
+            suppressionState: input.suppressionState,
+            suppressedByWindowId: input.suppressedByWindowId,
+          },
+          $inc: { auditSequence: 1 },
+        },
+        { new: true, session },
+      )
+      .lean()
+      .exec();
+    if (!updated) {
+      throw new Error(
+        `Failed to update suppression for alert "${input.alertId}"`,
+      );
+    }
+    return toRecord(updated);
   }
 
   async listAlerts(filter: ListAlertsFilter): Promise<ListAlertsPage> {

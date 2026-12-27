@@ -28,7 +28,7 @@ import {
 const NOW = new Date('2026-12-12T10:15:00.000Z');
 const DUMMY_CONTEXT = {} as UnitOfWorkContext;
 
-function createHarness() {
+function createHarness(windowEvaluator?: { evaluateSuppression: jest.Mock }) {
   const upsertAlertMock = jest.fn<
     Promise<UpsertAlertResult>,
     [UpsertAlertInput, UnitOfWorkContext]
@@ -73,6 +73,8 @@ function createHarness() {
   const store: jest.Mocked<MonitoringAlertStorePort> = {
     upsertAlert: upsertAlertMock,
     attachIncidentId: jest.fn().mockResolvedValue(undefined),
+    listFiringAlertsByWindow: jest.fn().mockResolvedValue([]),
+    updateAlertSuppression: jest.fn(),
     listAlerts: jest.fn(),
     findWebhookIdempotency: findWebhookIdempotencyMock,
     saveWebhookIdempotency: saveWebhookIdempotencyMock,
@@ -188,6 +190,7 @@ function createHarness() {
     outbox,
     () => NOW,
     () => `id-${++seq}`,
+    windowEvaluator,
   );
   return {
     useCase,
@@ -639,5 +642,73 @@ describe('IngestAlertsUseCase', () => {
         ],
       }),
     ).rejects.toBeInstanceOf(AlertIdempotencyConflictError);
+  });
+
+  it('suppresses alerts under an active Maintenance Window without correlating, while ASSET_MAINTENANCE takes precedence', async () => {
+    const evaluateSuppression = jest.fn().mockResolvedValue({
+      decision: 'SUPPRESSED' as const,
+      windowId: 'win-sched-1',
+    });
+    const { useCase, upsertAlertMock, correlateAlertMock } = createHarness({
+      evaluateSuppression,
+    });
+
+    const summary = await useCase.execute({
+      source: 'grafana',
+      alerts: [
+        {
+          fingerprint: 'fp-win',
+          ruleUid: 'r1',
+          signalClass: 'metric',
+          severity: 'HIGH',
+          status: 'firing',
+          startsAt: NOW,
+          endsAt: null,
+          labels: { node_id: 'node-rack-b' },
+          targetHint: { node_id: 'node-rack-b' },
+        },
+        {
+          fingerprint: 'fp-phys',
+          ruleUid: 'r1',
+          signalClass: 'metric',
+          severity: 'HIGH',
+          status: 'firing',
+          startsAt: NOW,
+          endsAt: null,
+          labels: { node_id: 'rack-01-node-maint' },
+          targetHint: { node_id: 'rack-01-node-maint' },
+        },
+      ],
+    });
+
+    expect(summary).toEqual({
+      received: 2,
+      deduplicated: 0,
+      linked: 2,
+      unresolved: 0,
+      suppressed: 2,
+      ignored: 0,
+      affected_incident_ids: [],
+    });
+    expect(evaluateSuppression).toHaveBeenCalledTimes(1);
+    expect(upsertAlertMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        fingerprint: 'fp-win',
+        suppressionState: 'SCHEDULED_WINDOW',
+        suppressedByWindowId: 'win-sched-1',
+      }),
+      DUMMY_CONTEXT,
+    );
+    expect(upsertAlertMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        fingerprint: 'fp-phys',
+        suppressionState: 'ASSET_MAINTENANCE',
+        suppressedByWindowId: null,
+      }),
+      DUMMY_CONTEXT,
+    );
+    expect(correlateAlertMock).not.toHaveBeenCalled();
   });
 });
