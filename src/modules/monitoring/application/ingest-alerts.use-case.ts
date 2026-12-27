@@ -130,6 +130,22 @@ export class IngestAlertsUseCase {
           assetRef: link.asset_ref,
           linkStatus: link.link_status,
           suppressed,
+          suppressionState: suppressed
+            ? ('ASSET_MAINTENANCE' as const)
+            : ('NONE' as const),
+          suppressedByWindowId: null,
+          siteId:
+            link.link_status === 'LINKED'
+              ? (link.location_scope?.site_id ?? null)
+              : null,
+          roomId:
+            link.link_status === 'LINKED'
+              ? (link.location_scope?.room_id ?? null)
+              : null,
+          rackId:
+            link.link_status === 'LINKED'
+              ? (link.location_scope?.rack_id ?? null)
+              : null,
           correlationScopeKey,
           incidentId: null,
           severity: alert.severity,
@@ -143,11 +159,7 @@ export class IngestAlertsUseCase {
     );
 
     const partitionKeys = [
-      ...new Set(
-        prepared
-          .filter((item) => !item.suppressed)
-          .map((item) => item.correlationScopeKey),
-      ),
+      ...new Set(prepared.map((item) => item.correlationScopeKey)),
     ];
     if (partitionKeys.length === 0 && input.idempotencyKey) {
       partitionKeys.push(`idem:${input.idempotencyKey}`);
@@ -195,6 +207,10 @@ export class IngestAlertsUseCase {
 
           for (const item of prepared) {
             if (item.suppressed) {
+              const result = await this.store.upsertAlert(item, context);
+              if (result.deduplicated) {
+                deduplicated += 1;
+              }
               linked += 1;
               suppressed += 1;
               continue;

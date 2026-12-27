@@ -44,6 +44,11 @@ function createHarness() {
         assetRef: input.assetRef,
         linkStatus: input.linkStatus,
         incidentId: input.incidentId,
+        suppressionState: input.suppressionState,
+        suppressedByWindowId: input.suppressedByWindowId,
+        siteId: input.siteId,
+        roomId: input.roomId,
+        rackId: input.rackId,
         severity: input.severity,
         status: input.status,
         startsAt: input.startsAt,
@@ -280,7 +285,7 @@ describe('IngestAlertsUseCase', () => {
     );
   });
 
-  it('suppresses MAINTENANCE alerts and ignores orphan resolved alerts without DB writes', async () => {
+  it('persists MAINTENANCE alerts with suppressionState=ASSET_MAINTENANCE without correlating and ignores orphan resolved alerts', async () => {
     const {
       useCase,
       upsertAlertMock,
@@ -313,8 +318,19 @@ describe('IngestAlertsUseCase', () => {
       ignored: 0,
       affected_incident_ids: [],
     });
-    expect(upsertAlertMock).not.toHaveBeenCalled();
+    expect(upsertAlertMock).toHaveBeenCalledTimes(1);
+    expect(upsertAlertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fingerprint: 'fp-maint-1',
+        incidentId: null,
+        suppressionState: 'ASSET_MAINTENANCE',
+        suppressedByWindowId: null,
+      }),
+      DUMMY_CONTEXT,
+    );
     expect(correlateAlertMock).not.toHaveBeenCalled();
+
+    upsertAlertMock.mockClear();
 
     const orphanRes = await useCase.execute({
       source: 'grafana',

@@ -32,7 +32,11 @@ import {
   IngestAlertsUseCase,
 } from '../application/ingest-alerts.use-case';
 import { ListAlertsUseCase } from '../application/list-alerts.use-case';
-import type { NormalizedAlertRecord } from '../domain/normalized-alert';
+import type { AlertListCursor } from '../application/monitoring-alert-store.port';
+import type {
+  AlertListSort,
+  NormalizedAlertRecord,
+} from '../domain/normalized-alert';
 import { mapGrafanaWebhookToAlertBatch } from './grafana-alert.mapper';
 import { GrafanaWebhookGuard } from './grafana-webhook.guard';
 import {
@@ -140,6 +144,27 @@ export class MonitoringController {
     enum: ['metric', 'log', 'trace', 'availability', 'anomaly'],
   })
   @ApiQuery({ name: 'asset_ref', required: false, type: String })
+  @ApiQuery({
+    name: 'suppression_state',
+    required: false,
+    enum: ['NONE', 'ASSET_MAINTENANCE', 'SCHEDULED_WINDOW'],
+  })
+  @ApiQuery({ name: 'site_id', required: false, type: String })
+  @ApiQuery({ name: 'room_id', required: false, type: String })
+  @ApiQuery({ name: 'rack_id', required: false, type: String })
+  @ApiQuery({ name: 'from', required: false, type: String })
+  @ApiQuery({ name: 'to', required: false, type: String })
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({
+    name: 'sort',
+    required: false,
+    enum: [
+      'alert_id_asc',
+      'last_seen_at_desc',
+      'starts_at_desc',
+      'severity_desc',
+    ],
+  })
   @ApiOkResponse({ description: 'Cursor-paginated normalized alerts.' })
   @ApiUnauthorizedResponse({
     description: 'Access token is missing or invalid.',
@@ -150,23 +175,36 @@ export class MonitoringController {
       rawQuery,
       'Invalid monitoring alert list query',
     );
-    const afterAlertId = query.cursor
-      ? decodeAlertCursor(query.cursor)
+    const cursor = query.cursor
+      ? decodeAlertCursor(query.cursor, query.sort)
       : undefined;
     const page = await this.listAlertsUseCase.execute({
-      afterAlertId,
+      afterAlertId:
+        cursor?.sort === 'alert_id_asc' ? cursor.alertId : undefined,
+      cursor,
       pageSize: query.page_size,
       incidentId: query.incident_id,
       status: query.status,
       linkStatus: query.link_status,
       signalClass: query.signal_class,
       assetRef: query.asset_ref,
+      suppressionState: query.suppression_state,
+      siteId: query.site_id,
+      roomId: query.room_id,
+      rackId: query.rack_id,
+      from: query.from ? new Date(query.from) : undefined,
+      to: query.to ? new Date(query.to) : undefined,
+      search: query.search,
+      sort: query.sort,
     });
+    const nextCursor =
+      page.nextCursor ??
+      (page.nextCursorAlertId
+        ? { sort: query.sort, alertId: page.nextCursorAlertId }
+        : null);
     return createPaginatedResult(page.alerts.map(serializeAlert), {
       type: 'cursor',
-      next_cursor: page.nextCursorAlertId
-        ? encodeAlertCursor(page.nextCursorAlertId)
-        : null,
+      next_cursor: nextCursor ? encodeAlertCursor(nextCursor) : null,
     });
   }
 }
@@ -180,6 +218,11 @@ function serializeAlert(alert: NormalizedAlertRecord) {
     asset_ref: alert.assetRef,
     link_status: alert.linkStatus,
     incident_id: alert.incidentId,
+    suppression_state: alert.suppressionState,
+    suppressed_by_window_id: alert.suppressedByWindowId,
+    site_id: alert.siteId,
+    room_id: alert.roomId,
+    rack_id: alert.rackId,
     severity: alert.severity,
     status: alert.status,
     starts_at: alert.startsAt.toISOString(),
@@ -190,13 +233,24 @@ function serializeAlert(alert: NormalizedAlertRecord) {
   };
 }
 
-function encodeAlertCursor(alertId: string): string {
-  return Buffer.from(JSON.stringify({ alert_id: alertId }), 'utf8').toString(
-    'base64url',
-  );
+function encodeAlertCursor(cursor: AlertListCursor): string {
+  const payload: Record<string, unknown> = {
+    sort: cursor.sort,
+    alert_id: cursor.alertId,
+  };
+  if (cursor.timestamp) {
+    payload.ts = cursor.timestamp.toISOString();
+  }
+  if (cursor.severityRank !== undefined) {
+    payload.rank = cursor.severityRank;
+  }
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 }
 
-function decodeAlertCursor(cursor: string): string {
+function decodeAlertCursor(
+  cursor: string,
+  expectedSort: AlertListSort,
+): AlertListCursor {
   try {
     const parsed: unknown = JSON.parse(
       Buffer.from(cursor, 'base64url').toString('utf8'),
@@ -205,14 +259,60 @@ function decodeAlertCursor(cursor: string): string {
       typeof parsed !== 'object' ||
       parsed === null ||
       Array.isArray(parsed) ||
-      Object.keys(parsed).length !== 1 ||
       !('alert_id' in parsed) ||
       typeof parsed.alert_id !== 'string' ||
       parsed.alert_id.trim().length === 0
     ) {
       throw new Error('invalid cursor');
     }
-    return parsed.alert_id;
+
+    const keys = Object.keys(parsed);
+    if (keys.length === 1) {
+      if (expectedSort !== 'alert_id_asc') {
+        throw new Error('sort mismatch');
+      }
+      return { sort: 'alert_id_asc', alertId: parsed.alert_id };
+    }
+
+    const record = parsed as Record<string, unknown>;
+    if (record.sort !== expectedSort) {
+      throw new Error('sort mismatch');
+    }
+
+    if (expectedSort === 'alert_id_asc') {
+      return { sort: expectedSort, alertId: parsed.alert_id };
+    }
+
+    if (typeof record.ts !== 'string') {
+      throw new Error('missing timestamp');
+    }
+    const ts = new Date(record.ts);
+    if (Number.isNaN(ts.getTime())) {
+      throw new Error('invalid timestamp');
+    }
+
+    if (expectedSort === 'severity_desc') {
+      if (
+        typeof record.rank !== 'number' ||
+        !Number.isInteger(record.rank) ||
+        record.rank < 1 ||
+        record.rank > 4
+      ) {
+        throw new Error('invalid severity rank');
+      }
+      return {
+        sort: expectedSort,
+        alertId: parsed.alert_id,
+        timestamp: ts,
+        severityRank: record.rank,
+      };
+    }
+
+    return {
+      sort: expectedSort,
+      alertId: parsed.alert_id,
+      timestamp: ts,
+    };
   } catch {
     throw new BadRequestException('Monitoring alert cursor is invalid');
   }

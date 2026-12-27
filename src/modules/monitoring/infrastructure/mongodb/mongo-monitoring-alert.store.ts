@@ -4,6 +4,7 @@ import type { ClientSession } from 'mongoose';
 import type { AssetRef } from '@modules/asset-topology';
 import type { UnitOfWorkContext } from '@platform/events';
 import type {
+  AlertListCursor,
   ListAlertsFilter,
   ListAlertsPage,
   MonitoringAlertStorePort,
@@ -11,7 +12,11 @@ import type {
   UpsertAlertResult,
   WebhookIdempotencyRecord,
 } from '../../application/monitoring-alert-store.port';
-import type { NormalizedAlertRecord } from '../../domain/normalized-alert';
+import {
+  alertSeverityRank,
+  type AlertListSort,
+  type NormalizedAlertRecord,
+} from '../../domain/normalized-alert';
 import {
   MONITORING_ALERT_MODEL,
   MONITORING_WEBHOOK_IDEMPOTENCY_MODEL,
@@ -98,6 +103,8 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
             .lean()
             .exec();
 
+    const severityRank = alertSeverityRank(input.severity);
+
     if (existing) {
       const updated = await this.alerts
         .findOneAndUpdate(
@@ -108,7 +115,13 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
               signalClass: input.signalClass,
               assetRef: input.assetRef,
               linkStatus: input.linkStatus,
+              suppressionState: input.suppressionState,
+              suppressedByWindowId: input.suppressedByWindowId,
+              siteId: input.siteId,
+              roomId: input.roomId,
+              rackId: input.rackId,
               severity: input.severity,
+              severityRank,
               status: input.status,
               endsAt: input.status === 'resolved' ? input.endsAt : null,
               lastSeenAt: input.lastSeenAt,
@@ -142,7 +155,13 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
           assetRef: input.assetRef,
           linkStatus: input.linkStatus,
           incidentId: input.incidentId,
+          suppressionState: input.suppressionState,
+          suppressedByWindowId: input.suppressedByWindowId,
+          siteId: input.siteId,
+          roomId: input.roomId,
+          rackId: input.rackId,
           severity: input.severity,
+          severityRank,
           status: input.status,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
@@ -174,40 +193,89 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
   }
 
   async listAlerts(filter: ListAlertsFilter): Promise<ListAlertsPage> {
-    const queryFilter: Record<string, unknown> = {};
-    if (filter.afterAlertId) {
-      queryFilter.alertId = { $gt: filter.afterAlertId };
-    }
+    const sort: AlertListSort = filter.sort ?? 'alert_id_asc';
+    const andConditions: Record<string, unknown>[] = [];
+
     if (filter.incidentId !== undefined) {
-      queryFilter.incidentId = filter.incidentId;
+      andConditions.push({ incidentId: filter.incidentId });
     }
     if (filter.status) {
-      queryFilter.status = filter.status;
+      andConditions.push({ status: filter.status });
     }
     if (filter.linkStatus) {
-      queryFilter.linkStatus = filter.linkStatus;
+      andConditions.push({ linkStatus: filter.linkStatus });
     }
     if (filter.signalClass) {
-      queryFilter.signalClass = filter.signalClass;
+      andConditions.push({ signalClass: filter.signalClass });
     }
     if (filter.assetRef) {
-      queryFilter.assetRef = filter.assetRef;
+      andConditions.push({ assetRef: filter.assetRef });
     }
+    if (filter.suppressionState) {
+      andConditions.push({ suppressionState: filter.suppressionState });
+    }
+    if (filter.siteId) {
+      andConditions.push({ siteId: filter.siteId });
+    }
+    if (filter.roomId) {
+      andConditions.push({ roomId: filter.roomId });
+    }
+    if (filter.rackId) {
+      andConditions.push({ rackId: filter.rackId });
+    }
+    if (filter.from || filter.to) {
+      const startsAtFilter: Record<string, Date> = {};
+      if (filter.from) startsAtFilter.$gte = filter.from;
+      if (filter.to) startsAtFilter.$lte = filter.to;
+      andConditions.push({ startsAt: startsAtFilter });
+    }
+    if (filter.search) {
+      const pattern = escapeRegex(filter.search);
+      const regex = { $regex: pattern, $options: 'i' };
+      andConditions.push({
+        $or: [
+          { alertId: regex },
+          { fingerprint: regex },
+          { ruleUid: regex },
+          { assetRef: regex },
+        ],
+      });
+    }
+
+    const cursor =
+      filter.cursor ??
+      (filter.afterAlertId
+        ? { sort: 'alert_id_asc' as const, alertId: filter.afterAlertId }
+        : undefined);
+    if (cursor) {
+      andConditions.push(buildAlertCursorCondition(sort, cursor));
+    }
+
+    const queryFilter =
+      andConditions.length === 0
+        ? {}
+        : andConditions.length === 1
+          ? andConditions[0]
+          : { $and: andConditions };
 
     const docs = await this.alerts
       .find(queryFilter)
-      .sort({ alertId: 1 })
+      .sort(buildAlertSortSpec(sort))
       .limit(filter.pageSize + 1)
       .lean()
       .exec();
 
     const hasNext = docs.length > filter.pageSize;
     const pageDocs = hasNext ? docs.slice(0, filter.pageSize) : docs;
-    const last = pageDocs[pageDocs.length - 1];
+    const alerts = pageDocs.map(toRecord);
+    const last = alerts[alerts.length - 1];
+    const nextCursor =
+      hasNext && last ? buildNextAlertCursor(sort, last) : null;
 
     return {
-      alerts: pageDocs.map(toRecord),
+      alerts,
       nextCursorAlertId: hasNext && last ? last.alertId : null,
+      nextCursor,
     };
   }
 
@@ -263,6 +331,11 @@ function toRecord(doc: MonitoringAlertEntry): NormalizedAlertRecord {
     assetRef: (doc.assetRef as AssetRef | null) ?? null,
     linkStatus: doc.linkStatus,
     incidentId: doc.incidentId ?? null,
+    suppressionState: doc.suppressionState ?? 'NONE',
+    suppressedByWindowId: doc.suppressedByWindowId ?? null,
+    siteId: doc.siteId ?? null,
+    roomId: doc.roomId ?? null,
+    rackId: doc.rackId ?? null,
     severity: doc.severity,
     status: doc.status,
     startsAt:
@@ -281,4 +354,87 @@ function toRecord(doc: MonitoringAlertEntry): NormalizedAlertRecord {
     labels: doc.labels ?? {},
     auditSequence: doc.auditSequence ?? 1,
   };
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildAlertSortSpec(sort: AlertListSort): Record<string, 1 | -1> {
+  switch (sort) {
+    case 'last_seen_at_desc':
+      return { lastSeenAt: -1, alertId: -1 };
+    case 'starts_at_desc':
+      return { startsAt: -1, alertId: -1 };
+    case 'severity_desc':
+      return { severityRank: -1, lastSeenAt: -1, alertId: -1 };
+    case 'alert_id_asc':
+    default:
+      return { alertId: 1 };
+  }
+}
+
+function buildAlertCursorCondition(
+  sort: AlertListSort,
+  cursor: AlertListCursor,
+): Record<string, unknown> {
+  if (sort === 'last_seen_at_desc' && cursor.timestamp) {
+    return {
+      $or: [
+        { lastSeenAt: { $lt: cursor.timestamp } },
+        { lastSeenAt: cursor.timestamp, alertId: { $lt: cursor.alertId } },
+      ],
+    };
+  }
+  if (sort === 'starts_at_desc' && cursor.timestamp) {
+    return {
+      $or: [
+        { startsAt: { $lt: cursor.timestamp } },
+        { startsAt: cursor.timestamp, alertId: { $lt: cursor.alertId } },
+      ],
+    };
+  }
+  if (
+    sort === 'severity_desc' &&
+    cursor.severityRank !== undefined &&
+    cursor.timestamp
+  ) {
+    return {
+      $or: [
+        { severityRank: { $lt: cursor.severityRank } },
+        {
+          severityRank: cursor.severityRank,
+          lastSeenAt: { $lt: cursor.timestamp },
+        },
+        {
+          severityRank: cursor.severityRank,
+          lastSeenAt: cursor.timestamp,
+          alertId: { $lt: cursor.alertId },
+        },
+      ],
+    };
+  }
+  return { alertId: { $gt: cursor.alertId } };
+}
+
+function buildNextAlertCursor(
+  sort: AlertListSort,
+  last: NormalizedAlertRecord,
+): AlertListCursor {
+  switch (sort) {
+    case 'last_seen_at_desc':
+      return { sort, alertId: last.alertId, timestamp: last.lastSeenAt };
+    case 'starts_at_desc':
+      return { sort, alertId: last.alertId, timestamp: last.startsAt };
+    case 'severity_desc':
+      return {
+        sort,
+        alertId: last.alertId,
+        timestamp: last.lastSeenAt,
+        severityRank: alertSeverityRank(last.severity),
+      };
+    case 'alert_id_asc':
+    default:
+      return { sort: 'alert_id_asc', alertId: last.alertId };
+  }
 }
