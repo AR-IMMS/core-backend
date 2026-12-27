@@ -7,31 +7,59 @@ export const incidentParamsSchema = z.strictObject({
   incident_id: incidentId,
 });
 
-export const listIncidentsQuerySchema = z.strictObject({
-  cursor: z.string().trim().min(1).max(512).optional(),
-  page_size: z.coerce.number().int().min(1).max(100).default(20),
-  status: z
-    .enum([
-      'CANDIDATE',
-      'DISMISSED',
-      'OPEN',
-      'INVESTIGATING',
-      'REMEDIATING',
-      'VERIFYING',
-      'RESOLVED',
-      'CLOSED',
-    ])
-    .optional(),
-  severity: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']).optional(),
-  site_id: z.string().trim().min(1).max(128).optional(),
-  asset_ref: z.string().trim().min(1).max(256).optional(),
-});
+export const listIncidentsQuerySchema = z
+  .strictObject({
+    cursor: z.string().trim().min(1).max(512).optional(),
+    page_size: z.coerce.number().int().min(1).max(100).default(20),
+    status: z
+      .enum([
+        'CANDIDATE',
+        'DISMISSED',
+        'OPEN',
+        'INVESTIGATING',
+        'REMEDIATING',
+        'VERIFYING',
+        'RESOLVED',
+        'CLOSED',
+      ])
+      .optional(),
+    severity: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']).optional(),
+    site_id: z.string().trim().min(1).max(128).optional(),
+    room_id: z.string().trim().min(1).max(128).optional(),
+    rack_id: z.string().trim().min(1).max(128).optional(),
+    asset_ref: z.string().trim().min(1).max(256).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+    search: z.string().trim().min(1).max(128).optional(),
+    sort: z
+      .enum([
+        'incident_id_asc',
+        'opened_at_desc',
+        'opened_at_asc',
+        'updated_at_desc',
+        'severity_desc',
+      ])
+      .default('incident_id_asc'),
+  })
+  .refine(
+    ({ from, to }) =>
+      !from || !to || new Date(from).getTime() <= new Date(to).getTime(),
+    {
+      message: 'from must be before or equal to to',
+      path: ['from'],
+    },
+  );
 
 export const confirmIncidentSchema = z.strictObject({
   reason: z.string().trim().max(1000).optional(),
 });
 
 export const dismissIncidentSchema = z.strictObject({
+  reason: z.string().trim().min(1).max(1000),
+});
+
+export const bulkDismissIncidentsSchema = z.strictObject({
+  incident_ids: z.array(incidentId).min(1).max(100),
   reason: z.string().trim().min(1).max(1000),
 });
 
@@ -152,6 +180,9 @@ export class ListIncidentsQueryDto extends createZodDto(
 ) {}
 export class ConfirmIncidentDto extends createZodDto(confirmIncidentSchema) {}
 export class DismissIncidentDto extends createZodDto(dismissIncidentSchema) {}
+export class BulkDismissIncidentsDto extends createZodDto(
+  bulkDismissIncidentsSchema,
+) {}
 export class OverrideSeverityDto extends createZodDto(overrideSeveritySchema) {}
 export class SubmitInvestigationDto extends createZodDto(
   submitInvestigationSchema,

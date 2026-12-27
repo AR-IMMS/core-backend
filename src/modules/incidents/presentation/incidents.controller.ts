@@ -48,6 +48,8 @@ import {
   serializeIncidentDetail,
   serializeIncidentSummary,
 } from '../application/incident-serializer';
+import type { IncidentListCursor } from '../application/incident-store.port';
+import type { IncidentListSort } from '../domain/incident';
 import {
   IncidentIdempotencyConflictError,
   IncidentNotFoundError,
@@ -56,6 +58,8 @@ import {
 } from '../domain/incident.errors';
 import { SreAgentTokenGuard } from './sre-agent-token.guard';
 import {
+  BulkDismissIncidentsDto,
+  bulkDismissIncidentsSchema,
   CloseIncidentDto,
   closeIncidentSchema,
   ConfirmIncidentDto,
@@ -106,7 +110,23 @@ export class IncidentsController {
   @ApiQuery({ name: 'status', required: false, type: String })
   @ApiQuery({ name: 'severity', required: false, type: String })
   @ApiQuery({ name: 'site_id', required: false, type: String })
+  @ApiQuery({ name: 'room_id', required: false, type: String })
+  @ApiQuery({ name: 'rack_id', required: false, type: String })
   @ApiQuery({ name: 'asset_ref', required: false, type: String })
+  @ApiQuery({ name: 'from', required: false, type: String })
+  @ApiQuery({ name: 'to', required: false, type: String })
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({
+    name: 'sort',
+    required: false,
+    enum: [
+      'incident_id_asc',
+      'opened_at_desc',
+      'opened_at_asc',
+      'updated_at_desc',
+      'severity_desc',
+    ],
+  })
   @ApiOkResponse({ description: 'Cursor-paginated Incidents.' })
   async list(@Query() rawQuery: ListIncidentsQueryDto) {
     const query = parseIncidentRequest(
@@ -114,23 +134,67 @@ export class IncidentsController {
       rawQuery,
       'Invalid Incident list query',
     );
-    const afterIncidentId = query.cursor
-      ? decodeIncidentCursor(query.cursor)
+    const cursor = query.cursor
+      ? decodeIncidentCursor(query.cursor, query.sort)
       : undefined;
     const page = await this.lifecycle.listIncidents({
-      afterIncidentId,
+      afterIncidentId:
+        cursor?.sort === 'incident_id_asc' ? cursor.incidentId : undefined,
+      cursor,
       pageSize: query.page_size,
       status: query.status,
       severity: query.severity,
       siteId: query.site_id,
+      roomId: query.room_id,
+      rackId: query.rack_id,
       assetRef: query.asset_ref,
+      from: query.from ? new Date(query.from) : undefined,
+      to: query.to ? new Date(query.to) : undefined,
+      search: query.search,
+      sort: query.sort,
     });
+    const nextCursor =
+      page.nextCursor ??
+      (page.nextCursorIncidentId
+        ? { sort: query.sort, incidentId: page.nextCursorIncidentId }
+        : null);
     return createPaginatedResult(page.incidents.map(serializeIncidentSummary), {
       type: 'cursor',
-      next_cursor: page.nextCursorIncidentId
-        ? encodeIncidentCursor(page.nextCursorIncidentId)
-        : null,
+      next_cursor: nextCursor ? encodeIncidentCursor(nextCursor) : null,
     });
+  }
+
+  @Post('bulk-dismiss')
+  @RequirePermissions('incident:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Bulk dismiss Incident Candidates with partial-success reporting',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  @ApiOkResponse({ description: 'Bulk dismiss result.' })
+  @ApiBadRequestResponse({ description: 'Invalid bulk dismiss payload.' })
+  @ApiConflictResponse({ description: 'Idempotency conflict.' })
+  async bulkDismiss(
+    @Body() rawBody: BulkDismissIncidentsDto,
+    @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const body = parseIncidentRequest(
+      bulkDismissIncidentsSchema,
+      rawBody,
+      'Invalid bulk dismiss payload',
+    );
+    try {
+      return await this.lifecycle.bulkDismissIncidents(
+        body.incident_ids,
+        body.reason,
+        idempotencyKeyHeader?.trim() || undefined,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
   }
 
   @Sse('stream')
@@ -400,6 +464,26 @@ export class IncidentsController {
     }
   }
 
+  @Get(':incident_id/drafts')
+  @RequirePermissions('incident:read')
+  @ApiOperation({
+    summary: 'List persisted Ticket Drafts for an Incident (newest first)',
+  })
+  @ApiOkResponse({ description: 'Persisted Ticket Drafts for Incident.' })
+  @ApiNotFoundResponse({ description: 'Incident was not found.' })
+  async listTicketDrafts(@Param() rawParams: IncidentParamsDto) {
+    const params = parseIncidentRequest(
+      incidentParamsSchema,
+      rawParams,
+      'Invalid incident_id parameter',
+    );
+    try {
+      return await this.lifecycle.listTicketDrafts(params.incident_id);
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
   @Post(':incident_id/ticket-draft')
   @RequirePermissions('incident:manage')
   @HttpCode(HttpStatus.CREATED)
@@ -553,14 +637,24 @@ function mapDomainError(error: unknown): unknown {
   return error;
 }
 
-function encodeIncidentCursor(incidentId: string): string {
-  return Buffer.from(
-    JSON.stringify({ incident_id: incidentId }),
-    'utf8',
-  ).toString('base64url');
+function encodeIncidentCursor(cursor: IncidentListCursor): string {
+  const payload: Record<string, unknown> = {
+    sort: cursor.sort,
+    incident_id: cursor.incidentId,
+  };
+  if (cursor.timestamp) {
+    payload.ts = cursor.timestamp.toISOString();
+  }
+  if (cursor.severityRank !== undefined) {
+    payload.rank = cursor.severityRank;
+  }
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 }
 
-function decodeIncidentCursor(cursor: string): string {
+function decodeIncidentCursor(
+  cursor: string,
+  expectedSort: IncidentListSort,
+): IncidentListCursor {
   try {
     const parsed: unknown = JSON.parse(
       Buffer.from(cursor, 'base64url').toString('utf8'),
@@ -569,14 +663,60 @@ function decodeIncidentCursor(cursor: string): string {
       typeof parsed !== 'object' ||
       parsed === null ||
       Array.isArray(parsed) ||
-      Object.keys(parsed).length !== 1 ||
       !('incident_id' in parsed) ||
       typeof parsed.incident_id !== 'string' ||
       parsed.incident_id.trim().length === 0
     ) {
       throw new Error('invalid cursor');
     }
-    return parsed.incident_id;
+
+    const keys = Object.keys(parsed);
+    if (keys.length === 1) {
+      if (expectedSort !== 'incident_id_asc') {
+        throw new Error('sort mismatch');
+      }
+      return { sort: 'incident_id_asc', incidentId: parsed.incident_id };
+    }
+
+    const record = parsed as Record<string, unknown>;
+    if (record.sort !== expectedSort) {
+      throw new Error('sort mismatch');
+    }
+
+    if (expectedSort === 'incident_id_asc') {
+      return { sort: expectedSort, incidentId: parsed.incident_id };
+    }
+
+    if (typeof record.ts !== 'string') {
+      throw new Error('missing timestamp');
+    }
+    const ts = new Date(record.ts);
+    if (Number.isNaN(ts.getTime())) {
+      throw new Error('invalid timestamp');
+    }
+
+    if (expectedSort === 'severity_desc') {
+      if (
+        typeof record.rank !== 'number' ||
+        !Number.isInteger(record.rank) ||
+        record.rank < 1 ||
+        record.rank > 4
+      ) {
+        throw new Error('invalid severity rank');
+      }
+      return {
+        sort: expectedSort,
+        incidentId: parsed.incident_id,
+        timestamp: ts,
+        severityRank: record.rank,
+      };
+    }
+
+    return {
+      sort: expectedSort,
+      incidentId: parsed.incident_id,
+      timestamp: ts,
+    };
   } catch {
     throw new BadRequestException('Incident cursor is invalid');
   }

@@ -64,6 +64,7 @@ function createHarness() {
     saveIncident: saveIncidentMock,
     saveTicketDraft: jest.fn(),
     findTicketDraft: jest.fn(),
+    listTicketDraftsByIncident: jest.fn().mockResolvedValue([]),
     appendEvent: jest.fn<
       Promise<IncidentEventRecord>,
       [Parameters<IncidentStorePort['appendEvent']>[0], UnitOfWorkContext]

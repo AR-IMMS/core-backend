@@ -2,24 +2,40 @@ import type { UnitOfWorkContext } from '@platform/events';
 import type {
   IncidentEventRecord,
   IncidentEventType,
+  IncidentListSort,
   IncidentRecord,
   IncidentSeverity,
   IncidentStatus,
   IncidentTicketDraftRecord,
 } from '../domain/incident';
 
+export interface IncidentListCursor {
+  readonly sort: IncidentListSort;
+  readonly incidentId: string;
+  readonly timestamp?: Date;
+  readonly severityRank?: number;
+}
+
 export interface ListIncidentsFilter {
   readonly afterIncidentId?: string;
+  readonly cursor?: IncidentListCursor;
   readonly pageSize: number;
   readonly status?: IncidentStatus;
   readonly severity?: IncidentSeverity;
   readonly siteId?: string;
+  readonly roomId?: string;
+  readonly rackId?: string;
   readonly assetRef?: string;
+  readonly from?: Date;
+  readonly to?: Date;
+  readonly search?: string;
+  readonly sort?: IncidentListSort;
 }
 
 export interface ListIncidentsPage {
   readonly incidents: readonly IncidentRecord[];
   readonly nextCursorIncidentId: string | null;
+  readonly nextCursor?: IncidentListCursor | null;
 }
 
 export interface IncidentIdempotencyRecord {
@@ -60,6 +76,11 @@ export interface IncidentStorePort {
     revision: string,
     context?: UnitOfWorkContext,
   ): Promise<IncidentTicketDraftRecord | null>;
+  listTicketDraftsByIncident(
+    incidentId: string,
+    limit?: number,
+    context?: UnitOfWorkContext,
+  ): Promise<readonly IncidentTicketDraftRecord[]>;
   appendEvent(
     event: {
       readonly eventId: string;

@@ -50,6 +50,9 @@ export class IncidentEntry {
   })
   severity!: string;
 
+  @Prop({ required: false, type: Number, default: 2 })
+  severityRank?: number;
+
   @Prop({
     required: true,
     type: String,
@@ -65,6 +68,9 @@ export class IncidentEntry {
 
   @Prop({ required: false, type: String, default: null })
   roomId!: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  rackId?: string | null;
 
   @Prop({ required: false, type: String, default: null })
   rootAssetRef!: string | null;
