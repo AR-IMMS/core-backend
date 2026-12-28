@@ -1,5 +1,7 @@
 # WF-04 backend implementation and completion evidence
 
+> **2026-12-28 Status Update:** `TicketModule` (`src/modules/ticket/ticket.module.ts`) now wires `INCIDENT_TICKET_LINKS_PORT` (`IncidentTicketLinksAdapter`), `MAINTENANCE_TICKET_LINKS_PORT` (`MaintenanceTicketLinksAdapter`), `POST /api/v1/tickets/from-reviewed-draft`, and `TicketMaintenanceLinkConsumer`. This supersedes the 2026-11-21 `BLOCKED / 503` port notes below. Full live staging/client acceptance remains tracked separately.
+
 Work on `feat/ticket-management`. The accepted private deployment and P1-B.2 are the starting point. The 22-case business inventory is separate and stays intact.
 
 

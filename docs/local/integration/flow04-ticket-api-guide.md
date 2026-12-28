@@ -1,5 +1,7 @@
 # Flow 04 Ticket API handoff for Web, Mobile and MR
 
+> **2026-12-28 Status Update:** `POST /api/v1/tickets/from-reviewed-draft`, Incident ticket links (`INCIDENT_TICKET_LINKS_PORT`), and Maintenance activity links (`MAINTENANCE_TICKET_LINKS_PORT`) are now wired in `src/modules/ticket/ticket.module.ts` when `TICKET_API_ENABLED=true`. The table below preserves the earlier Nov 2026 baseline notes; live staging verification remains pending.
+
 Use the Core base URL for the selected environment and append `/api/v1/tickets`. Send a legitimate Core IAM bearer token. Clients never connect to Zammad or MongoDB. [OpenAPI](../../../api/v1/ticket.yaml) · [PoC Swagger](http://localhost:8082/api/docs) · [Verified backend acceptance](flow04-backend-completion.md#final-backend-acceptance)
 
 | Role | Ticket permissions | Current scope |
