@@ -487,6 +487,8 @@ describe('AssetGraphService', () => {
     ).resolves.toEqual({
       site_id: 'site-dc-main',
       room_id: 'room-hall-a',
+      rack_id: 'rack-a1',
+      asset_id: 'node-sim-02',
     });
   });
 

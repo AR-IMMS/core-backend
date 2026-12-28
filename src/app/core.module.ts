@@ -15,9 +15,11 @@ import { InvestigationDispatchConsumer } from '@modules/incidents/application/in
 import { FeedbackOutboxNatsConsumer } from '@modules/incidents/application/feedback-outbox-nats.consumer';
 import { IncidentInvestigationIngressService } from '@modules/incidents/presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
-import { NotificationsModule } from '@modules/notifications/notifications.module';
-import { NotificationDispatchConsumer } from '@modules/notifications/application/notification-dispatch.consumer';
-import { RealtimeModule } from '@modules/realtime/realtime.module';
+import {
+  NotificationsModule,
+  NotificationDispatchConsumer,
+} from '@modules/notifications';
+import { RealtimeModule } from '@modules/realtime';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
 import { FleetRevocationOutboxConsumer } from '@modules/agent-management/application/revocation/fleet-revocation-outbox.consumer';
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';

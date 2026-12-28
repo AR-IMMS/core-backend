@@ -118,7 +118,14 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
       type: 'human',
       id: 'op-1',
     });
-    expect(off.outbox.append).toHaveBeenCalledTimes(1);
+    expect(off.outbox.append).toHaveBeenCalledTimes(2);
+    expect(
+      off.outbox.append.mock.calls.some(
+        (call) =>
+          (call[0] as { event_type?: string }).event_type ===
+          INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+      ),
+    ).toBe(false);
 
     const on = makeDeps(true);
     const res = await on.useCases.confirmIncident(
@@ -140,10 +147,14 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
         failure_code: null,
       },
     ]);
-    expect(on.outbox.append).toHaveBeenCalledTimes(2);
-    expect(on.outbox.append.mock.calls[1][0].event_type).toBe(
-      INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
-    );
+    expect(on.outbox.append).toHaveBeenCalledTimes(3);
+    expect(
+      on.outbox.append.mock.calls.some(
+        (call) =>
+          (call[0] as { event_type?: string }).event_type ===
+          INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+      ),
+    ).toBe(true);
   });
 
   it('submitInvestigation completes run and signals Restate workflow best-effort', async () => {

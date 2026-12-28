@@ -216,6 +216,7 @@ describe('MongoAssetStore', () => {
         agentBindingGeneration: 'gen-1',
       },
       {
+        $set: { discovery: null },
         $unset: { agentId: 1, agentBindingGeneration: 1 },
         $inc: { agentBindingRevision: 1 },
       },
