@@ -30,7 +30,11 @@ import {
   assetParamsSchema,
   parseAssetRequest,
 } from './asset-registry.schemas';
-import { serializeAsset, serializeAssetHardware } from './asset-serializer';
+import {
+  serializeAsset,
+  serializeAssetDiscovery,
+  serializeAssetHardware,
+} from './asset-serializer';
 import { assetTypeCodeFromId, assetTypeIdFromCode } from './asset-type-code';
 
 @ApiTags('Asset Registry')
@@ -155,6 +159,7 @@ export class AssetReadController {
           }
         : null,
       hardware: serializeAssetHardware(asset.hardware),
+      discovered_stacks: serializeAssetDiscovery(asset.discovery),
     };
   }
 
