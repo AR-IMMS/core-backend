@@ -28,6 +28,7 @@ export interface UpsertAlertInput {
   readonly linkStatus: LinkStatus;
   readonly suppressed?: boolean;
   readonly suppressionReason?: string | null;
+  readonly maintenanceWindowId?: string | null;
   readonly incidentId: string | null;
   readonly severity: IncidentSeverity;
   readonly status: AlertStatus;

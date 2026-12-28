@@ -183,6 +183,7 @@ function serializeAlert(alert: NormalizedAlertRecord) {
     link_status: alert.linkStatus,
     suppressed: alert.suppressed,
     suppression_reason: alert.suppressionReason,
+    maintenance_window_id: alert.maintenanceWindowId ?? null,
     incident_id: alert.incidentId,
     severity: alert.severity,
     status: alert.status,

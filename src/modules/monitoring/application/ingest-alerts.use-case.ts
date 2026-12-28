@@ -1,9 +1,13 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   ASSET_GRAPH_QUERIES_PORT,
   type AssetGraphQueriesPort,
 } from '@modules/asset-topology';
+import {
+  MAINTENANCE_WINDOW_QUERIES_PORT,
+  type MaintenanceWindowQueriesPort,
+} from '@modules/maintenance/contracts';
 import {
   INCIDENT_ALERT_CORRELATOR_PORT,
   type IncidentAlertCorrelatorPort,
@@ -71,6 +75,9 @@ export class IngestAlertsUseCase {
     private readonly now: () => Date = () => new Date(),
     @Inject(MONITORING_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
+    @Optional()
+    @Inject(MAINTENANCE_WINDOW_QUERIES_PORT)
+    private readonly maintenanceWindows?: MaintenanceWindowQueriesPort,
   ) {}
 
   async execute(input: IncomingAlertBatch): Promise<AlertIngestSummary> {
@@ -110,9 +117,36 @@ export class IngestAlertsUseCase {
           alert.targetHint,
         );
         const fingerprint = alert.fingerprint.trim();
-        const suppressed =
+        let suppressed =
           link.link_status === 'LINKED' &&
           link.target_lifecycle_state === 'MAINTENANCE';
+        let suppressionReason: string | null = suppressed
+          ? 'MAINTENANCE'
+          : null;
+        let maintenanceWindowId: string | null = null;
+        if (
+          !suppressed &&
+          link.link_status === 'LINKED' &&
+          this.maintenanceWindows &&
+          typeof this.assetGraph.resolveLocationScope === 'function'
+        ) {
+          const scope = await this.assetGraph.resolveLocationScope(
+            link.asset_ref,
+          );
+          const matchedWindow =
+            await this.maintenanceWindows.findActiveWindowForTarget({
+              assetId: scope.asset_id,
+              rackId: scope.rack_id,
+              roomId: scope.room_id,
+              siteId: scope.site_id,
+              at: alert.startsAt,
+            });
+          if (matchedWindow) {
+            suppressed = true;
+            suppressionReason = 'SCHEDULED_MAINTENANCE_WINDOW';
+            maintenanceWindowId = matchedWindow.windowId;
+          }
+        }
         const correlationScopeKey =
           link.link_status === 'LINKED'
             ? (link.correlation_scope_key ?? `ref:${link.asset_ref}`)
@@ -130,7 +164,8 @@ export class IngestAlertsUseCase {
           assetRef: link.asset_ref,
           linkStatus: link.link_status,
           suppressed,
-          suppressionReason: suppressed ? 'MAINTENANCE' : null,
+          suppressionReason,
+          maintenanceWindowId,
           correlationScopeKey,
           incidentId: null,
           severity: alert.severity,

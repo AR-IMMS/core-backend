@@ -51,6 +51,9 @@ export class MonitoringAlertEntry {
   suppressionReason?: string | null;
 
   @Prop({ required: false, type: String, default: null })
+  maintenanceWindowId?: string | null;
+
+  @Prop({ required: false, type: String, default: null })
   incidentId!: string | null;
 
   @Prop({
