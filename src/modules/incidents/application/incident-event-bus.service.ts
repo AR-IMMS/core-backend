@@ -1,4 +1,14 @@
-import { Inject, Injectable, type MessageEvent } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  type MessageEvent,
+} from '@nestjs/common';
+import {
+  REALTIME_EVENT_PUBLISHER_PORT,
+  type PlatformRealtimePublisherPort,
+} from '@platform/realtime';
 import {
   concat,
   filter,
@@ -15,14 +25,38 @@ import type { IncidentEventRecord } from '../domain/incident';
 
 @Injectable()
 export class IncidentEventBusService {
+  private readonly logger = new Logger(IncidentEventBusService.name);
   private readonly live$ = new Subject<IncidentEventRecord>();
 
   constructor(
     @Inject(INCIDENT_STORE) private readonly store: IncidentStorePort,
+    @Optional()
+    @Inject(REALTIME_EVENT_PUBLISHER_PORT)
+    private readonly realtime?: PlatformRealtimePublisherPort,
   ) {}
 
   publish(event: IncidentEventRecord): void {
     this.live$.next(event);
+    if (this.realtime) {
+      void this.realtime
+        .publish({
+          event_id: event.eventId,
+          topic: 'incidents',
+          type: event.type,
+          occurred_at: event.occurredAt.toISOString(),
+          entity_id: event.incidentId,
+          payload: {
+            incident_id: event.incidentId,
+            seq: event.seq,
+            ...event.payload,
+          },
+        })
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `Failed to publish incident event ${event.eventId} to unified realtime bus: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+    }
   }
 
   stream(lastEventId?: string): Observable<MessageEvent> {
