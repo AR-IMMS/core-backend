@@ -110,7 +110,7 @@ export class MongoRackStore implements RackStorePort {
       .findOneAndUpdate(
         { id: rackId },
         { $inc: { placementWriteRevision: 1 } },
-        { new: true, session: context },
+        { returnDocument: 'after', session: context },
       )
       .lean()
       .exec();
@@ -141,7 +141,7 @@ export class MongoRackStore implements RackStorePort {
     const result = await this.racks
       .findOneAndUpdate({ id: rack.id }, update, {
         upsert: true,
-        new: true,
+        returnDocument: 'after',
         session: context,
       })
       .lean()
@@ -171,7 +171,7 @@ export class MongoRackStore implements RackStorePort {
       .findOneAndUpdate(
         { rackId, validTo: { $exists: false } },
         { $set: { validTo } },
-        { new: true, session: context },
+        { returnDocument: 'after', session: context },
       )
       .lean()
       .exec();
@@ -200,7 +200,7 @@ export class MongoRackStore implements RackStorePort {
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           session: context,
         },
       )

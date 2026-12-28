@@ -128,7 +128,7 @@ export class MongoAssetPlacementStore implements AssetPlacementStorePort {
               validFrom: placement.validFrom,
             },
           },
-          { upsert: true, new: true, session: context },
+          { upsert: true, returnDocument: 'after', session: context },
         )
         .lean()
         .exec();

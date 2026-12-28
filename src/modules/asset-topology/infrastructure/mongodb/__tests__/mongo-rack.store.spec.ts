@@ -95,7 +95,11 @@ describe('MongoRackStore', () => {
         $inc: { auditSequence: 1 },
         $unset: { rowLabel: '', positionInRow: '' },
       },
-      expect.objectContaining({ upsert: true, new: true, session: context }),
+      expect.objectContaining({
+        upsert: true,
+        returnDocument: 'after',
+        session: context,
+      }),
     );
   });
 

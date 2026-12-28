@@ -41,7 +41,10 @@ interface AlertModel {
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
-    options: { readonly new?: boolean; readonly session?: ClientSession },
+    options: {
+      readonly returnDocument?: 'after' | 'before';
+      readonly session?: ClientSession;
+    },
   ): MongoAlertQuery<MonitoringAlertEntry | null>;
   create(
     docs: readonly MonitoringAlertEntry[],
@@ -132,7 +135,7 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
             },
             $inc: { occurrenceCount: 1, auditSequence: 1 },
           },
-          { new: true, session },
+          { returnDocument: 'after', session },
         )
         .lean()
         .exec();
@@ -228,7 +231,7 @@ export class MongoMonitoringAlertStore implements MonitoringAlertStorePort {
           },
           $inc: { occurrenceCount: 1, auditSequence: 1 },
         },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .lean()
       .exec();

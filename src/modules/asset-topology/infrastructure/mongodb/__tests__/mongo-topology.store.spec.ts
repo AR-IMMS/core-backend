@@ -135,7 +135,7 @@ describe('MongoTopologyStore', () => {
       },
       expect.objectContaining({
         upsert: true,
-        new: true,
+        returnDocument: 'after',
         setDefaultsOnInsert: false,
         session: context,
       }),
@@ -203,7 +203,7 @@ describe('MongoTopologyStore', () => {
       },
       expect.objectContaining({
         upsert: true,
-        new: true,
+        returnDocument: 'after',
         setDefaultsOnInsert: false,
       }),
     );
@@ -252,7 +252,9 @@ describe('MongoTopologyStore', () => {
     expect(roomModel.findOneAndUpdate.mock.calls[0]?.[1]).toEqual({
       $inc: { layoutRevision: 1 },
     });
-    expect(roomModel.findOneAndUpdate.mock.calls[0]?.[2]?.new).toBe(true);
+    expect(roomModel.findOneAndUpdate.mock.calls[0]?.[2]?.returnDocument).toBe(
+      'after',
+    );
     expect(
       roomModel.findOneAndUpdate.mock.calls[0]?.[2]?.session,
     ).toBeDefined();
@@ -281,7 +283,7 @@ describe('MongoTopologyStore', () => {
         status: { $ne: 'RETIRED' },
       },
       { $set: { status: 'RETIRED' }, $inc: { auditSequence: 1 } },
-      expect.objectContaining({ new: true, session: context }),
+      expect.objectContaining({ returnDocument: 'after', session: context }),
     );
   });
 
@@ -296,7 +298,7 @@ describe('MongoTopologyStore', () => {
     expect(roomModel.findOneAndUpdate).toHaveBeenCalledWith(
       { id: 'room-1', layoutRevision: 4, status: 'RETIRED' },
       { $set: { status: 'ACTIVE' }, $inc: { auditSequence: 1 } },
-      expect.objectContaining({ new: true, session: context }),
+      expect.objectContaining({ returnDocument: 'after', session: context }),
     );
   });
 });

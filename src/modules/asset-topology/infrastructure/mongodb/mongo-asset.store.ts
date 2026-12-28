@@ -167,7 +167,7 @@ export class MongoAssetStore
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           setDefaultsOnInsert: false,
           session: context,
         },

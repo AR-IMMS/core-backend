@@ -90,7 +90,7 @@ export interface MongoOutboxModel {
   findOneAndUpdate(
     filter: MongoFilter,
     update: MongoUpdate,
-    options: { readonly new: true },
+    options: { readonly returnDocument: 'after' },
   ): OutboxQuery<OutboxStoredRecord | null>;
   updateOne(filter: MongoFilter, update: MongoUpdate): OutboxUpdateQuery;
 }
@@ -204,7 +204,7 @@ export class MongoOutboxStore implements OutboxWriterPort, OutboxDeliveryPort {
               },
               $inc: { 'deliveries.$.attemptCount': 1 },
             },
-            { new: true },
+            { returnDocument: 'after' },
           )
           .lean()
           .exec();
