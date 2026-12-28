@@ -29,7 +29,7 @@ export type MaintenanceWindowWorkflowContract = {
   ): Promise<void>;
 };
 
-const CONTROL_PROMISE = 'control';
+const CONTROL_VERSION_KEY = 'control_version';
 
 @RestateHandler()
 @Injectable()
@@ -69,11 +69,13 @@ export class MaintenanceWindowWorkflow implements RestateDefinitionProvider {
     let targetEndMs = new Date(input.endsAtUtc).getTime();
 
     while (true) {
+      const controlVersion = (await ctx.get<number>(CONTROL_VERSION_KEY)) ?? 0;
+      const promiseKey = `window_control_${controlVersion}`;
       const nowMs = await ctx.date.now();
       const remainingMs = Math.max(0, targetEndMs - nowMs);
       const winner = await restate.RestatePromise.race([
         ctx
-          .promise<MaintenanceWindowSignalPayload>(CONTROL_PROMISE)
+          .promise<MaintenanceWindowSignalPayload>(promiseKey)
           .get()
           .map((sig) => ({ type: 'SIGNAL' as const, sig })),
         ctx
@@ -89,6 +91,7 @@ export class MaintenanceWindowWorkflow implements RestateDefinitionProvider {
       }
 
       if (winner.type === 'SIGNAL' && winner.sig) {
+        ctx.set(CONTROL_VERSION_KEY, controlVersion + 1);
         if (winner.sig.signal === 'cancel') {
           return { status: 'CANCELLED' };
         }
@@ -106,8 +109,11 @@ export class MaintenanceWindowWorkflow implements RestateDefinitionProvider {
     ctx: restate.WorkflowSharedContext,
     payload: MaintenanceWindowSignalPayload,
   ): Promise<void> {
+    const controlVersion = (await ctx.get<number>(CONTROL_VERSION_KEY)) ?? 0;
     await ctx
-      .promise<MaintenanceWindowSignalPayload>(CONTROL_PROMISE)
+      .promise<MaintenanceWindowSignalPayload>(
+        `window_control_${controlVersion}`,
+      )
       .resolve(payload);
   }
 }

@@ -429,6 +429,50 @@ export class PmScheduleUseCases {
       };
     }
 
+    // 0. If the scheduled window already ended (e.g. downtime), mark OVERDUE and advance cursor
+    if (endUtc.getTime() <= currentNow.getTime()) {
+      const missed = await this.unitOfWork.run(async (context) => {
+        const overdue: PmOccurrenceRecord = {
+          occurrenceId: `pmo-${this.generateId()}`,
+          scheduleId: schedule.scheduleId,
+          occurrenceKey,
+          scheduledStartAtUtc: startUtc,
+          scheduledEndAtUtc: endUtc,
+          dueAtUtc: endUtc,
+          status: 'OVERDUE',
+          ticketId: null,
+          activityId: null,
+          windowId: null,
+          proposalId: null,
+          conflictFindings: [],
+          updatedAtUtc: currentNow,
+          auditSequence: 1,
+        };
+        const persisted = await this.store.saveOccurrence(overdue, context);
+        await this.advanceScheduleNextRun(
+          schedule,
+          startUtc,
+          currentNow,
+          context,
+        );
+        await this.appendAudit(
+          'scheduling.pm_occurrence',
+          persisted.occurrenceId,
+          persisted.auditSequence,
+          { type: 'system', id: 'scheduling:pm-materializer' },
+          'SCHEDULING_PM_OCCURRENCE_MISSED_OVERDUE',
+          [{ field: 'scheduled_end_at_utc', after: endUtc.toISOString() }],
+          currentNow,
+          context,
+        );
+        return persisted;
+      });
+      return {
+        nextWakeupAtUtc: this.computeNextWakeupIso(schedule, startUtc),
+        occurrenceId: missed.occurrenceId,
+      };
+    }
+
     // 1. Check overlap_policy against previous occurrence
     const prevOcc = await this.store.findLatestOccurrenceForSchedule(
       schedule.scheduleId,

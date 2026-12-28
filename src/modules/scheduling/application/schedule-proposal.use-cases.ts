@@ -241,9 +241,38 @@ export class ScheduleProposalUseCases {
     try {
       await this.dispatcher.dispatchProposal(dispatchPayload);
     } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(
-        `Scheduling Agent dispatch failed for ${saved.proposalId}: ${error instanceof Error ? error.message : String(error)}`,
+        `Scheduling Agent dispatch failed for ${saved.proposalId}: ${reason}`,
       );
+      const failed = await this.unitOfWork.run(async (context) => {
+        const current = await this.store.findProposalById(
+          saved.proposalId,
+          context,
+        );
+        if (!current || current.status !== 'GENERATING') {
+          return current ?? saved;
+        }
+        const next = applyProposalCallback(
+          current,
+          {
+            status: 'FAILED',
+            synthesisMode: 'DETERMINISTIC_FALLBACK',
+            fallbackReasonCode: null,
+            candidateSlots: [],
+            rationale: null,
+            checklistDraft: [],
+            citations: [],
+            abstainReason: `Scheduling Agent dispatch failed: ${reason}`.slice(
+              0,
+              500,
+            ),
+          },
+          this.now(),
+        );
+        return this.store.saveProposal(next, context);
+      });
+      return serializeScheduleProposal(failed);
     }
 
     return serializeScheduleProposal(saved);

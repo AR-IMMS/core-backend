@@ -1,5 +1,4 @@
 import { Global, Module } from '@nestjs/common';
-import { TICKET_COMMANDS_PORT } from '@modules/ticket';
 import { TicketModule } from '@modules/ticket/ticket.module';
 
 /**
@@ -10,6 +9,6 @@ import { TicketModule } from '@modules/ticket/ticket.module';
 @Global()
 @Module({
   imports: [TicketModule],
-  exports: [TicketModule, TICKET_COMMANDS_PORT],
+  exports: [TicketModule],
 })
 export class TicketCommandsBridgeModule {}

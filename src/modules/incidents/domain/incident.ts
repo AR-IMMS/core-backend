@@ -218,7 +218,9 @@ export function assertTransition(
 }
 
 export function canAcceptInvestigation(status: IncidentStatus): boolean {
-  return status === 'OPEN' || status === 'INVESTIGATING';
+  return (
+    status === 'OPEN' || status === 'INVESTIGATING' || status === 'REMEDIATING'
+  );
 }
 
 export function canCreateTicketDraft(status: IncidentStatus): boolean {
