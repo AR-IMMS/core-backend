@@ -65,6 +65,46 @@ export const listAlertsQuerySchema = z
 export class GrafanaWebhookDto extends createZodDto(grafanaWebhookSchema) {}
 export class ListAlertsQueryDto extends createZodDto(listAlertsQuerySchema) {}
 
+export const listAlertRulesQuerySchema = z.strictObject({
+  cursor: z.string().trim().min(1).max(128).optional(),
+  page_size: z.coerce.number().int().min(1).max(100).default(50),
+  state: z.enum(['ACTIVE', 'PAUSED']).optional(),
+  severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
+  search: z.string().trim().min(1).max(128).optional(),
+});
+
+export const alertRuleParamsSchema = z.strictObject({
+  rule_uid: z.string().trim().min(1).max(64),
+});
+
+export const updateAlertRuleSchema = z
+  .strictObject({
+    title: z.string().trim().min(1).max(190).optional(),
+    summary: z.string().trim().max(1000).nullable().optional(),
+    for_duration: z
+      .string()
+      .trim()
+      .regex(/^[0-9]+(s|m|h|d)$/, 'for_duration must match <n>(s|m|h|d)')
+      .optional(),
+    severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
+    state: z.enum(['ACTIVE', 'PAUSED']).optional(),
+    threshold: z
+      .strictObject({
+        operator: z.enum(['gt', 'lt', 'gte', 'lte']),
+        value: z.number().finite(),
+      })
+      .optional(),
+  })
+  .refine((val) => Object.keys(val).length > 0, {
+    message: 'At least one field must be provided for update',
+  });
+
+export class ListAlertRulesQueryDto extends createZodDto(
+  listAlertRulesQuerySchema,
+) {}
+export class AlertRuleParamsDto extends createZodDto(alertRuleParamsSchema) {}
+export class UpdateAlertRuleDto extends createZodDto(updateAlertRuleSchema) {}
+
 export function parseMonitoringRequest<TSchema extends z.ZodType>(
   schema: TSchema,
   value: unknown,
