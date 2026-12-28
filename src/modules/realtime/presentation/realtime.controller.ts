@@ -44,6 +44,7 @@ class RealtimeStreamQueryDto extends createZodDto(realtimeStreamQuerySchema) {}
 
 const TOPIC_PERMISSION_MAP: Readonly<Record<RealtimeTopic, PermissionCode>> = {
   incidents: 'incident:read',
+  'fleet.agents': 'fleet:read',
   'fleet.deployments': 'fleet:read',
   'fleet.operations': 'fleet:read',
   maintenance: 'maintenance:read',

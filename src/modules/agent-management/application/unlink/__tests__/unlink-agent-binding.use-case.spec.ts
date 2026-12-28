@@ -27,6 +27,7 @@ describe('UnlinkAgentBindingUseCase', () => {
     setActiveAgent: jest.fn(),
     clearActiveAgent: jest.fn(),
     updateHardwareByAgentId: jest.fn().mockResolvedValue(true),
+    updateDiscoveryByAgentId: jest.fn().mockResolvedValue(true),
   };
   let seq = 0;
   const useCase = new UnlinkAgentBindingUseCase(
