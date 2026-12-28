@@ -2,10 +2,6 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
 import {
-  MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
-  type MaintenanceAssetLockQueriesPort,
-} from '@modules/maintenance';
-import {
   AUDIT_FACT_EVENT_TYPE,
   AUDIT_FACT_EVENT_VERSION_V2,
   OUTBOX_WRITER_PORT,
@@ -15,10 +11,12 @@ import {
   type UnitOfWorkContext,
   type UnitOfWorkPort,
 } from '@platform/events';
-import type {
-  AssetTopologyCommandActor,
-  AssetTopologyMaintenanceCommands,
-  RequestAssetMaintenanceStateChange,
+import {
+  MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
+  type AssetTopologyCommandActor,
+  type AssetTopologyMaintenanceCommands,
+  type MaintenanceAssetLockQueriesPort,
+  type RequestAssetMaintenanceStateChange,
 } from '../../contracts';
 import { AssetReferenceNotFoundError } from './asset-registration.use-case';
 import type { AssetStorePort } from './asset-store.port';

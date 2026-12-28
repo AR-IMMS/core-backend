@@ -24,6 +24,8 @@ export { ASSET_TOPOLOGY_AGENT_PROJECTION_PORT } from './asset-agent-projection.c
 export type { AssetAgentProjectionCommands } from './asset-agent-projection.contract';
 export { ASSET_TOPOLOGY_QR_RESOLVER_PORT } from './asset-qr-resolver.contract';
 export type { AssetTopologyQrResolverPort } from './asset-qr-resolver.contract';
+export { MAINTENANCE_ASSET_LOCK_QUERIES_PORT } from './maintenance-asset-lock-queries.port';
+export type { MaintenanceAssetLockQueriesPort } from './maintenance-asset-lock-queries.port';
 export type { AssetTopologyBatchQueries } from './asset-topology.contract';
 export type {
   AssetCurrentPlacement,

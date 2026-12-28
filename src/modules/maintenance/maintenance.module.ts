@@ -3,8 +3,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
+import { MAINTENANCE_ASSET_LOCK_QUERIES_PORT } from '@modules/asset-topology';
 import {
-  MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
   MAINTENANCE_TICKET_LINKS_PORT,
   MAINTENANCE_WINDOW_QUERIES_PORT,
 } from './contracts';
