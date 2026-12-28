@@ -29,7 +29,18 @@ import {
   RealtimeEventBusService,
   type RealtimeTopic,
 } from '@platform/realtime';
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
 import type { Observable } from 'rxjs';
+
+const realtimeStreamQuerySchema = z
+  .object({
+    topics: z.string().trim().max(512).optional(),
+    last_event_id: z.string().trim().max(128).optional(),
+  })
+  .strict();
+
+class RealtimeStreamQueryDto extends createZodDto(realtimeStreamQuerySchema) {}
 
 const TOPIC_PERMISSION_MAP: Readonly<Record<RealtimeTopic, PermissionCode>> = {
   incidents: 'incident:read',
@@ -75,11 +86,10 @@ export class RealtimeController {
   })
   stream(
     @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
-    @Query('topics') rawTopics?: string,
-    @Query('last_event_id') lastEventIdQuery?: string,
+    @Query() query: RealtimeStreamQueryDto,
     @Headers('last-event-id') lastEventIdHeader?: string,
   ): Observable<MessageEvent> {
-    const requested = parseTopics(rawTopics);
+    const requested = parseTopics(query.topics);
     const effective = new Set<string>(principal.effectivePermissions);
     for (const topic of requested) {
       const requiredPermission = TOPIC_PERMISSION_MAP[topic];
@@ -89,7 +99,8 @@ export class RealtimeController {
         );
       }
     }
-    const lastEventId = lastEventIdHeader?.trim() || lastEventIdQuery?.trim();
+    const lastEventId =
+      lastEventIdHeader?.trim() || query.last_event_id?.trim();
     return this.realtimeBus.stream({
       topics: requested,
       lastEventId: lastEventId || undefined,

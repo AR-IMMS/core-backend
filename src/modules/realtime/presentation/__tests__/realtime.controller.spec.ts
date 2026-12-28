@@ -25,10 +25,9 @@ describe('RealtimeController & RealtimeEventBusService', () => {
   it('rejects subscribing to topics without required permission', () => {
     const controller = new RealtimeController(new RealtimeEventBusService());
     expect(() =>
-      controller.stream(
-        principal(['incident:read']),
-        'incidents,fleet.deployments',
-      ),
+      controller.stream(principal(['incident:read']), {
+        topics: 'incidents,fleet.deployments',
+      }),
     ).toThrow(ForbiddenException);
   });
 
@@ -59,7 +58,7 @@ describe('RealtimeController & RealtimeEventBusService', () => {
     const controller = new RealtimeController(bus);
     const messages = await firstValueFrom(
       controller
-        .stream(principal(['incident:read']), 'incidents', undefined, '1')
+        .stream(principal(['incident:read']), { topics: 'incidents' }, '1')
         .pipe(take(1), toArray()),
     );
     expect(messages).toHaveLength(1);
