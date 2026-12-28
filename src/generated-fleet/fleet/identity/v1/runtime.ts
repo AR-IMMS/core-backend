@@ -38,6 +38,25 @@ export interface GetAgentRuntimeRequest {
   agentId: string;
 }
 
+export interface DetectedStackInfo {
+  stack: string;
+  supported: boolean;
+  source: string;
+  confidence: string;
+  name: string;
+  image: string;
+  containerName: string;
+  endpointHint: string;
+  ports: number[];
+}
+
+export interface RecommendedTemplateRef {
+  templateId: string;
+  name: string;
+  stack: string;
+  signal: string;
+}
+
 export interface GetAgentRuntimeResponse {
   agentId: string;
   live: boolean;
@@ -56,6 +75,10 @@ export interface GetAgentRuntimeResponse {
   primaryIp: string;
   ipAddresses: string[];
   hostname: string;
+  dockerAccess: string;
+  detectedStacks: DetectedStackInfo[];
+  discoveryScannedAt?: Date | undefined;
+  recommendedTemplates: RecommendedTemplateRef[];
 }
 
 export interface GetAgentRuntimeResponse_HostTagsEntry {
@@ -368,6 +391,355 @@ export const GetAgentRuntimeRequest: MessageFns<GetAgentRuntimeRequest> = {
   },
 };
 
+function createBaseDetectedStackInfo(): DetectedStackInfo {
+  return {
+    stack: '',
+    supported: false,
+    source: '',
+    confidence: '',
+    name: '',
+    image: '',
+    containerName: '',
+    endpointHint: '',
+    ports: [],
+  };
+}
+
+export const DetectedStackInfo: MessageFns<DetectedStackInfo> = {
+  encode(
+    message: DetectedStackInfo,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.stack !== '') {
+      writer.uint32(10).string(message.stack);
+    }
+    if (message.supported !== false) {
+      writer.uint32(16).bool(message.supported);
+    }
+    if (message.source !== '') {
+      writer.uint32(26).string(message.source);
+    }
+    if (message.confidence !== '') {
+      writer.uint32(34).string(message.confidence);
+    }
+    if (message.name !== '') {
+      writer.uint32(42).string(message.name);
+    }
+    if (message.image !== '') {
+      writer.uint32(50).string(message.image);
+    }
+    if (message.containerName !== '') {
+      writer.uint32(58).string(message.containerName);
+    }
+    if (message.endpointHint !== '') {
+      writer.uint32(66).string(message.endpointHint);
+    }
+    writer.uint32(74).fork();
+    for (const v of message.ports) {
+      writer.int32(v);
+    }
+    writer.join();
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DetectedStackInfo {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseDetectedStackInfo();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.stack = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.supported = reader.bool();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.source = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.confidence = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.image = reader.string();
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.containerName = reader.string();
+          continue;
+        }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.endpointHint = reader.string();
+          continue;
+        }
+        case 9: {
+          if (tag === 72) {
+            message.ports.push(reader.int32());
+
+            continue;
+          }
+
+          if (tag === 74) {
+            const end2 = reader.uint32() + reader.pos;
+            while (reader.pos < end2) {
+              message.ports.push(reader.int32());
+            }
+
+            continue;
+          }
+
+          break;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): DetectedStackInfo {
+    return {
+      stack: isSet(object.stack) ? globalThis.String(object.stack) : '',
+      supported: isSet(object.supported)
+        ? globalThis.Boolean(object.supported)
+        : false,
+      source: isSet(object.source) ? globalThis.String(object.source) : '',
+      confidence: isSet(object.confidence)
+        ? globalThis.String(object.confidence)
+        : '',
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
+      image: isSet(object.image) ? globalThis.String(object.image) : '',
+      containerName: isSet(object.containerName)
+        ? globalThis.String(object.containerName)
+        : '',
+      endpointHint: isSet(object.endpointHint)
+        ? globalThis.String(object.endpointHint)
+        : '',
+      ports: globalThis.Array.isArray(object?.ports)
+        ? object.ports.map((e: any) => globalThis.Number(e))
+        : [],
+    };
+  },
+
+  toJSON(message: DetectedStackInfo): unknown {
+    const obj: any = {};
+    if (message.stack !== '') {
+      obj.stack = message.stack;
+    }
+    if (message.supported !== false) {
+      obj.supported = message.supported;
+    }
+    if (message.source !== '') {
+      obj.source = message.source;
+    }
+    if (message.confidence !== '') {
+      obj.confidence = message.confidence;
+    }
+    if (message.name !== '') {
+      obj.name = message.name;
+    }
+    if (message.image !== '') {
+      obj.image = message.image;
+    }
+    if (message.containerName !== '') {
+      obj.containerName = message.containerName;
+    }
+    if (message.endpointHint !== '') {
+      obj.endpointHint = message.endpointHint;
+    }
+    if (message.ports?.length) {
+      obj.ports = message.ports.map((e) => Math.round(e));
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DetectedStackInfo>, I>>(
+    base?: I,
+  ): DetectedStackInfo {
+    return DetectedStackInfo.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DetectedStackInfo>, I>>(
+    object: I,
+  ): DetectedStackInfo {
+    const message = createBaseDetectedStackInfo();
+    message.stack = object.stack ?? '';
+    message.supported = object.supported ?? false;
+    message.source = object.source ?? '';
+    message.confidence = object.confidence ?? '';
+    message.name = object.name ?? '';
+    message.image = object.image ?? '';
+    message.containerName = object.containerName ?? '';
+    message.endpointHint = object.endpointHint ?? '';
+    message.ports = object.ports?.map((e) => e) || [];
+    return message;
+  },
+};
+
+function createBaseRecommendedTemplateRef(): RecommendedTemplateRef {
+  return { templateId: '', name: '', stack: '', signal: '' };
+}
+
+export const RecommendedTemplateRef: MessageFns<RecommendedTemplateRef> = {
+  encode(
+    message: RecommendedTemplateRef,
+    writer: BinaryWriter = new BinaryWriter(),
+  ): BinaryWriter {
+    if (message.templateId !== '') {
+      writer.uint32(10).string(message.templateId);
+    }
+    if (message.name !== '') {
+      writer.uint32(18).string(message.name);
+    }
+    if (message.stack !== '') {
+      writer.uint32(26).string(message.stack);
+    }
+    if (message.signal !== '') {
+      writer.uint32(34).string(message.signal);
+    }
+    return writer;
+  },
+
+  decode(
+    input: BinaryReader | Uint8Array,
+    length?: number,
+  ): RecommendedTemplateRef {
+    const reader =
+      input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseRecommendedTemplateRef();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.templateId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.stack = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.signal = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): RecommendedTemplateRef {
+    return {
+      templateId: isSet(object.templateId)
+        ? globalThis.String(object.templateId)
+        : '',
+      name: isSet(object.name) ? globalThis.String(object.name) : '',
+      stack: isSet(object.stack) ? globalThis.String(object.stack) : '',
+      signal: isSet(object.signal) ? globalThis.String(object.signal) : '',
+    };
+  },
+
+  toJSON(message: RecommendedTemplateRef): unknown {
+    const obj: any = {};
+    if (message.templateId !== '') {
+      obj.templateId = message.templateId;
+    }
+    if (message.name !== '') {
+      obj.name = message.name;
+    }
+    if (message.stack !== '') {
+      obj.stack = message.stack;
+    }
+    if (message.signal !== '') {
+      obj.signal = message.signal;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<RecommendedTemplateRef>, I>>(
+    base?: I,
+  ): RecommendedTemplateRef {
+    return RecommendedTemplateRef.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<RecommendedTemplateRef>, I>>(
+    object: I,
+  ): RecommendedTemplateRef {
+    const message = createBaseRecommendedTemplateRef();
+    message.templateId = object.templateId ?? '';
+    message.name = object.name ?? '';
+    message.stack = object.stack ?? '';
+    message.signal = object.signal ?? '';
+    return message;
+  },
+};
+
 function createBaseGetAgentRuntimeResponse(): GetAgentRuntimeResponse {
   return {
     agentId: '',
@@ -387,6 +759,10 @@ function createBaseGetAgentRuntimeResponse(): GetAgentRuntimeResponse {
     primaryIp: '',
     ipAddresses: [],
     hostname: '',
+    dockerAccess: '',
+    detectedStacks: [],
+    discoveryScannedAt: undefined,
+    recommendedTemplates: [],
   };
 }
 
@@ -451,6 +827,21 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
     }
     if (message.hostname !== '') {
       writer.uint32(138).string(message.hostname);
+    }
+    if (message.dockerAccess !== '') {
+      writer.uint32(146).string(message.dockerAccess);
+    }
+    for (const v of message.detectedStacks) {
+      DetectedStackInfo.encode(v!, writer.uint32(154).fork()).join();
+    }
+    if (message.discoveryScannedAt !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.discoveryScannedAt),
+        writer.uint32(162).fork(),
+      ).join();
+    }
+    for (const v of message.recommendedTemplates) {
+      RecommendedTemplateRef.encode(v!, writer.uint32(170).fork()).join();
     }
     return writer;
   },
@@ -611,6 +1002,44 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
           message.hostname = reader.string();
           continue;
         }
+        case 18: {
+          if (tag !== 146) {
+            break;
+          }
+
+          message.dockerAccess = reader.string();
+          continue;
+        }
+        case 19: {
+          if (tag !== 154) {
+            break;
+          }
+
+          message.detectedStacks.push(
+            DetectedStackInfo.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 20: {
+          if (tag !== 162) {
+            break;
+          }
+
+          message.discoveryScannedAt = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
+        case 21: {
+          if (tag !== 170) {
+            break;
+          }
+
+          message.recommendedTemplates.push(
+            RecommendedTemplateRef.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -669,6 +1098,22 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
       hostname: isSet(object.hostname)
         ? globalThis.String(object.hostname)
         : '',
+      dockerAccess: isSet(object.dockerAccess)
+        ? globalThis.String(object.dockerAccess)
+        : '',
+      detectedStacks: globalThis.Array.isArray(object?.detectedStacks)
+        ? object.detectedStacks.map((e: any) => DetectedStackInfo.fromJSON(e))
+        : [],
+      discoveryScannedAt: isSet(object.discoveryScannedAt)
+        ? fromJsonTimestamp(object.discoveryScannedAt)
+        : undefined,
+      recommendedTemplates: globalThis.Array.isArray(
+        object?.recommendedTemplates,
+      )
+        ? object.recommendedTemplates.map((e: any) =>
+            RecommendedTemplateRef.fromJSON(e),
+          )
+        : [],
     };
   },
 
@@ -733,6 +1178,22 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
     if (message.hostname !== '') {
       obj.hostname = message.hostname;
     }
+    if (message.dockerAccess !== '') {
+      obj.dockerAccess = message.dockerAccess;
+    }
+    if (message.detectedStacks?.length) {
+      obj.detectedStacks = message.detectedStacks.map((e) =>
+        DetectedStackInfo.toJSON(e),
+      );
+    }
+    if (message.discoveryScannedAt !== undefined) {
+      obj.discoveryScannedAt = message.discoveryScannedAt.toISOString();
+    }
+    if (message.recommendedTemplates?.length) {
+      obj.recommendedTemplates = message.recommendedTemplates.map((e) =>
+        RecommendedTemplateRef.toJSON(e),
+      );
+    }
     return obj;
   },
 
@@ -774,6 +1235,14 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
     message.primaryIp = object.primaryIp ?? '';
     message.ipAddresses = object.ipAddresses?.map((e) => e) || [];
     message.hostname = object.hostname ?? '';
+    message.dockerAccess = object.dockerAccess ?? '';
+    message.detectedStacks =
+      object.detectedStacks?.map((e) => DetectedStackInfo.fromPartial(e)) || [];
+    message.discoveryScannedAt = object.discoveryScannedAt ?? undefined;
+    message.recommendedTemplates =
+      object.recommendedTemplates?.map((e) =>
+        RecommendedTemplateRef.fromPartial(e),
+      ) || [];
     return message;
   },
 };
