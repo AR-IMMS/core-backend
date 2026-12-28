@@ -6,6 +6,8 @@ export const FLEET_SUBJECT_OTLP_CREDENTIAL_ROTATED =
   'fleet.otlp.credential_rotated';
 export const FLEET_SUBJECT_AGENT_HARDWARE_UPDATED =
   'fleet.agent.hardware_updated';
+export const FLEET_SUBJECT_DEPLOYMENT_UPDATED = 'fleet.deployment.updated';
+export const FLEET_SUBJECT_OPERATION_UPDATED = 'fleet.operation.updated';
 export const FLEET_SUBJECT_AUDIT_WILD = 'fleet.audit.>';
 
 export const FLEET_EVENTS_SUBJECTS = [
@@ -13,6 +15,8 @@ export const FLEET_EVENTS_SUBJECTS = [
   FLEET_SUBJECT_AGENT_REVOKED,
   FLEET_SUBJECT_OTLP_CREDENTIAL_ROTATED,
   FLEET_SUBJECT_AGENT_HARDWARE_UPDATED,
+  FLEET_SUBJECT_DEPLOYMENT_UPDATED,
+  FLEET_SUBJECT_OPERATION_UPDATED,
   FLEET_SUBJECT_AUDIT_WILD,
 ] as const;
 
@@ -26,3 +30,10 @@ export const INCIDENT_SUBJECT_FEEDBACK_SUBMITTED =
 export const INCIDENT_EVENTS_SUBJECTS = [
   INCIDENT_SUBJECT_FEEDBACK_SUBMITTED,
 ] as const;
+
+export const PLATFORM_REALTIME_STREAM = 'PLATFORM_REALTIME';
+export const REALTIME_SUBJECT_PREFIX = 'realtime.';
+export const REALTIME_SUBJECT_WILD = 'realtime.>';
+export const REALTIME_SUBJECTS = [REALTIME_SUBJECT_WILD] as const;
+export const REALTIME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const REALTIME_MAX_BYTES = 64 * 1024 * 1024;

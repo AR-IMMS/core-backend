@@ -7,14 +7,24 @@ export {
   FLEET_SUBJECT_AGENT_HARDWARE_UPDATED,
   FLEET_SUBJECT_AGENT_REVOKED,
   FLEET_SUBJECT_AUDIT_WILD,
+  FLEET_SUBJECT_DEPLOYMENT_UPDATED,
   FLEET_SUBJECT_ENROLLMENT_COMPLETED,
+  FLEET_SUBJECT_OPERATION_UPDATED,
+  FLEET_SUBJECT_OTLP_CREDENTIAL_ROTATED,
   INCIDENT_EVENTS_STREAM,
   INCIDENT_EVENTS_SUBJECTS,
   INCIDENT_SUBJECT_FEEDBACK_SUBMITTED,
+  PLATFORM_REALTIME_STREAM,
+  REALTIME_MAX_AGE_MS,
+  REALTIME_MAX_BYTES,
+  REALTIME_SUBJECT_PREFIX,
+  REALTIME_SUBJECT_WILD,
+  REALTIME_SUBJECTS,
 } from './nats.constants';
 export {
   NatsJetStreamService,
   type DurableConsumerOptions,
+  type OrderedConsumerSubscribeOptions,
 } from './nats-jetstream.service';
 export { NatsHealthProbe } from './nats-health.probe';
 export { PlatformNatsModule } from './platform-nats.module';
