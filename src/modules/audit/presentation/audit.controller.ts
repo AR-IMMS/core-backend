@@ -28,8 +28,12 @@ import {
   encodeAuditCursor,
   InvalidAuditCursorError,
 } from '../application/audit-cursor';
-import { auditEventListQuerySchema } from './audit-event-query.schema';
+import {
+  auditEventExportQuerySchema,
+  auditEventListQuerySchema,
+} from './audit-event-query.schema';
 import { RequirePermissions } from '@modules/iam';
+import { RawResponse } from '@platform/http/api';
 import { z, ZodError } from 'zod';
 
 const auditEventIdParamsSchema = z
@@ -39,6 +43,11 @@ const auditEventIdParamsSchema = z
 /** Declares the query schema metadata required by the strict global validation pipe. */
 class AuditEventListQueryRequestDto extends createZodDto(
   auditEventListQuerySchema,
+) {}
+
+/** Declares the streaming export query schema metadata for the strict global validation pipe. */
+class AuditEventExportQueryRequestDto extends createZodDto(
+  auditEventExportQuerySchema,
 ) {}
 
 /** Declares the path schema metadata required by the strict global validation pipe. */
@@ -109,7 +118,11 @@ export class AuditController {
           message: 'Supported export formats are ndjson and cef.',
         });
       }
-      if (fmt === 'ndjson') {
+      const isNdjson = fmt === 'ndjson';
+      const formatted = isNdjson
+        ? formatAuditRecordsAsNdjson(page.items)
+        : formatAuditRecordsAsCef(page.items);
+      if (isNdjson) {
         response?.setHeader(
           'Content-Type',
           'application/x-ndjson; charset=utf-8',
@@ -118,19 +131,97 @@ export class AuditController {
           'Content-Disposition',
           'attachment; filename="audit-events.ndjson"',
         );
-        return formatAuditRecordsAsNdjson(page.items);
+      } else {
+        response?.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        response?.setHeader(
+          'Content-Disposition',
+          'attachment; filename="audit-events.cef"',
+        );
       }
-      response?.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      response?.setHeader(
-        'Content-Disposition',
-        'attachment; filename="audit-events.cef"',
-      );
-      return formatAuditRecordsAsCef(page.items);
+      if (response && typeof response.send === 'function') {
+        response.send(formatted);
+        return;
+      }
+      return formatted;
     }
     return createPaginatedResult(page.items.map(serializeAuditRecord), {
       type: 'cursor',
       next_cursor: page.nextCursor ? encodeAuditCursor(page.nextCursor) : null,
     });
+  }
+
+  @Get('export')
+  @RawResponse()
+  async exportStream(
+    @Query() rawQuery: AuditEventExportQueryRequestDto,
+    @Res() response: Response,
+  ): Promise<void> {
+    let query;
+    try {
+      query = auditEventExportQuerySchema.parse(rawQuery);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        throw new BadRequestException({
+          message: 'Invalid audit export query',
+        });
+      }
+      throw error;
+    }
+    const isNdjson = query.format === 'ndjson';
+    response.setHeader(
+      'Content-Type',
+      isNdjson
+        ? 'application/x-ndjson; charset=utf-8'
+        : 'text/plain; charset=utf-8',
+    );
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="audit-events.${query.format}"`,
+    );
+    response.setHeader('Cache-Control', 'no-store');
+
+    const filters = {
+      occurredFrom: query.occurred_from
+        ? new Date(query.occurred_from)
+        : undefined,
+      occurredTo: query.occurred_to ? new Date(query.occurred_to) : undefined,
+      actorId: query.actor_id,
+      agentId: query.agent_id,
+      action: query.action,
+      resourceType: query.resource_type,
+      resourceId: query.resource_id,
+      requestId: query.request_id,
+    };
+
+    let cursor: ReturnType<typeof decodeAuditCursor> | undefined;
+    let exported = 0;
+    while (exported < query.max_records) {
+      const remaining = query.max_records - exported;
+      const page = await this.listEvents.execute({
+        pageSize: Math.min(100, remaining),
+        cursor,
+        filters,
+      });
+      if (page.items.length === 0) {
+        break;
+      }
+      const slice =
+        page.items.length > remaining
+          ? page.items.slice(0, remaining)
+          : page.items;
+      const chunk = isNdjson
+        ? formatAuditRecordsAsNdjson(slice)
+        : formatAuditRecordsAsCef(slice);
+      if (chunk.length > 0) {
+        response.write(`${chunk}\n`);
+      }
+      exported += slice.length;
+      if (!page.nextCursor || exported >= query.max_records) {
+        break;
+      }
+      cursor = page.nextCursor;
+    }
+    response.end();
   }
 
   @Get(':event_id')

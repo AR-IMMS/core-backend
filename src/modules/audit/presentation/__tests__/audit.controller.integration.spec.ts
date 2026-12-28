@@ -1,8 +1,11 @@
 import { Test } from '@nestjs/testing';
-import { Reflector } from '@nestjs/core';
+import { APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
 import type { Server } from 'node:http';
+import { ClsService } from 'nestjs-cls';
+import { getLoggerToken } from 'nestjs-pino';
 import request from 'supertest';
+import { ApiResponseInterceptor } from '@platform/http/api/api-response.interceptor';
 import { CoreZodValidationPipe } from '@platform/http/validation/zod-validation.pipe';
 
 import type { AuditEventPage, AuditRecordView } from '../../domain/audit-query';
@@ -63,6 +66,21 @@ describe('AuditController read integration', () => {
       controllers: [AuditController],
       providers: [
         {
+          provide: APP_INTERCEPTOR,
+          useClass: ApiResponseInterceptor,
+        },
+        {
+          provide: ClsService,
+          useValue: { getId: () => 'req-audit-test' },
+        },
+        {
+          provide: getLoggerToken(ApiResponseInterceptor.name),
+          useValue: {
+            logger: { isLevelEnabled: () => false },
+            debug: jest.fn(),
+          },
+        },
+        {
           provide: ListAuditEventsUseCase,
           useValue: { execute: listExecute },
         },
@@ -119,14 +137,16 @@ describe('AuditController read integration', () => {
 
   /** It returns v1 scalar and v2 permission-array values with event versions intact. */
   test('lists v1 and v2 audit records without coercing changes', async () => {
-    const response = await get('/api/v1/audit/events');
-    expect(response.body.items).toHaveLength(2);
-    expect(response.body.items[0]).toMatchObject({
+    const response = await get<Array<Record<string, unknown>>>(
+      '/api/v1/audit/events',
+    );
+    expect(response.body.data).toHaveLength(2);
+    expect(response.body.data[0]).toMatchObject({
       event_id: 'v1-event',
       event_schema_version: 1,
       changes: [{ field: 'display_name', before: 'Old', after: 'New' }],
     });
-    expect(response.body.items[1]).toMatchObject({
+    expect(response.body.data[1]).toMatchObject({
       event_id: 'v2-event',
       event_schema_version: 2,
       changes: [
@@ -141,8 +161,65 @@ describe('AuditController read integration', () => {
 
   /** It returns the requested v2 record through the single-event response envelope. */
   test('reads a single v2 event and preserves arrays', async () => {
-    const response = await get('/api/v1/audit/events/v2-event');
-    expect(response.body.changes[0].after).toEqual(['user:read', 'audit:read']);
+    const response = await get<{ changes: Array<{ after: unknown }> }>(
+      '/api/v1/audit/events/v2-event',
+    );
+    expect(response.body.data.changes[0].after).toEqual([
+      'user:read',
+      'audit:read',
+    ]);
+  });
+
+  /** It exports raw NDJSON and CEF without wrapping them in the JSON response envelope. */
+  test('returns raw NDJSON and CEF when export query parameter is used', async () => {
+    const ndjsonRes = await getRaw('/api/v1/audit/events?export=ndjson');
+    expect(ndjsonRes.status).toBe(200);
+    expect(ndjsonRes.headers['content-type']).toContain('application/x-ndjson');
+    const lines = ndjsonRes.text.trim().split('\n');
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
+      event_id: 'v1-event',
+    });
+
+    const cefRes = await getRaw('/api/v1/audit/events?export=cef');
+    expect(cefRes.status).toBe(200);
+    expect(cefRes.headers['content-type']).toContain('text/plain');
+    expect(cefRes.text.startsWith('CEF:0|')).toBe(true);
+    expect(cefRes.text).not.toContain('"meta":');
+  });
+
+  /** It streams audit records across multiple cursor pages beyond the 100-row list limit. */
+  test('streams multi-page NDJSON export from /audit/events/export', async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => ({
+      ...events[0],
+      eventId: `evt-${i}`,
+    }));
+    const page2 = Array.from({ length: 5 }, (_, i) => ({
+      ...events[1],
+      eventId: `evt-${100 + i}`,
+    }));
+    listExecute
+      .mockResolvedValueOnce({
+        items: page1,
+        nextCursor: {
+          occurredAt: new Date('2026-10-10T00:00:00.000Z'),
+          eventId: 'evt-99',
+        },
+      })
+      .mockResolvedValueOnce({
+        items: page2,
+        nextCursor: null,
+      });
+
+    const res = await getRaw('/api/v1/audit/events/export?format=ndjson');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/x-ndjson');
+    const lines = res.text.trim().split('\n');
+    expect(lines).toHaveLength(105);
+    expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({ event_id: 'evt-0' });
+    expect(JSON.parse(lines[104] ?? '{}')).toMatchObject({
+      event_id: 'evt-104',
+    });
   });
 
   /** It forwards canonical agent_id queries and rejects non-canonical UUIDs. */
@@ -170,15 +247,31 @@ describe('AuditController read integration', () => {
     expect(response.status).toBe(403);
   });
 
-  function get(
+  function get<T = unknown>(
     path: string,
     token: string | null = 'authorized',
   ): Promise<{
     status: number;
-    body: {
-      items: Array<Record<string, unknown>>;
-      changes: Array<{ after: unknown }>;
-    };
+    body: { data: T };
+  }> {
+    let testRequest = request(app.getHttpServer() as Server).get(path);
+    if (token)
+      testRequest = testRequest.set('Authorization', `Bearer ${token}`);
+    return new Promise((resolve, reject) => {
+      testRequest.end((error, response) => {
+        if (error) reject(new Error(String(error)));
+        else resolve(response);
+      });
+    });
+  }
+
+  function getRaw(
+    path: string,
+    token: string | null = 'authorized',
+  ): Promise<{
+    status: number;
+    headers: Record<string, string | string[] | undefined>;
+    text: string;
   }> {
     let testRequest = request(app.getHttpServer() as Server).get(path);
     if (token)
