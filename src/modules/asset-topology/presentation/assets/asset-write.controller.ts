@@ -36,7 +36,10 @@ import { RetireAssetUseCase } from '../../application/assets/retire-asset.use-ca
 import { UnretireAssetUseCase } from '../../application/assets/unretire-asset.use-case';
 import { AssetRetirementConflictError } from '../../application/assets/asset-retirement.errors';
 import { GetAssetUseCase } from '../../application/assets/asset-query.use-case';
-import { ChangeAssetMaintenanceStateUseCase } from '../../application/assets/asset-maintenance-state.use-case';
+import {
+  AssetMaintenanceLockedConflictError,
+  ChangeAssetMaintenanceStateUseCase,
+} from '../../application/assets/asset-maintenance-state.use-case';
 import { RequirePermissions } from '@modules/iam';
 import {
   AssetParamsDto,
@@ -305,6 +308,8 @@ export class AssetWriteController {
       if (error instanceof AssetReferenceNotFoundError)
         throw new NotFoundException(error.message);
       if (error instanceof AssetRetirementConflictError)
+        throw new ConflictException(error.message);
+      if (error instanceof AssetMaintenanceLockedConflictError)
         throw new ConflictException(error.message);
       if (error instanceof AssetPurgeConflictError)
         throw new ConflictException({

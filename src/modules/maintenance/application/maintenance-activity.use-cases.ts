@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
@@ -36,8 +37,14 @@ import {
   type MaintenanceStepRecord,
 } from '../domain/maintenance-activity';
 import {
+  MAINTENANCE_TICKET_ACCESS_PORT,
+  type MaintenanceTicketAccessPort,
+} from '../contracts/maintenance-ticket-access.port';
+import {
   MaintenanceIdempotencyConflictError,
   MaintenanceNotFoundError,
+  MaintenanceTicketAccessDeniedError,
+  MaintenanceTicketNotFoundError,
   MaintenanceValidationError,
 } from '../domain/maintenance.errors';
 import { serializeMaintenanceActivity } from './maintenance-serializer';
@@ -55,6 +62,7 @@ import {
 export interface MaintenanceActor {
   readonly type: string;
   readonly id: string;
+  readonly role?: string;
   readonly context?: {
     readonly request_id?: string;
     readonly trace_id?: string;
@@ -107,7 +115,51 @@ export class MaintenanceActivityUseCases {
     private readonly now: () => Date = () => new Date(),
     @Inject(MAINTENANCE_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
+    @Optional()
+    @Inject(MAINTENANCE_TICKET_ACCESS_PORT)
+    private readonly directTicketAccess?: MaintenanceTicketAccessPort,
+    @Optional()
+    private readonly moduleRef?: ModuleRef,
   ) {}
+
+  private getTicketAccess(): MaintenanceTicketAccessPort | undefined {
+    if (this.directTicketAccess) {
+      return this.directTicketAccess;
+    }
+    if (!this.moduleRef) {
+      return undefined;
+    }
+    try {
+      return this.moduleRef.get<MaintenanceTicketAccessPort>(
+        MAINTENANCE_TICKET_ACCESS_PORT,
+        { strict: false },
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async verifyExecutionAccess(
+    current: MaintenanceActivityRecord,
+    actor: MaintenanceActor,
+  ): Promise<boolean> {
+    const ticketAccess = this.getTicketAccess();
+    if (ticketAccess && actor.role === 'TECHNICIAN') {
+      const check = await ticketAccess.verifyTicketAccess(
+        actor.id,
+        current.ticketId,
+      );
+      if (check.status !== 'allowed') {
+        throw new MaintenanceTicketAccessDeniedError(current.ticketId);
+      }
+    }
+    return Boolean(
+      actor.role &&
+      actor.role !== 'TECHNICIAN' &&
+      current.assignedTo &&
+      current.assignedTo !== actor.id,
+    );
+  }
 
   list(filter: ListMaintenanceFilter): Promise<ListMaintenancePage> {
     return this.store.list(filter);
@@ -131,6 +183,24 @@ export class MaintenanceActivityUseCases {
       throw new MaintenanceValidationError(
         'requires_asset_lock=true requires at least one asset_id',
       );
+    }
+
+    let resolvedAssignedTo = input.assigned_to ?? null;
+    const ticketAccess = this.getTicketAccess();
+    if (ticketAccess) {
+      const access = await ticketAccess.verifyTicketAccess(
+        actor.id,
+        input.ticket_id,
+      );
+      if (access.status !== 'allowed') {
+        if (access.status === 'not_found') {
+          throw new MaintenanceTicketNotFoundError(input.ticket_id);
+        }
+        throw new MaintenanceTicketAccessDeniedError(input.ticket_id);
+      }
+      if (resolvedAssignedTo === null) {
+        resolvedAssignedTo = access.assignedToUserId ?? null;
+      }
     }
 
     return this.runIdempotentOperation(
@@ -166,7 +236,7 @@ export class MaintenanceActivityUseCases {
           outcomeNote: null,
           abortReason: null,
           cancelReason: null,
-          assignedTo: input.assigned_to ?? null,
+          assignedTo: resolvedAssignedTo,
           createdBy: actor.id,
           startedBy: null,
           completedBy: null,
@@ -250,6 +320,7 @@ export class MaintenanceActivityUseCases {
 
     const { previous, saved } = await this.unitOfWork.run(async (context) => {
       const current = await this.requireActivity(activityId, context);
+      const assigneeOverride = await this.verifyExecutionAccess(current, actor);
       const currentNow = this.now();
       const next = startMaintenanceActivity(current, actor.id, currentNow);
       const persisted = await this.store.save(next, context);
@@ -269,6 +340,9 @@ export class MaintenanceActivityUseCases {
               field: 'requires_asset_lock',
               after: persisted.requiresAssetLock,
             },
+            ...(assigneeOverride
+              ? [{ field: 'assignee_override', after: true }]
+              : []),
           ],
           currentNow,
         ),
@@ -323,6 +397,7 @@ export class MaintenanceActivityUseCases {
   ): Promise<SerializedActivity> {
     return this.unitOfWork.run(async (context) => {
       const current = await this.requireActivity(activityId, context);
+      const assigneeOverride = await this.verifyExecutionAccess(current, actor);
       const currentNow = this.now();
       const next = recordMaintenanceStep(
         current,
@@ -342,6 +417,9 @@ export class MaintenanceActivityUseCases {
           [
             { field: 'step_id', after: stepId },
             { field: 'step_status', after: status },
+            ...(assigneeOverride
+              ? [{ field: 'assignee_override', after: true }]
+              : []),
           ],
           currentNow,
         ),
@@ -378,6 +456,10 @@ export class MaintenanceActivityUseCases {
     const { saved, assetIdsToUnlock } = await this.unitOfWork.run(
       async (context) => {
         const current = await this.requireActivity(activityId, context);
+        const assigneeOverride = await this.verifyExecutionAccess(
+          current,
+          actor,
+        );
         const currentNow = this.now();
         const next = completeMaintenanceActivity(
           current,
@@ -415,6 +497,9 @@ export class MaintenanceActivityUseCases {
                 after: persisted.status,
               },
               { field: 'outcome', after: outcome },
+              ...(assigneeOverride
+                ? [{ field: 'assignee_override', after: true }]
+                : []),
             ],
             currentNow,
           ),

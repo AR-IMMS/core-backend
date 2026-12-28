@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
 import {
+  MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
   MAINTENANCE_TICKET_LINKS_PORT,
   MAINTENANCE_WINDOW_QUERIES_PORT,
 } from './contracts';
@@ -65,6 +66,10 @@ import { MaintenanceController } from './presentation/maintenance.controller';
       provide: MAINTENANCE_WINDOW_QUERIES_PORT,
       useExisting: MongoMaintenanceWindowStore,
     },
+    {
+      provide: MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
+      useExisting: MongoMaintenanceStore,
+    },
     { provide: MAINTENANCE_CLOCK, useValue: () => new Date() },
     { provide: MAINTENANCE_ID_GENERATOR, useValue: randomUUID },
     MaintenanceActivityUseCases,
@@ -75,6 +80,10 @@ import { MaintenanceController } from './presentation/maintenance.controller';
       useExisting: MaintenanceTicketLinksAdapter,
     },
   ],
-  exports: [MAINTENANCE_TICKET_LINKS_PORT, MAINTENANCE_WINDOW_QUERIES_PORT],
+  exports: [
+    MAINTENANCE_TICKET_LINKS_PORT,
+    MAINTENANCE_WINDOW_QUERIES_PORT,
+    MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
+  ],
 })
 export class MaintenanceModule {}

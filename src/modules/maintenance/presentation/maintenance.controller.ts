@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -43,6 +44,8 @@ import {
   MaintenanceNotFoundError,
   MaintenanceStateConflictError,
   MaintenanceStepNotFoundError,
+  MaintenanceTicketAccessDeniedError,
+  MaintenanceTicketNotFoundError,
   MaintenanceValidationError,
 } from '../domain/maintenance.errors';
 import {
@@ -379,6 +382,7 @@ export class MaintenanceController {
     return {
       type: 'user',
       id: principal.userId,
+      role: principal.role,
       context: requestId ? { request_id: requestId } : undefined,
     };
   }
@@ -387,9 +391,13 @@ export class MaintenanceController {
 function mapDomainError(error: unknown): unknown {
   if (
     error instanceof MaintenanceNotFoundError ||
-    error instanceof MaintenanceStepNotFoundError
+    error instanceof MaintenanceStepNotFoundError ||
+    error instanceof MaintenanceTicketNotFoundError
   ) {
     return new NotFoundException({ message: error.message });
+  }
+  if (error instanceof MaintenanceTicketAccessDeniedError) {
+    return new ForbiddenException({ message: error.message });
   }
   if (
     error instanceof MaintenanceStateConflictError ||

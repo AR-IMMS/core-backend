@@ -188,6 +188,18 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
     return this.model.countDocuments(filter, options).exec();
   }
 
+  async hasActiveLockingActivity(
+    assetId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<boolean> {
+    const count = await this.countOtherInProgressLockingActivities(
+      assetId,
+      '',
+      context,
+    );
+    return count > 0;
+  }
+
   async findIdempotency(
     key: string,
     context?: UnitOfWorkContext,

@@ -5,15 +5,21 @@ import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
 import type { MaintenanceActivityRecord } from '../../domain/maintenance-activity';
 import {
   MaintenanceIdempotencyConflictError,
+  MaintenanceTicketAccessDeniedError,
+  MaintenanceTicketNotFoundError,
   MaintenanceValidationError,
 } from '../../domain/maintenance.errors';
+import type { MaintenanceTicketAccessPort } from '../../contracts/maintenance-ticket-access.port';
 import { MaintenanceActivityUseCases } from '../maintenance-activity.use-cases';
 import type {
   MaintenanceIdempotencyRecord,
   MaintenanceStorePort,
 } from '../maintenance-store.port';
 
-function makeHarness(otherLockingCount = 0) {
+function makeHarness(
+  otherLockingCount = 0,
+  ticketAccess?: MaintenanceTicketAccessPort,
+) {
   let stored: MaintenanceActivityRecord | null = null;
   const idem = new Map<string, MaintenanceIdempotencyRecord>();
   const store: jest.Mocked<MaintenanceStorePort> = {
@@ -59,6 +65,7 @@ function makeHarness(otherLockingCount = 0) {
     outbox,
     () => new Date('2026-12-21T01:00:00Z'),
     () => `id-${++idSeq}`,
+    ticketAccess,
   );
   return { useCases, store, assetMaintenance, incidentLifecycle, outbox };
 }
@@ -292,5 +299,86 @@ describe('MaintenanceActivityUseCases', () => {
         'idem-maint-1',
       ),
     ).rejects.toThrow(MaintenanceIdempotencyConflictError);
+  });
+
+  it('enforces BR-01 ticket verification on create and defaults assigned_to', async () => {
+    const verifyTicketAccess = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 'not_found' })
+      .mockResolvedValueOnce({ status: 'denied' })
+      .mockResolvedValueOnce({
+        status: 'allowed',
+        assignedToUserId: 'tech-assigned',
+      });
+    const h = makeHarness(0, { verifyTicketAccess });
+
+    await expect(
+      h.useCases.create(
+        { ticket_id: 404, title: 'Missing ticket', asset_ids: [] },
+        { type: 'user', id: 'op-1', role: 'OPERATOR' },
+      ),
+    ).rejects.toThrow(MaintenanceTicketNotFoundError);
+
+    await expect(
+      h.useCases.create(
+        { ticket_id: 403, title: 'Denied ticket', asset_ids: [] },
+        { type: 'user', id: 'tech-other', role: 'TECHNICIAN' },
+      ),
+    ).rejects.toThrow(MaintenanceTicketAccessDeniedError);
+
+    const created = await h.useCases.create(
+      { ticket_id: 100, title: 'Valid ticket', asset_ids: ['asset-1'] },
+      { type: 'user', id: 'op-1', role: 'OPERATOR' },
+    );
+    expect(created.assigned_to).toBe('tech-assigned');
+  });
+
+  it('enforces BR-02 technician access and audits operator assignee override', async () => {
+    const verifyTicketAccess = jest
+      .fn()
+      .mockResolvedValueOnce({
+        status: 'allowed',
+        assignedToUserId: 'tech-assigned',
+      })
+      .mockResolvedValueOnce({ status: 'denied' });
+    const h = makeHarness(0, { verifyTicketAccess });
+
+    const created = await h.useCases.create(
+      {
+        ticket_id: 200,
+        title: 'Assignee check',
+        asset_ids: ['asset-1'],
+        steps: [{ step_id: 's1', title: 'Check PSU' }],
+      },
+      { type: 'user', id: 'op-1', role: 'OPERATOR' },
+    );
+
+    await expect(
+      h.useCases.start(created.activity_id, {
+        type: 'user',
+        id: 'tech-other',
+        role: 'TECHNICIAN',
+      }),
+    ).rejects.toThrow(MaintenanceTicketAccessDeniedError);
+
+    const started = await h.useCases.start(created.activity_id, {
+      type: 'user',
+      id: 'op-override',
+      role: 'OPERATOR',
+    });
+    expect(started.status).toBe('IN_PROGRESS');
+
+    const startAuditCall = h.outbox.append.mock.calls.find(
+      (call) =>
+        (call[0] as { payload?: { action?: string } }).payload?.action ===
+        'maintenance.activity.started',
+    );
+    expect(
+      (
+        startAuditCall?.[0] as {
+          payload: { changes: Array<{ field: string; after?: unknown }> };
+        }
+      ).payload.changes,
+    ).toContainEqual({ field: 'assignee_override', after: true });
   });
 });
