@@ -1,5 +1,9 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  SECRET_PROVIDER_PORT,
+  type SecretProviderPort,
+} from '@platform/secrets';
 import type { NotificationChannel } from '../../domain/notification-channel';
 import {
   NotificationDeliveryError,
@@ -20,10 +24,15 @@ export class TelegramNotificationAdapter implements NotificationChannelAdapter {
     @Optional()
     @Inject(TELEGRAM_FETCH_FN)
     private readonly fetchFn: TelegramFetchFn = fetch,
+    @Optional()
+    @Inject(SECRET_PROVIDER_PORT)
+    private readonly secrets?: SecretProviderPort,
   ) {}
 
   private get botToken(): string | undefined {
-    const token = this.config?.get<string>('TELEGRAM_BOT_TOKEN')?.trim();
+    const token =
+      this.secrets?.getSecret('TELEGRAM_BOT_TOKEN') ??
+      this.config?.get<string>('TELEGRAM_BOT_TOKEN')?.trim();
     return token || undefined;
   }
 

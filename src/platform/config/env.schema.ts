@@ -25,6 +25,10 @@ export const envSchema = z
       .default('info'),
 
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+    SECRET_PROVIDER_DRIVER: z.enum(['env', 'vault']).default('env'),
+    SECRET_FILES_DIR: optionalNonEmpty(z.string().trim().min(1)),
+    TELEGRAM_BOT_TOKEN: optionalNonEmpty(z.string().trim().min(1)),
+    TELEGRAM_API_BASE_URL: optionalNonEmpty(z.string().trim().url()),
     MONITORING_GRAFANA_WEBHOOK_TOKEN: z.string().trim().min(16).optional(),
     MONITORING_SRE_AGENT_TOKEN: z.string().trim().min(16).optional(),
     INCIDENT_AUTO_INVESTIGATION_ENABLED: z

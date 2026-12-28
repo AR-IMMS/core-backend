@@ -23,6 +23,7 @@ import { FleetRevocationOutboxConsumer } from '@modules/agent-management/applica
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';
 import { IamModule } from '@modules/iam/iam.module';
 import { PlatformConfigModule } from '@platform/config';
+import { PlatformSecretsModule } from '@platform/secrets';
 import { DatabaseModule } from '@platform/database';
 import { PlatformEventsModule } from '@platform/events';
 import { HealthModule } from '@platform/health';
@@ -40,6 +41,7 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
 @Module({
   imports: [
     PlatformConfigModule,
+    PlatformSecretsModule,
     ConditionalModule.registerWhen(
       TicketModule,
       (env) => env.TICKET_API_ENABLED === 'true',
