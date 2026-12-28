@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NotificationChannel } from '../../domain/notification-channel';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../application/ports/notification-channel-adapter.port';
 
 export type TelegramFetchFn = typeof fetch;
+export const TELEGRAM_FETCH_FN = Symbol('TELEGRAM_FETCH_FN');
 
 @Injectable()
 export class TelegramNotificationAdapter implements NotificationChannelAdapter {
@@ -16,6 +17,8 @@ export class TelegramNotificationAdapter implements NotificationChannelAdapter {
 
   constructor(
     @Optional() private readonly config?: ConfigService,
+    @Optional()
+    @Inject(TELEGRAM_FETCH_FN)
     private readonly fetchFn: TelegramFetchFn = fetch,
   ) {}
 
