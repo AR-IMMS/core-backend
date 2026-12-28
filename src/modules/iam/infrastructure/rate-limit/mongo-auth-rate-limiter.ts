@@ -30,7 +30,7 @@ export class MongoAuthRateLimiter implements AuthRateLimiterPort {
           $inc: { count: 1 },
           $setOnInsert: { expiresAt },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       )
       .lean<IamAuthRateLimitEntry>()
       .exec();

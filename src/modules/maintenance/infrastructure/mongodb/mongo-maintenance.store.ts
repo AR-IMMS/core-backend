@@ -46,7 +46,7 @@ interface MaintenanceModel {
     update: Record<string, unknown>,
     options: {
       readonly upsert?: boolean;
-      readonly new?: boolean;
+      readonly returnDocument?: 'after' | 'before';
       readonly session?: ClientSession;
     },
   ): MongoQuery<MaintenanceActivityEntry | null>;
@@ -123,7 +123,7 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
           },
           $inc: { auditSequence: 1 },
         },
-        { upsert: true, new: true, session },
+        { upsert: true, returnDocument: 'after', session },
       )
       .lean()
       .exec();
