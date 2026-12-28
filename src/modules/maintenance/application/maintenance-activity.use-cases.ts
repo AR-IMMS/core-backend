@@ -3,8 +3,10 @@ import { ModuleRef } from '@nestjs/core';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
+  ASSET_TOPOLOGY_QR_RESOLVER_PORT,
   type AssetId,
   type AssetTopologyMaintenanceCommands,
+  type AssetTopologyQrResolverPort,
 } from '@modules/asset-topology';
 import {
   INCIDENT_LIFECYCLE_COMMANDS_PORT,
@@ -28,7 +30,13 @@ import {
   type MaintenanceStepStatus,
 } from '../contracts/v1/maintenance-activity.v1';
 import {
+  REALTIME_EVENT_PUBLISHER_PORT,
+  type PlatformRealtimePublisherPort,
+} from '@platform/realtime';
+import {
   abortMaintenanceActivity,
+  appendMaintenanceEvidenceRef,
+  appendMaintenanceQrVerification,
   cancelMaintenanceActivity,
   completeMaintenanceActivity,
   recordMaintenanceStep,
@@ -120,6 +128,12 @@ export class MaintenanceActivityUseCases {
     private readonly directTicketAccess?: MaintenanceTicketAccessPort,
     @Optional()
     private readonly moduleRef?: ModuleRef,
+    @Optional()
+    @Inject(REALTIME_EVENT_PUBLISHER_PORT)
+    private readonly realtime?: PlatformRealtimePublisherPort,
+    @Optional()
+    @Inject(ASSET_TOPOLOGY_QR_RESOLVER_PORT)
+    private readonly qrResolver?: AssetTopologyQrResolverPort,
   ) {}
 
   private getTicketAccess(): MaintenanceTicketAccessPort | undefined {
@@ -203,7 +217,7 @@ export class MaintenanceActivityUseCases {
       }
     }
 
-    return this.runIdempotentOperation(
+    const created = await this.runIdempotentOperation(
       'create',
       idempotencyKey,
       input,
@@ -232,6 +246,8 @@ export class MaintenanceActivityUseCases {
           assetIds: uniqueAssetIds,
           requiresAssetLock: input.requires_asset_lock ?? false,
           steps,
+          qrVerifications: [],
+          evidenceRefs: [],
           outcome: null,
           outcomeNote: null,
           abortReason: null,
@@ -298,6 +314,8 @@ export class MaintenanceActivityUseCases {
         return serializeMaintenanceActivity(saved);
       },
     );
+    await this.emitRealtime('maintenance.activity.created', created);
+    return created;
   }
 
   async start(
@@ -385,6 +403,7 @@ export class MaintenanceActivityUseCases {
         ),
       );
     }
+    await this.emitRealtime('maintenance.activity.started', response);
     return response;
   }
 
@@ -395,7 +414,7 @@ export class MaintenanceActivityUseCases {
     note: string | null | undefined,
     actor: MaintenanceActor,
   ): Promise<SerializedActivity> {
-    return this.unitOfWork.run(async (context) => {
+    const response = await this.unitOfWork.run(async (context) => {
       const current = await this.requireActivity(activityId, context);
       const assigneeOverride = await this.verifyExecutionAccess(current, actor);
       const currentNow = this.now();
@@ -427,6 +446,11 @@ export class MaintenanceActivityUseCases {
       );
       return serializeMaintenanceActivity(saved);
     });
+    await this.emitRealtime('maintenance.activity.step_recorded', response, {
+      step_id: stepId,
+      step_status: status,
+    });
+    return response;
   }
 
   async complete(
@@ -533,7 +557,9 @@ export class MaintenanceActivityUseCases {
       );
     }
 
-    return serializeMaintenanceActivity(saved);
+    const response = serializeMaintenanceActivity(saved);
+    await this.emitRealtime('maintenance.activity.completed', response);
+    return response;
   }
 
   async abort(
@@ -542,7 +568,7 @@ export class MaintenanceActivityUseCases {
     actor: MaintenanceActor,
     idempotencyKey?: string,
   ): Promise<SerializedActivity> {
-    return this.runIdempotentOperation(
+    const response = await this.runIdempotentOperation(
       'abort',
       idempotencyKey,
       { activityId, reason },
@@ -568,6 +594,8 @@ export class MaintenanceActivityUseCases {
         return serializeMaintenanceActivity(saved);
       },
     );
+    await this.emitRealtime('maintenance.activity.aborted', response);
+    return response;
   }
 
   async cancel(
@@ -576,7 +604,7 @@ export class MaintenanceActivityUseCases {
     actor: MaintenanceActor,
     idempotencyKey?: string,
   ): Promise<SerializedActivity> {
-    return this.runIdempotentOperation(
+    const response = await this.runIdempotentOperation(
       'cancel',
       idempotencyKey,
       { activityId, reason },
@@ -602,6 +630,152 @@ export class MaintenanceActivityUseCases {
         return serializeMaintenanceActivity(saved);
       },
     );
+    await this.emitRealtime('maintenance.activity.cancelled', response);
+    return response;
+  }
+
+  async verifyQr(
+    activityId: string,
+    input: { readonly qr_value: string; readonly asset_id?: string | null },
+    actor: MaintenanceActor,
+  ): Promise<SerializedActivity> {
+    const resolved = (await this.qrResolver?.resolve(input.qr_value)) ?? null;
+    const response = await this.unitOfWork.run(async (context) => {
+      const current = await this.requireActivity(activityId, context);
+      const assigneeOverride = await this.verifyExecutionAccess(current, actor);
+      const currentNow = this.now();
+      const targetAssetId = input.asset_id ?? null;
+      const matched = Boolean(
+        resolved &&
+        resolved.target_type === 'asset' &&
+        (targetAssetId
+          ? resolved.target_id === targetAssetId
+          : current.assetIds.includes(resolved.target_id)),
+      );
+      const verification = {
+        verificationId: `qr-${this.generateId()}`,
+        assetId: targetAssetId ?? (matched ? resolved!.target_id : null),
+        qrValue: input.qr_value,
+        matched,
+        resolvedTargetType: resolved?.target_type ?? null,
+        resolvedTargetId: resolved?.target_id ?? null,
+        verifiedBy: actor.id,
+        verifiedAt: currentNow,
+      };
+      const next = appendMaintenanceQrVerification(current, verification);
+      const saved = await this.store.save(next, context);
+
+      await this.outbox.append(
+        this.auditFact(
+          saved,
+          actor,
+          'maintenance.activity.qr_verified',
+          [
+            { field: 'qr_matched', after: matched },
+            { field: 'asset_id', after: verification.assetId },
+            ...(assigneeOverride
+              ? [{ field: 'assignee_override', after: true }]
+              : []),
+          ],
+          currentNow,
+        ),
+        context,
+      );
+      return serializeMaintenanceActivity(saved);
+    });
+    const lastVerification =
+      response.qr_verifications[response.qr_verifications.length - 1];
+    await this.emitRealtime('maintenance.activity.qr_verified', response, {
+      matched: lastVerification?.matched ?? false,
+      asset_id: lastVerification?.asset_id ?? null,
+    });
+    return response;
+  }
+
+  async addEvidence(
+    activityId: string,
+    input: {
+      readonly ref: string;
+      readonly label?: string | null;
+      readonly media_type?: string | null;
+      readonly step_id?: string | null;
+    },
+    actor: MaintenanceActor,
+  ): Promise<SerializedActivity> {
+    const response = await this.unitOfWork.run(async (context) => {
+      const current = await this.requireActivity(activityId, context);
+      const assigneeOverride = await this.verifyExecutionAccess(current, actor);
+      const currentNow = this.now();
+      const evidence = {
+        evidenceId: `ev-${this.generateId()}`,
+        ref: input.ref,
+        label: input.label ?? null,
+        mediaType: input.media_type ?? null,
+        stepId: input.step_id ?? null,
+        addedBy: actor.id,
+        addedAt: currentNow,
+      };
+      const next = appendMaintenanceEvidenceRef(current, evidence);
+      const saved = await this.store.save(next, context);
+
+      await this.outbox.append(
+        this.auditFact(
+          saved,
+          actor,
+          'maintenance.activity.evidence_added',
+          [
+            { field: 'evidence_id', after: evidence.evidenceId },
+            { field: 'evidence_ref', after: evidence.ref },
+            ...(evidence.stepId
+              ? [{ field: 'step_id', after: evidence.stepId }]
+              : []),
+            ...(assigneeOverride
+              ? [{ field: 'assignee_override', after: true }]
+              : []),
+          ],
+          currentNow,
+        ),
+        context,
+      );
+      return serializeMaintenanceActivity(saved);
+    });
+    await this.emitRealtime('maintenance.activity.evidence_added', response, {
+      evidence_count: response.evidence_refs.length,
+    });
+    return response;
+  }
+
+  private async emitRealtime(
+    type: string,
+    activity: SerializedActivity,
+    extra: Readonly<Record<string, unknown>> = {},
+  ): Promise<void> {
+    if (!this.realtime) {
+      return;
+    }
+    try {
+      await this.realtime.publish({
+        event_id: this.generateId(),
+        topic: 'maintenance',
+        type,
+        occurred_at: this.now().toISOString(),
+        entity_id: activity.activity_id,
+        payload: {
+          activity_id: activity.activity_id,
+          ticket_id: activity.ticket_id,
+          status: activity.status,
+          asset_ids: activity.asset_ids,
+          outcome: activity.outcome,
+          ...extra,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Realtime publish failed for ${type} on ${activity.activity_id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   private async rollbackPartialStart(

@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/unbound-method */
-import type { AssetTopologyMaintenanceCommands } from '@modules/asset-topology';
+import type {
+  AssetTopologyMaintenanceCommands,
+  AssetTopologyQrResolverPort,
+} from '@modules/asset-topology';
 import type { IncidentLifecycleCommandsPort } from '@modules/incidents';
 import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
+import type { PlatformRealtimePublisherPort } from '@platform/realtime';
 import type { MaintenanceActivityRecord } from '../../domain/maintenance-activity';
 import {
   MaintenanceIdempotencyConflictError,
@@ -19,6 +23,10 @@ import type {
 function makeHarness(
   otherLockingCount = 0,
   ticketAccess?: MaintenanceTicketAccessPort,
+  options?: {
+    realtime?: jest.Mocked<PlatformRealtimePublisherPort>;
+    qrResolver?: jest.Mocked<AssetTopologyQrResolverPort>;
+  },
 ) {
   let stored: MaintenanceActivityRecord | null = null;
   const idem = new Map<string, MaintenanceIdempotencyRecord>();
@@ -66,6 +74,9 @@ function makeHarness(
     () => new Date('2026-12-21T01:00:00Z'),
     () => `id-${++idSeq}`,
     ticketAccess,
+    undefined,
+    options?.realtime,
+    options?.qrResolver,
   );
   return { useCases, store, assetMaintenance, incidentLifecycle, outbox };
 }
@@ -380,5 +391,73 @@ describe('MaintenanceActivityUseCases', () => {
         }
       ).payload.changes,
     ).toContainEqual({ field: 'assignee_override', after: true });
+  });
+
+  it('verifies QR codes, attaches evidence refs, and publishes maintenance SSE events', async () => {
+    const realtime: jest.Mocked<PlatformRealtimePublisherPort> = {
+      publish: jest.fn().mockResolvedValue(undefined),
+    };
+    const qrResolver: jest.Mocked<AssetTopologyQrResolverPort> = {
+      resolve: jest
+        .fn()
+        .mockResolvedValueOnce({ target_type: 'asset', target_id: 'asset-1' })
+        .mockResolvedValueOnce(null),
+    };
+    const h = makeHarness(0, undefined, { realtime, qrResolver });
+
+    const created = await h.useCases.create(
+      {
+        ticket_id: 300,
+        title: 'Field QR & evidence',
+        asset_ids: ['asset-1'],
+        steps: [{ step_id: 's1', title: 'Inspect fan' }],
+      },
+      { type: 'user', id: 'op-1' },
+    );
+    await h.useCases.start(created.activity_id, {
+      type: 'user',
+      id: 'tech-1',
+    });
+
+    const matchedRes = await h.useCases.verifyQr(
+      created.activity_id,
+      { qr_value: 'qr-good' },
+      { type: 'user', id: 'tech-1' },
+    );
+    expect(matchedRes.qr_verifications).toHaveLength(1);
+    expect(matchedRes.qr_verifications[0].matched).toBe(true);
+    expect(matchedRes.qr_verifications[0].asset_id).toBe('asset-1');
+
+    const unmatchedRes = await h.useCases.verifyQr(
+      created.activity_id,
+      { qr_value: 'qr-bad' },
+      { type: 'user', id: 'tech-1' },
+    );
+    expect(unmatchedRes.qr_verifications).toHaveLength(2);
+    expect(unmatchedRes.qr_verifications[1].matched).toBe(false);
+
+    const withEv = await h.useCases.addEvidence(
+      created.activity_id,
+      {
+        ref: 'evidence://photo-1',
+        label: 'Before replacement',
+        media_type: 'image/png',
+        step_id: 's1',
+      },
+      { type: 'user', id: 'tech-1' },
+    );
+    expect(withEv.evidence_refs).toHaveLength(1);
+    expect(withEv.evidence_refs[0].step_id).toBe('s1');
+
+    const publishedTypes = realtime.publish.mock.calls.map(
+      (call) => `${call[0].topic}:${call[0].type}`,
+    );
+    expect(publishedTypes).toEqual([
+      'maintenance:maintenance.activity.created',
+      'maintenance:maintenance.activity.started',
+      'maintenance:maintenance.activity.qr_verified',
+      'maintenance:maintenance.activity.qr_verified',
+      'maintenance:maintenance.activity.evidence_added',
+    ]);
   });
 });

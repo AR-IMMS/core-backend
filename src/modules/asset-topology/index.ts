@@ -4,6 +4,7 @@ export { ASSET_TOPOLOGY_ASSET_QUERIES_PORT } from './contracts';
 export { ASSET_TOPOLOGY_RACK_QUERIES_PORT } from './contracts';
 export { ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT } from './contracts';
 export { ASSET_TOPOLOGY_AGENT_PROJECTION_PORT } from './contracts';
+export { ASSET_TOPOLOGY_QR_RESOLVER_PORT } from './contracts';
 export type * from './contracts';
 export { Asset } from './domain/asset/asset';
 export type {

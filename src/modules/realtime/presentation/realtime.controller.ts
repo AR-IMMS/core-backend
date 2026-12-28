@@ -75,7 +75,7 @@ export class RealtimeController {
     name: 'topics',
     required: false,
     description:
-      'Comma-separated list of topics: incidents, fleet.deployments, fleet.operations, maintenance, notifications. Defaults to incidents.',
+      'Comma-separated list of topics: incidents, fleet.agents, fleet.deployments, fleet.operations, maintenance, notifications. Defaults to incidents.',
     type: String,
   })
   @ApiQuery({

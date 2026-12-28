@@ -64,6 +64,18 @@ export const reasonMaintenanceSchema = z.strictObject({
   reason: z.string().trim().min(1).max(2000),
 });
 
+export const verifyMaintenanceQrSchema = z.strictObject({
+  qr_value: z.string().trim().min(1).max(256),
+  asset_id: z.string().trim().min(1).max(128).nullable().optional(),
+});
+
+export const addMaintenanceEvidenceSchema = z.strictObject({
+  ref: z.string().trim().min(1).max(1024),
+  label: z.string().trim().max(256).nullable().optional(),
+  media_type: z.string().trim().max(128).nullable().optional(),
+  step_id: z.string().trim().min(1).max(128).nullable().optional(),
+});
+
 export class MaintenanceParamsDto extends createZodDto(
   maintenanceParamsSchema,
 ) {}
@@ -84,6 +96,12 @@ export class CompleteMaintenanceDto extends createZodDto(
 ) {}
 export class ReasonMaintenanceDto extends createZodDto(
   reasonMaintenanceSchema,
+) {}
+export class VerifyMaintenanceQrDto extends createZodDto(
+  verifyMaintenanceQrSchema,
+) {}
+export class AddMaintenanceEvidenceDto extends createZodDto(
+  addMaintenanceEvidenceSchema,
 ) {}
 
 export function parseMaintenanceRequest<TSchema extends z.ZodType>(
