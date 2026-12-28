@@ -5,6 +5,7 @@ export interface BootstrapScriptParams {
   readonly otlpEndpoint: string;
   readonly agentVersion: string;
   readonly agentRepo: string;
+  readonly artifactBaseUrl?: string;
   readonly defaultEnv: string;
 }
 
@@ -120,6 +121,14 @@ function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
+function resolveDefaultReleaseBase(params: BootstrapScriptParams): string {
+  const custom = params.artifactBaseUrl?.trim();
+  if (custom) {
+    return trimTrailingSlash(custom);
+  }
+  return `https://github.com/${params.agentRepo}/releases/download/${params.agentVersion}`;
+}
+
 /**
  * Renders the Windows PowerShell one-liner installer script that downloads
  * agentctl, verifies its SHA-256 checksum, fetches the public Fleet and Ingress
@@ -132,8 +141,7 @@ export function renderWindowsInstallScript(
   const fleetOrigin = trimTrailingSlash(params.fleetOrigin);
   const opampEndpoint = trimTrailingSlash(params.opampEndpoint);
   const otlpEndpoint = trimTrailingSlash(params.otlpEndpoint);
-  const releaseBase = `https://github.com/${params.agentRepo}/releases/download/${params.agentVersion}`;
-  const binaryName = 'agentctl-windows-amd64.exe';
+  const defaultReleaseBase = resolveDefaultReleaseBase(params);
 
   return [
     "$ErrorActionPreference = 'Stop'",
@@ -148,13 +156,21 @@ export function renderWindowsInstallScript(
     "  throw 'AR_IMMS_FLEET_INVITATION_TOKEN is required. Set $env:AR_IMMS_FLEET_INVITATION_TOKEN before running this script.'",
     '}',
     '',
+    '$osArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()',
+    'switch ($osArch) {',
+    "  'X64'   { $arch = 'amd64' }",
+    "  'Arm64' { $arch = 'arm64' }",
+    '  default { throw "Unsupported Windows architecture: $osArch" }',
+    '}',
+    '',
     "$baseDir = Join-Path $env:ProgramData 'ar-imms'",
     "$binDir = Join-Path $baseDir 'bin'",
     "$certDir = Join-Path $baseDir 'certs'",
     'New-Item -ItemType Directory -Force -Path $binDir, $certDir | Out-Null',
     '',
-    `$releaseBase = ${psQuote(releaseBase)}`,
-    `$binaryName = ${psQuote(binaryName)}`,
+    `$defaultReleaseBase = ${psQuote(defaultReleaseBase)}`,
+    "$releaseBase = if (-not [string]::IsNullOrWhiteSpace($env:AR_IMMS_ARTIFACT_BASE_URL)) { $env:AR_IMMS_ARTIFACT_BASE_URL.TrimEnd('/') } else { $defaultReleaseBase }",
+    '$binaryName = "agentctl-windows-$arch.exe"',
     `$coreOrigin = ${psQuote(coreOrigin)}`,
     `$fleetOrigin = ${psQuote(fleetOrigin)}`,
     `$opampEndpoint = ${psQuote(opampEndpoint)}`,
@@ -216,8 +232,7 @@ export function renderLinuxInstallScript(
   const fleetOrigin = trimTrailingSlash(params.fleetOrigin);
   const opampEndpoint = trimTrailingSlash(params.opampEndpoint);
   const otlpEndpoint = trimTrailingSlash(params.otlpEndpoint);
-  const releaseBase = `https://github.com/${params.agentRepo}/releases/download/${params.agentVersion}`;
-  const binaryName = 'agentctl-linux-amd64';
+  const defaultReleaseBase = resolveDefaultReleaseBase(params);
 
   return [
     '#!/usr/bin/env bash',
@@ -235,8 +250,17 @@ export function renderLinuxInstallScript(
     '  command -v "$cmd" >/dev/null || { echo "ERROR: Missing required tool: $cmd" >&2; exit 1; }',
     'done',
     '',
-    `RELEASE_BASE=${shQuote(releaseBase)}`,
-    `BINARY_NAME=${shQuote(binaryName)}`,
+    'UNAME_ARCH=$(uname -m)',
+    'case "$UNAME_ARCH" in',
+    '  x86_64|amd64) ARCH="amd64" ;;',
+    '  aarch64|arm64) ARCH="arm64" ;;',
+    '  *) echo "ERROR: Unsupported Linux architecture: $UNAME_ARCH" >&2; exit 1 ;;',
+    'esac',
+    '',
+    `DEFAULT_RELEASE_BASE=${shQuote(defaultReleaseBase)}`,
+    'RELEASE_BASE="${AR_IMMS_ARTIFACT_BASE_URL:-$DEFAULT_RELEASE_BASE}"',
+    'RELEASE_BASE="${RELEASE_BASE%/}"',
+    'BINARY_NAME="agentctl-linux-${ARCH}"',
     `CORE_ORIGIN=${shQuote(coreOrigin)}`,
     `FLEET_ORIGIN=${shQuote(fleetOrigin)}`,
     `OPAMP_ENDPOINT=${shQuote(opampEndpoint)}`,
