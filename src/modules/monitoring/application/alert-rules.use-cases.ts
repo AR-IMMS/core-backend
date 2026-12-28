@@ -43,6 +43,8 @@ export interface ListAlertRulesFilter {
 
 @Injectable()
 export class AlertRulesUseCases {
+  private lastAuditSequence = 0;
+
   constructor(
     @Inject(GRAFANA_ALERT_RULES_PORT)
     private readonly grafana: GrafanaAlertRulesPort,
@@ -182,28 +184,42 @@ export class AlertRulesUseCases {
   }
 
   async pause(ruleUid: string, actor: AlertRuleActor) {
-    const updated = await this.grafana.updateRule(ruleUid, (raw, grafanaUrl) =>
-      applySimpleRulePatch(raw, { state: 'PAUSED' }, grafanaUrl),
+    let beforeState: AlertRuleState | null = null;
+    const updated = await this.grafana.updateRule(
+      ruleUid,
+      (raw, grafanaUrl) => {
+        beforeState = normalizeGrafanaRule(raw, grafanaUrl).state;
+        return applySimpleRulePatch(raw, { state: 'PAUSED' }, grafanaUrl);
+      },
     );
-    await this.appendAudit(
-      updated.ruleUid,
-      actor,
-      'monitoring.alert_rule.paused',
-      [{ field: 'state', after: 'PAUSED' }],
-    );
+    if (beforeState !== 'PAUSED') {
+      await this.appendAudit(
+        updated.ruleUid,
+        actor,
+        'monitoring.alert_rule.paused',
+        [{ field: 'state', before: beforeState, after: 'PAUSED' }],
+      );
+    }
     return serializeAlertRuleDetail(updated);
   }
 
   async resume(ruleUid: string, actor: AlertRuleActor) {
-    const updated = await this.grafana.updateRule(ruleUid, (raw, grafanaUrl) =>
-      applySimpleRulePatch(raw, { state: 'ACTIVE' }, grafanaUrl),
+    let beforeState: AlertRuleState | null = null;
+    const updated = await this.grafana.updateRule(
+      ruleUid,
+      (raw, grafanaUrl) => {
+        beforeState = normalizeGrafanaRule(raw, grafanaUrl).state;
+        return applySimpleRulePatch(raw, { state: 'ACTIVE' }, grafanaUrl);
+      },
     );
-    await this.appendAudit(
-      updated.ruleUid,
-      actor,
-      'monitoring.alert_rule.resumed',
-      [{ field: 'state', after: 'ACTIVE' }],
-    );
+    if (beforeState !== 'ACTIVE') {
+      await this.appendAudit(
+        updated.ruleUid,
+        actor,
+        'monitoring.alert_rule.resumed',
+        [{ field: 'state', before: beforeState, after: 'ACTIVE' }],
+      );
+    }
     return serializeAlertRuleDetail(updated);
   }
 
@@ -213,16 +229,23 @@ export class AlertRulesUseCases {
     action: string,
     changes: readonly AuditFactChangeV2[],
   ): Promise<void> {
+    const currentNow = this.now();
+    const sequence = Math.max(
+      this.lastAuditSequence + 1,
+      Math.floor(currentNow.getTime()),
+    );
+    this.lastAuditSequence = sequence;
+
     const fact: AuditFactV2 = {
       event_id: this.generateId(),
       event_type: AUDIT_FACT_EVENT_TYPE,
       event_version: AUDIT_FACT_EVENT_VERSION_V2,
       producer: 'monitoring',
-      occurred_at: this.now().toISOString(),
+      occurred_at: currentNow.toISOString(),
       resource: {
         type: 'monitoring.alert_rule',
         id: ruleUid,
-        sequence: Math.floor(this.now().getTime()),
+        sequence,
       },
       payload: {
         actor: { type: actor.type, id: actor.id },

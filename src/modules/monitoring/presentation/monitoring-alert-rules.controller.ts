@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -52,23 +53,47 @@ interface RequestWithCorrelation {
   readonly requestId?: string;
 }
 
+function encodeAlertRuleCursor(ruleUid: string): string {
+  return Buffer.from(JSON.stringify({ rule_uid: ruleUid }), 'utf-8').toString(
+    'base64url',
+  );
+}
+
+function decodeAlertRuleCursor(cursor: string): string {
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf-8'),
+    );
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'rule_uid' in parsed &&
+      typeof parsed.rule_uid === 'string' &&
+      (parsed as { rule_uid: string }).rule_uid.trim().length > 0
+    ) {
+      return (parsed as { rule_uid: string }).rule_uid.trim();
+    }
+  } catch {
+    // Fall through to BadRequestException
+  }
+  throw new BadRequestException({ message: 'Invalid pagination cursor' });
+}
+
 function mapAlertRuleError(error: unknown): never {
   if (error instanceof AlertRuleNotFoundError) {
     throw new NotFoundException({ message: error.message });
   }
   if (error instanceof AlertRuleThresholdNotEditableError) {
     throw new UnprocessableEntityException({
-      type: 'https://ar-imms.local/problems/alert-rule-threshold-not-editable',
-      title: 'Alert Rule Threshold Not Editable',
-      detail: error.message,
+      message: error.message,
+      code: 'ALERT_RULE_THRESHOLD_NOT_EDITABLE',
       grafana_url: error.grafanaUrl,
     });
   }
   if (error instanceof GrafanaUpstreamUnavailableError) {
     throw new BadGatewayException({
-      type: 'https://ar-imms.local/problems/grafana-upstream-unavailable',
-      title: 'Grafana Upstream Unavailable',
-      detail: error.message,
+      message: error.message,
+      code: 'GRAFANA_UPSTREAM_UNAVAILABLE',
     });
   }
   throw error;
@@ -110,7 +135,7 @@ export class MonitoringAlertRulesController {
     );
     try {
       const page = await this.alertRules.list({
-        cursor: query.cursor,
+        cursor: query.cursor ? decodeAlertRuleCursor(query.cursor) : undefined,
         pageSize: query.page_size,
         state: query.state,
         severity: query.severity,
@@ -118,7 +143,9 @@ export class MonitoringAlertRulesController {
       });
       return createPaginatedResult(page.items, {
         type: 'cursor',
-        next_cursor: page.nextCursor,
+        next_cursor: page.nextCursor
+          ? encodeAlertRuleCursor(page.nextCursor)
+          : null,
       });
     } catch (error) {
       mapAlertRuleError(error);

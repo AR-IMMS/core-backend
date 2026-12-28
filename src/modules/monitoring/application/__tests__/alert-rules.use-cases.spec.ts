@@ -125,10 +125,20 @@ describe('AlertRulesUseCases', () => {
       type: 'human',
     });
     expect(resumed.state).toBe('ACTIVE');
+
+    // Pausing an already-paused rule should not emit a duplicate audit
+    await useCases.pause('rule-b', { id: 'usr-1', type: 'human' });
+
     expect(audits.map((a) => a.payload.action)).toEqual([
       'monitoring.alert_rule.updated',
       'monitoring.alert_rule.paused',
       'monitoring.alert_rule.resumed',
     ]);
+    expect(audits[1].resource.sequence).toBeGreaterThan(
+      audits[0].resource.sequence,
+    );
+    expect(audits[2].resource.sequence).toBeGreaterThan(
+      audits[1].resource.sequence,
+    );
   });
 });

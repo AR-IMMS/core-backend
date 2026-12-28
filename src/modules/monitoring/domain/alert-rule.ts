@@ -101,20 +101,30 @@ interface SimpleThresholdLocation {
 
 function locateSimpleThreshold(
   data: readonly Record<string, unknown>[] | undefined,
+  condition?: string,
 ): SimpleThresholdLocation | null {
   if (!data || data.length === 0) {
     return null;
   }
 
-  const thresholdNodes: { index: number; model: Record<string, unknown> }[] =
-    [];
+  const thresholdNodes: {
+    index: number;
+    refId: string | null;
+    model: Record<string, unknown>;
+  }[] = [];
   for (const [i, entry] of data.entries()) {
     const model =
       entry && typeof entry.model === 'object' && entry.model !== null
         ? (entry.model as Record<string, unknown>)
         : null;
     if (model && model.type === 'threshold') {
-      thresholdNodes.push({ index: i, model });
+      const refId =
+        typeof entry.refId === 'string'
+          ? entry.refId
+          : typeof model.refId === 'string'
+            ? model.refId
+            : null;
+      thresholdNodes.push({ index: i, refId, model });
     }
   }
 
@@ -123,6 +133,10 @@ function locateSimpleThreshold(
   }
 
   const target = thresholdNodes[0];
+  const expectedCondition = condition?.trim();
+  if (expectedCondition && target.refId !== expectedCondition) {
+    return null;
+  }
   const conditions = target.model.conditions;
   if (!Array.isArray(conditions) || conditions.length !== 1) {
     return null;
@@ -209,7 +223,7 @@ export function normalizeGrafanaRule(
       ? (rawSeverity as AlertRuleSeverity)
       : null;
 
-  const thresholdLoc = locateSimpleThreshold(raw.data);
+  const thresholdLoc = locateSimpleThreshold(raw.data, raw.condition);
 
   return {
     ruleUid: raw.uid,
@@ -245,16 +259,17 @@ export function applySimpleRulePatch(
     ...(raw.annotations ?? {}),
   };
   if (patch.summary !== undefined) {
-    if (patch.summary === null) {
+    const trimmed = patch.summary === null ? '' : patch.summary.trim();
+    if (trimmed === '') {
       delete nextAnnotations.summary;
     } else {
-      nextAnnotations.summary = patch.summary;
+      nextAnnotations.summary = trimmed;
     }
   }
 
   let nextData = raw.data;
   if (patch.threshold !== undefined) {
-    const loc = locateSimpleThreshold(raw.data);
+    const loc = locateSimpleThreshold(raw.data, raw.condition);
     if (!loc || !raw.data) {
       throw new AlertRuleThresholdNotEditableError(raw.uid, grafanaUrl);
     }

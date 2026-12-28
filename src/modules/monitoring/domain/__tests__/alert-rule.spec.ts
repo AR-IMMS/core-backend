@@ -167,4 +167,23 @@ describe('alert-rule domain', () => {
       ),
     ).toThrow(AlertRuleThresholdNotEditableError);
   });
+
+  it('marks rule as METADATA_ONLY when condition points to a non-threshold node', () => {
+    const mismatchedCondition = makeSimpleRule({ condition: 'B' });
+    const record = normalizeGrafanaRule(
+      mismatchedCondition,
+      'http://localhost:13000/alerting/grafana/arimms_host_cpu_high/view',
+    );
+    expect(record.editability).toBe('METADATA_ONLY');
+    expect(record.threshold).toBeNull();
+  });
+
+  it('deletes annotations.summary when patched with whitespace-only string', () => {
+    const updated = applySimpleRulePatch(
+      makeSimpleRule(),
+      { summary: '   ' },
+      'http://localhost:13000/alerting/grafana/arimms_host_cpu_high/view',
+    );
+    expect(updated.annotations?.summary).toBeUndefined();
+  });
 });

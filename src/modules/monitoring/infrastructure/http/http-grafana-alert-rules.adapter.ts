@@ -38,32 +38,27 @@ export class HttpGrafanaAlertRulesAdapter implements GrafanaAlertRulesPort {
     const current = await this.fetchRawRule(ruleUid);
     const grafanaUrl = this.buildGrafanaRuleUrl(current.uid);
     const nextRaw = updater(current, grafanaUrl);
+    const putPayload: Record<string, unknown> = { ...nextRaw };
+    delete putPayload.updated;
+    delete putPayload.provenance;
 
     const saved = await this.requestJson<GrafanaProvisionedRuleRaw>(
       `/api/v1/provisioning/alert-rules/${encodeURIComponent(ruleUid)}`,
       {
         method: 'PUT',
         headers: { 'X-Disable-Provenance': 'true' },
-        body: JSON.stringify(nextRaw),
+        body: JSON.stringify(putPayload),
+        notFoundUid: ruleUid,
       },
     );
     return normalizeGrafanaRule(saved, this.buildGrafanaRuleUrl(saved.uid));
   }
 
-  private async fetchRawRule(
-    ruleUid: string,
-  ): Promise<GrafanaProvisionedRuleRaw> {
-    try {
-      return await this.requestJson<GrafanaProvisionedRuleRaw>(
-        `/api/v1/provisioning/alert-rules/${encodeURIComponent(ruleUid)}`,
-        { method: 'GET' },
-      );
-    } catch (error) {
-      if (error instanceof AlertRuleNotFoundError) {
-        throw error;
-      }
-      throw error;
-    }
+  private fetchRawRule(ruleUid: string): Promise<GrafanaProvisionedRuleRaw> {
+    return this.requestJson<GrafanaProvisionedRuleRaw>(
+      `/api/v1/provisioning/alert-rules/${encodeURIComponent(ruleUid)}`,
+      { method: 'GET', notFoundUid: ruleUid },
+    );
   }
 
   private async requestJson<T>(
@@ -72,11 +67,14 @@ export class HttpGrafanaAlertRulesAdapter implements GrafanaAlertRulesPort {
       readonly method: 'GET' | 'PUT';
       readonly headers?: Readonly<Record<string, string>>;
       readonly body?: string;
+      readonly notFoundUid?: string;
     },
   ): Promise<T> {
     const baseUrl = this.resolveBaseUrl();
     const authHeader = this.resolveAuthHeader();
     const url = `${baseUrl}${path}`;
+    const timeoutMs =
+      this.config.get<number>('GRAFANA_REQUEST_TIMEOUT_MS') ?? 10_000;
 
     let response: Response;
     try {
@@ -89,7 +87,7 @@ export class HttpGrafanaAlertRulesAdapter implements GrafanaAlertRulesPort {
           ...(init.headers ?? {}),
         },
         body: init.body,
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       throw new GrafanaUpstreamUnavailableError(
@@ -98,8 +96,7 @@ export class HttpGrafanaAlertRulesAdapter implements GrafanaAlertRulesPort {
     }
 
     if (response.status === 404) {
-      const uid = path.split('/').pop() ?? 'unknown';
-      throw new AlertRuleNotFoundError(decodeURIComponent(uid));
+      throw new AlertRuleNotFoundError(init.notFoundUid ?? 'unknown');
     }
 
     if (!response.ok) {

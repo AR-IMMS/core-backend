@@ -84,7 +84,10 @@ export const updateAlertRuleSchema = z
     for_duration: z
       .string()
       .trim()
-      .regex(/^[0-9]+(s|m|h|d)$/, 'for_duration must match <n>(s|m|h|d)')
+      .regex(
+        /^([0-9]+(ms|s|m|h|d|w))+$/,
+        'for_duration must be a valid duration such as 30s, 1m30s, 5m',
+      )
       .optional(),
     severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
     state: z.enum(['ACTIVE', 'PAUSED']).optional(),

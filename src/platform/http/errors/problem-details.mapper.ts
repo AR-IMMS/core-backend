@@ -21,6 +21,7 @@ export interface ProblemDetailsResponse {
   expires_at?: string;
   override_eligibility?: string;
   conflicts?: readonly Record<string, unknown>[];
+  grafana_url?: string;
   errors?: ValidationFieldError[];
 }
 
@@ -98,6 +99,14 @@ const HTTP_ERROR_PRESENTATIONS = new Map<number, HttpErrorPresentation>([
       title: 'Not Implemented',
       detail:
         'The requested capability is not implemented on this release trunk.',
+    },
+  ],
+  [
+    HttpStatus.BAD_GATEWAY,
+    {
+      code: 'BAD_GATEWAY',
+      title: 'Bad Gateway',
+      detail: 'An upstream service could not be reached.',
     },
   ],
 ]);
@@ -181,6 +190,7 @@ function mapHttpException(
     'override_eligibility',
   );
   const conflicts = getHttpExceptionRecordArray(response, 'conflicts');
+  const grafanaUrl = getHttpExceptionStringField(response, 'grafana_url');
 
   return {
     type: 'about:blank',
@@ -202,6 +212,7 @@ function mapHttpException(
       ? { override_eligibility: overrideEligibility }
       : {}),
     ...(conflicts ? { conflicts } : {}),
+    ...(grafanaUrl ? { grafana_url: grafanaUrl } : {}),
   };
 }
 

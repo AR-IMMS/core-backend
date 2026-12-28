@@ -26,6 +26,17 @@ export const envSchema = z
 
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
     MONITORING_GRAFANA_WEBHOOK_TOKEN: z.string().trim().min(16).optional(),
+    GRAFANA_BASE_URL: optionalNonEmpty(z.string().trim().url()),
+    GRAFANA_PUBLIC_BASE_URL: optionalNonEmpty(z.string().trim().url()),
+    GRAFANA_API_TOKEN: optionalNonEmpty(z.string().trim().min(1)),
+    GRAFANA_ADMIN_USER: optionalNonEmpty(z.string().trim().min(1)),
+    GRAFANA_ADMIN_PASSWORD: optionalNonEmpty(z.string().trim().min(1)),
+    GRAFANA_REQUEST_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .max(60_000)
+      .default(10_000),
     MONITORING_SRE_AGENT_TOKEN: z.string().trim().min(16).optional(),
     INCIDENT_AUTO_INVESTIGATION_ENABLED: z
       .enum(['true', 'false'])
