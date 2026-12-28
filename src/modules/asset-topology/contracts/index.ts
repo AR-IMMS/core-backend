@@ -25,7 +25,10 @@ export type { AssetAgentProjectionCommands } from './asset-agent-projection.cont
 export type { AssetTopologyBatchQueries } from './asset-topology.contract';
 export type {
   AssetCurrentPlacement,
+  AssetDetectedStack,
+  AssetDiscoverySnapshot,
   AssetHardwareInfo,
+  AssetRecommendedTemplate,
   AssetPlacementHistoryEntry,
   AssetId,
   AssetLifecycleState,

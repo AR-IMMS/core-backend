@@ -1,5 +1,6 @@
 export const REALTIME_TOPICS = [
   'incidents',
+  'fleet.agents',
   'fleet.deployments',
   'fleet.operations',
   'maintenance',

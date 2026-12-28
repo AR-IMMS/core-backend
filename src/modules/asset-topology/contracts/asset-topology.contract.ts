@@ -1,4 +1,5 @@
 import type {
+  AssetDiscoverySnapshot,
   AssetHardwareInfo,
   AssetLifecycleState,
 } from '../domain/asset/asset';
@@ -19,8 +20,11 @@ export type AssetTypeId = string & {
 
 /** Lifecycle states relevant to Asset consumers. */
 export type {
+  AssetDetectedStack,
+  AssetDiscoverySnapshot,
   AssetHardwareInfo,
   AssetLifecycleState,
+  AssetRecommendedTemplate,
 } from '../domain/asset/asset';
 
 /** Asset lifecycle states Maintenance may request through its public contract. */
@@ -47,6 +51,7 @@ export interface AssetReference {
   readonly currentPlacement: AssetCurrentPlacement | null;
   readonly agentId?: string | null;
   readonly hardware?: AssetHardwareInfo | null;
+  readonly discovery?: AssetDiscoverySnapshot | null;
 }
 
 export interface AssetTopologyBatchQueries {

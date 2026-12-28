@@ -61,6 +61,32 @@ export interface AssetHardwareInfo {
   readonly observedAt: string;
 }
 
+export interface AssetDetectedStack {
+  readonly stack: string;
+  readonly supported: boolean;
+  readonly source: string;
+  readonly confidence: string;
+  readonly name?: string;
+  readonly image?: string;
+  readonly containerName?: string;
+  readonly endpointHint?: string;
+  readonly ports?: readonly number[];
+}
+
+export interface AssetRecommendedTemplate {
+  readonly templateId: string;
+  readonly name: string;
+  readonly stack: string;
+  readonly signal: string;
+}
+
+export interface AssetDiscoverySnapshot {
+  readonly dockerAccess: string;
+  readonly detectedStacks: readonly AssetDetectedStack[];
+  readonly recommendedTemplates: readonly AssetRecommendedTemplate[];
+  readonly scannedAt: string;
+}
+
 export interface RestoreAssetProps {
   readonly id: string;
   readonly name: string;
@@ -70,6 +96,7 @@ export interface RestoreAssetProps {
   readonly lifecycleState: AssetLifecycleState;
   readonly agentId?: string | null;
   readonly hardware?: AssetHardwareInfo | null;
+  readonly discovery?: AssetDiscoverySnapshot | null;
 }
 
 /**
@@ -86,6 +113,7 @@ export class Asset {
     public readonly lifecycleState: AssetLifecycleState,
     public readonly agentId: string | null = null,
     public readonly hardware: AssetHardwareInfo | null = null,
+    public readonly discovery: AssetDiscoverySnapshot | null = null,
   ) {}
 
   /**
@@ -159,6 +187,7 @@ export class Asset {
       props.lifecycleState,
       props.agentId ?? null,
       props.hardware ?? null,
+      props.discovery ?? null,
     );
   }
 
@@ -189,6 +218,7 @@ export class Asset {
       this.lifecycleState,
       this.agentId,
       this.hardware,
+      this.discovery,
     );
   }
 
@@ -225,6 +255,7 @@ export class Asset {
       this.lifecycleState,
       this.agentId,
       this.hardware,
+      this.discovery,
     );
   }
 
@@ -247,6 +278,7 @@ export class Asset {
       target,
       this.agentId,
       this.hardware,
+      this.discovery,
     );
   }
 
@@ -269,6 +301,7 @@ export class Asset {
       'RETIRED',
       this.agentId,
       this.hardware,
+      this.discovery,
     );
   }
 
@@ -291,6 +324,7 @@ export class Asset {
       'ACTIVE',
       this.agentId,
       this.hardware,
+      this.discovery,
     );
   }
 
