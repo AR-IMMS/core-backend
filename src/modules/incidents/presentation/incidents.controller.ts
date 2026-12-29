@@ -62,8 +62,12 @@ import {
   confirmIncidentSchema,
   DismissIncidentDto,
   dismissIncidentSchema,
+  FailInvestigationDto,
+  failInvestigationSchema,
   IncidentParamsDto,
   incidentParamsSchema,
+  InvestigationFailParamsDto,
+  investigationFailParamsSchema,
   ListIncidentsQueryDto,
   listIncidentsQuerySchema,
   OverrideSeverityDto,
@@ -319,6 +323,41 @@ export class IncidentsController {
           id: 'sre-agent',
           context: requestId ? { request_id: requestId } : undefined,
         },
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':incident_id/investigations/:investigation_id/fail')
+  @PublicRoute()
+  @UseGuards(SreAgentTokenGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Report early AI SRE investigation failure and abort Restate wait immediately',
+  })
+  @ApiOkResponse({ description: 'Investigation failure recorded.' })
+  @ApiBadRequestResponse({ description: 'Invalid failure payload.' })
+  async reportInvestigationFailure(
+    @Param() rawParams: InvestigationFailParamsDto,
+    @Body() rawBody: FailInvestigationDto,
+  ) {
+    const params = parseIncidentRequest(
+      investigationFailParamsSchema,
+      rawParams,
+      'Invalid incident_id or investigation_id parameter',
+    );
+    const body = parseIncidentRequest(
+      failInvestigationSchema,
+      rawBody,
+      'Invalid investigation failure payload',
+    );
+    try {
+      return await this.lifecycle.reportInvestigationFailureFromAgent(
+        params.incident_id,
+        params.investigation_id,
+        body.failure_code,
       );
     } catch (error) {
       throw mapDomainError(error);
