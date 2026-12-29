@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
+import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
 import { IngestAlertsUseCase } from './application/ingest-alerts.use-case';
 import { ListAlertsUseCase } from './application/list-alerts.use-case';
 import {
@@ -24,6 +25,7 @@ import { MonitoringController } from './presentation/monitoring.controller';
   imports: [
     AssetTopologyModule,
     IncidentsModule,
+    MaintenanceModule,
     MongooseModule.forFeature([
       { name: MONITORING_ALERT_MODEL, schema: MonitoringAlertSchema },
       {

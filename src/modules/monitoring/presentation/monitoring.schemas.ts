@@ -34,6 +34,12 @@ export const listAlertsQuerySchema = z.strictObject({
     .enum(['metric', 'log', 'trace', 'availability', 'anomaly'])
     .optional(),
   asset_ref: z.string().trim().min(1).max(256).optional(),
+  suppressed: z
+    .preprocess(
+      (v) => (v === 'true' ? true : v === 'false' ? false : v),
+      z.boolean(),
+    )
+    .optional(),
 });
 
 export class GrafanaWebhookDto extends createZodDto(grafanaWebhookSchema) {}

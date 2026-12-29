@@ -3,8 +3,22 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
-import { MAINTENANCE_TICKET_LINKS_PORT } from './contracts';
+import { MAINTENANCE_ASSET_LOCK_QUERIES_PORT } from '@modules/asset-topology';
+import {
+  MAINTENANCE_TICKET_LINKS_PORT,
+  MAINTENANCE_WINDOW_QUERIES_PORT,
+} from './contracts';
 import { MaintenanceActivityUseCases } from './application/maintenance-activity.use-cases';
+import {
+  MAINTENANCE_WINDOW_STORE,
+  MaintenanceWindowUseCases,
+} from './application/maintenance-window.use-cases';
+import {
+  MAINTENANCE_WINDOW_MODEL,
+  MaintenanceWindowSchema,
+} from './infrastructure/mongodb/maintenance-window.schema';
+import { MongoMaintenanceWindowStore } from './infrastructure/mongodb/mongo-maintenance-window.store';
+import { MaintenanceWindowsController } from './presentation/maintenance-windows.controller';
 import {
   MAINTENANCE_CLOCK,
   MAINTENANCE_ID_GENERATOR,
@@ -33,21 +47,43 @@ import { MaintenanceController } from './presentation/maintenance.controller';
         name: MAINTENANCE_IDEMPOTENCY_MODEL,
         schema: MaintenanceIdempotencySchema,
       },
+      {
+        name: MAINTENANCE_WINDOW_MODEL,
+        schema: MaintenanceWindowSchema,
+      },
     ]),
   ],
-  controllers: [MaintenanceController],
+  controllers: [MaintenanceController, MaintenanceWindowsController],
   providers: [
     MongoMaintenanceStore,
     { provide: MAINTENANCE_STORE, useExisting: MongoMaintenanceStore },
+    MongoMaintenanceWindowStore,
+    {
+      provide: MAINTENANCE_WINDOW_STORE,
+      useExisting: MongoMaintenanceWindowStore,
+    },
+    {
+      provide: MAINTENANCE_WINDOW_QUERIES_PORT,
+      useExisting: MongoMaintenanceWindowStore,
+    },
+    {
+      provide: MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
+      useExisting: MongoMaintenanceStore,
+    },
     { provide: MAINTENANCE_CLOCK, useValue: () => new Date() },
     { provide: MAINTENANCE_ID_GENERATOR, useValue: randomUUID },
     MaintenanceActivityUseCases,
+    MaintenanceWindowUseCases,
     MaintenanceTicketLinksAdapter,
     {
       provide: MAINTENANCE_TICKET_LINKS_PORT,
       useExisting: MaintenanceTicketLinksAdapter,
     },
   ],
-  exports: [MAINTENANCE_TICKET_LINKS_PORT],
+  exports: [
+    MAINTENANCE_TICKET_LINKS_PORT,
+    MAINTENANCE_WINDOW_QUERIES_PORT,
+    MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
+  ],
 })
 export class MaintenanceModule {}

@@ -1,4 +1,8 @@
-import type { Asset, AssetHardwareInfo } from '../../domain/asset/asset';
+import type {
+  Asset,
+  AssetDiscoverySnapshot,
+  AssetHardwareInfo,
+} from '../../domain/asset/asset';
 import { assetTypeCodeFromId } from './asset-type-code';
 
 export interface SerializedPlacement {
@@ -25,6 +29,35 @@ export function serializeAssetHardware(
   };
 }
 
+export function serializeAssetDiscovery(
+  discovery: AssetDiscoverySnapshot | null | undefined,
+) {
+  if (!discovery) {
+    return null;
+  }
+  return {
+    docker_access: discovery.dockerAccess,
+    detected_stacks: discovery.detectedStacks.map((s) => ({
+      stack: s.stack,
+      supported: s.supported,
+      source: s.source,
+      confidence: s.confidence,
+      ...(s.name ? { name: s.name } : {}),
+      ...(s.image ? { image: s.image } : {}),
+      ...(s.containerName ? { container_name: s.containerName } : {}),
+      ...(s.endpointHint ? { endpoint_hint: s.endpointHint } : {}),
+      ...(s.ports ? { ports: [...s.ports] } : {}),
+    })),
+    recommended_templates: discovery.recommendedTemplates.map((t) => ({
+      template_id: t.templateId,
+      name: t.name,
+      stack: t.stack,
+      signal: t.signal,
+    })),
+    scanned_at: discovery.scannedAt,
+  };
+}
+
 export function serializeAsset(
   asset: Asset,
   currentPlacement: SerializedPlacement | null,
@@ -44,5 +77,6 @@ export function serializeAsset(
         }
       : null,
     hardware: serializeAssetHardware(asset.hardware),
+    discovered_stacks: serializeAssetDiscovery(asset.discovery),
   };
 }

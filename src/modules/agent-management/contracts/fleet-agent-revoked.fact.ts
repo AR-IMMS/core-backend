@@ -12,13 +12,18 @@ export const FLEET_AGENT_REVOKED_EVENT_VERSION = businessFactVersion(1);
  * Note: 'ASSET_UNMAPPED' is retained for legacy/historical event compatibility (no longer emitted by rack unmap).
  */
 export type FleetRevocationReason =
-  'MANUAL_UNLINK' | 'ASSET_UNMAPPED' | 'ASSET_RETIRED' | 'ASSET_PURGED';
+  | 'MANUAL_UNLINK'
+  | 'ASSET_UNMAPPED'
+  | 'ASSET_RETIRED'
+  | 'ASSET_PURGED'
+  | 'AGENT_UNINSTALLED';
 
 export const FLEET_REVOCATION_REASONS: readonly FleetRevocationReason[] = [
   'MANUAL_UNLINK',
   'ASSET_UNMAPPED',
   'ASSET_RETIRED',
   'ASSET_PURGED',
+  'AGENT_UNINSTALLED',
 ];
 
 export interface FleetAgentRevokedPayload {

@@ -8,6 +8,10 @@ import {
 import type { RoleCode } from '../domain/role-permissions';
 import type { AuthService, AuthTokenSet } from './auth.service';
 import type { HumanAuthStorePort } from './ports/human-auth-store.port';
+import {
+  InMemoryOidcPkceStateStore,
+  type OidcPkceStateStorePort,
+} from './ports/oidc-pkce-state-store.port';
 
 export interface OidcProviderConfig {
   readonly id: string;
@@ -31,13 +35,6 @@ interface DiscoveryDoc {
   readonly authorization_endpoint: string;
   readonly token_endpoint: string;
   readonly jwks_uri: string;
-}
-
-interface PendingPkceState {
-  readonly providerId: string;
-  readonly codeVerifier: string;
-  readonly nonce: string;
-  readonly expiresAt: number;
 }
 
 interface JwksResponse {
@@ -109,7 +106,7 @@ export function parseOidcProvidersConfig(
 export class OidcAuthService {
   private readonly providersById: ReadonlyMap<string, OidcProviderConfig>;
   private readonly discoveryCache = new Map<string, DiscoveryDoc>();
-  private readonly pendingStates = new Map<string, PendingPkceState>();
+  private readonly stateStore: OidcPkceStateStorePort;
 
   constructor(
     providers: readonly OidcProviderConfig[],
@@ -117,8 +114,10 @@ export class OidcAuthService {
     private readonly auth: AuthService,
     private readonly fetchFn: FetchLike = fetch,
     private readonly nowMs: () => number = () => Date.now(),
+    stateStore?: OidcPkceStateStorePort,
   ) {
     this.providersById = new Map(providers.map((p) => [p.id, p]));
+    this.stateStore = stateStore ?? new InMemoryOidcPkceStateStore();
   }
 
   listProviders(): readonly PublicOidcProviderInfo[] {
@@ -136,7 +135,6 @@ export class OidcAuthService {
       throw new OidcConfigurationError(`Unknown OIDC provider "${providerId}"`);
     }
     const discovery = await this.getDiscovery(provider);
-    this.pruneExpiredStates();
 
     const state = randomBytes(24).toString('base64url');
     const nonce = randomBytes(24).toString('base64url');
@@ -145,11 +143,11 @@ export class OidcAuthService {
       .update(codeVerifier)
       .digest('base64url');
 
-    this.pendingStates.set(state, {
+    await this.stateStore.save(state, {
       providerId: provider.id,
       codeVerifier,
       nonce,
-      expiresAt: this.nowMs() + STATE_TTL_MS,
+      expiresAt: new Date(this.nowMs() + STATE_TTL_MS),
     });
 
     const url = new URL(discovery.authorization_endpoint);
@@ -179,13 +177,11 @@ export class OidcAuthService {
         `Unknown OIDC provider "${input.providerId}"`,
       );
     }
-    const pending = this.pendingStates.get(input.state);
-    this.pendingStates.delete(input.state);
-    if (
-      !pending ||
-      pending.providerId !== provider.id ||
-      pending.expiresAt <= this.nowMs()
-    ) {
+    const pending = await this.stateStore.consume(
+      input.state,
+      new Date(this.nowMs()),
+    );
+    if (!pending || pending.providerId !== provider.id) {
       throw new OidcAuthenticationError('OIDC state is invalid or expired');
     }
 
@@ -380,14 +376,5 @@ export class OidcAuthService {
       email: claims.email ?? '',
       name: claims.name,
     };
-  }
-
-  private pruneExpiredStates(): void {
-    const now = this.nowMs();
-    for (const [k, v] of this.pendingStates.entries()) {
-      if (v.expiresAt <= now) {
-        this.pendingStates.delete(k);
-      }
-    }
   }
 }

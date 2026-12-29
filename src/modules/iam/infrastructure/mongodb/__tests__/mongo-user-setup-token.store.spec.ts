@@ -47,7 +47,7 @@ describe('MongoUserSetupTokenStore', () => {
         revokedAt: null,
       },
       { $set: { consumedAt: new Date(10), encryptedToken: null } },
-      { new: true, session },
+      { returnDocument: 'after', session },
     );
   });
 

@@ -37,6 +37,7 @@ const rolePermissions: Readonly<Record<RoleCode, readonly PermissionCode[]>> = {
     'asset:read',
     'fleet:read',
     'monitoring:read',
+    'incident:read',
     'ticket:read',
     'ticket:work',
     'maintenance:read',

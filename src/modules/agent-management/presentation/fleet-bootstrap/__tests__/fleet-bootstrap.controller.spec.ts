@@ -177,7 +177,7 @@ describe('FleetBootstrapController', () => {
     expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
   });
 
-  test('defaults agentVersion to v0.2.2 when FLEET_BOOTSTRAP_AGENT_VERSION is omitted', () => {
+  test('defaults agentVersion to v0.2.3 and detects amd64/arm64 dynamically', () => {
     const controller = new FleetBootstrapController(
       createMockConfig({
         FLEET_BOOTSTRAP_PUBLIC_ORIGIN: 'https://fleet.example.com:28081',
@@ -192,7 +192,43 @@ describe('FleetBootstrapController', () => {
       response,
     );
     expect(ps1).toContain(
-      'https://github.com/AR-IMMS/telemetry-agent/releases/download/v0.2.2',
+      'https://github.com/AR-IMMS/telemetry-agent/releases/download/v0.2.3',
+    );
+    expect(ps1).toContain("'Arm64' { $arch = 'arm64' }");
+    expect(ps1).toContain('$env:AR_IMMS_ARTIFACT_BASE_URL');
+
+    const sh = controller.getLinuxInstaller(
+      { headers: { host: 'core.example.com' } },
+      response,
+    );
+    expect(sh).toContain('aarch64|arm64) ARCH="arm64" ;;');
+    expect(sh).toContain('AR_IMMS_ARTIFACT_BASE_URL');
+  });
+
+  test('uses FLEET_BOOTSTRAP_ARTIFACT_BASE_URL for air-gapped mirrors', () => {
+    const controller = new FleetBootstrapController(
+      createMockConfig({
+        FLEET_BOOTSTRAP_PUBLIC_ORIGIN: 'https://fleet.internal:28081',
+        FLEET_BOOTSTRAP_OPAMP_ENDPOINT: 'wss://fleet.internal:28082/v1/opamp',
+        FLEET_BOOTSTRAP_OTLP_ENDPOINT: 'https://otlp.internal:14319',
+        FLEET_BOOTSTRAP_ARTIFACT_BASE_URL:
+          'https://mirror.internal/ar-imms/v0.2.3/',
+      }),
+    );
+    const response = { setHeader: jest.fn() } as unknown as ServerResponse;
+    const ps1 = controller.getWindowsInstaller(
+      { headers: { host: 'core.internal' } },
+      response,
+    );
+    expect(ps1).toContain(
+      "$defaultReleaseBase = 'https://mirror.internal/ar-imms/v0.2.3'",
+    );
+    const sh = controller.getLinuxInstaller(
+      { headers: { host: 'core.internal' } },
+      response,
+    );
+    expect(sh).toContain(
+      "DEFAULT_RELEASE_BASE='https://mirror.internal/ar-imms/v0.2.3'",
     );
   });
 

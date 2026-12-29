@@ -17,8 +17,13 @@ const config: Config = {
   collectCoverageFrom: ['src/**/*.(t|j)s'],
   coverageDirectory: 'coverage',
   testEnvironment: 'node',
-  testPathIgnorePatterns: ['/node_modules/', '/dist/', '\\.kilo/'],
-  modulePathIgnorePatterns: ['<rootDir>/.kilo/'],
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '/dist/',
+    '\\.kilo/',
+    '\\.worktrees/',
+  ],
+  modulePathIgnorePatterns: ['<rootDir>/.kilo/', '<rootDir>/.worktrees/'],
 };
 
 export default config;

@@ -34,7 +34,7 @@ describe('MongoUserPresenceStore', () => {
         expiresAt: { $gt: now },
       },
       { $set: { presenceLeaseExpiresAt: leaseExpiresAt } },
-      { new: true },
+      { returnDocument: 'after' },
     );
   });
 

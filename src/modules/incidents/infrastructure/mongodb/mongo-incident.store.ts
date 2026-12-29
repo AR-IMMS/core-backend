@@ -55,7 +55,7 @@ interface IncidentModel {
     update: Record<string, unknown>,
     options: {
       readonly upsert?: boolean;
-      readonly new?: boolean;
+      readonly returnDocument?: 'after' | 'before';
       readonly session?: ClientSession;
     },
   ): MongoIncidentQuery<IncidentEntry | null>;
@@ -87,7 +87,7 @@ interface CounterModel {
     update: Record<string, unknown>,
     options: {
       readonly upsert?: boolean;
-      readonly new?: boolean;
+      readonly returnDocument?: 'after' | 'before';
       readonly session?: ClientSession;
     },
   ): MongoIncidentQuery<IncidentEventCounterEntry | null>;
@@ -135,7 +135,7 @@ export class MongoIncidentStore implements IncidentStorePort {
       .findOneAndUpdate(
         { _id: `incident_correlation_lock:${scopeKey}` },
         { $inc: { seq: 1 } },
-        { upsert: true, new: true, session },
+        { upsert: true, returnDocument: 'after', session },
       )
       .lean()
       .exec();
@@ -265,7 +265,7 @@ export class MongoIncidentStore implements IncidentStorePort {
           },
           $inc: { auditSequence: 1 },
         },
-        { upsert: true, new: true, session },
+        { upsert: true, returnDocument: 'after', session },
       )
       .lean()
       .exec();
@@ -326,7 +326,7 @@ export class MongoIncidentStore implements IncidentStorePort {
       .findOneAndUpdate(
         { _id: 'incident_event_seq' },
         { $inc: { seq: 1 } },
-        { upsert: true, new: true, session },
+        { upsert: true, returnDocument: 'after', session },
       )
       .lean()
       .exec();

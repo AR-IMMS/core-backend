@@ -26,6 +26,9 @@ export interface UpsertAlertInput {
   readonly signalClass: SignalClass;
   readonly assetRef: AssetRef | null;
   readonly linkStatus: LinkStatus;
+  readonly suppressed?: boolean;
+  readonly suppressionReason?: string | null;
+  readonly maintenanceWindowId?: string | null;
   readonly incidentId: string | null;
   readonly severity: IncidentSeverity;
   readonly status: AlertStatus;
@@ -48,6 +51,7 @@ export interface ListAlertsFilter {
   readonly linkStatus?: LinkStatus;
   readonly signalClass?: SignalClass;
   readonly assetRef?: string;
+  readonly suppressed?: boolean;
 }
 
 export interface ListAlertsPage {
@@ -66,6 +70,10 @@ export interface MonitoringAlertStorePort {
     input: UpsertAlertInput,
     context: UnitOfWorkContext,
   ): Promise<UpsertAlertResult>;
+  resolveSuppressedAlert(
+    input: UpsertAlertInput,
+    context: UnitOfWorkContext,
+  ): Promise<NormalizedAlertRecord | null>;
   attachIncidentId(
     alertId: string,
     incidentId: string,

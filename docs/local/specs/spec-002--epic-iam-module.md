@@ -8,6 +8,8 @@
 **Related documents:** `docs/shared/PRODUCT.md`; business flows; `docs/local/adr/adr-001--platform-event-bus-for-core-modular-monolith.md`; `docs/local/specs/spec-001--platform-events.md`; platform HTTP conventions; Audit API contract  
 **Implementation status:** IAM foundation, provisioning, authentication, authorization integration, and user-administration capabilities are implemented incrementally in `src/modules/iam/`; this specification remains the behavioral source of truth and implementation must be verified against the current branch.
 
+> **2026-12-28 Implementation Alignment Note:** The live IAM catalog in `src/modules/iam/domain/permission-catalog.ts` and `src/modules/iam/domain/role-permissions.ts` now defines **26 permissions** (including Fleet, Audit, and Maintenance permissions, superseding the initial 19-permission table in §5). The `TECHNICIAN` role baseline now includes `incident:read` and `fleet:read` (in addition to `asset:read`, `monitoring:read`, `ticket:read`, `ticket:work`, `maintenance:read`, `maintenance:execute`). OIDC SSO with PKCE S256 and JWKS verification is implemented in `src/modules/iam/application/oidc-auth.service.ts` (note: moving PKCE `pendingStates` out of process RAM is planned for Phase 1 HA).
+
 ## 1. Purpose
 
 Provide secure, auditable authentication, user administration, and authorization for human users without introducing a generic policy engine or premature multi-tenant architecture. This specification defines a baseline that can be extended as business flows evolve.

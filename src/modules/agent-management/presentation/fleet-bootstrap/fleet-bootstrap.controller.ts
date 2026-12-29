@@ -182,10 +182,13 @@ export class FleetBootstrapController {
       opampEndpoint,
       otlpEndpoint,
       agentVersion:
-        this.config.get<string>('FLEET_BOOTSTRAP_AGENT_VERSION') ?? 'v0.2.2',
+        this.config.get<string>('FLEET_BOOTSTRAP_AGENT_VERSION') ?? 'v0.2.3',
       agentRepo:
         this.config.get<string>('FLEET_BOOTSTRAP_AGENT_REPO') ??
         'AR-IMMS/telemetry-agent',
+      artifactBaseUrl: this.config.get<string>(
+        'FLEET_BOOTSTRAP_ARTIFACT_BASE_URL',
+      ),
       defaultEnv:
         this.config.get<string>('FLEET_BOOTSTRAP_DEFAULT_ENV') ?? 'prod',
     };

@@ -6,7 +6,11 @@ import type { AssetCatalogStorePort } from '../../application/assets/asset-catal
 import type { AssetModelCatalogEntry } from '../../application/assets/asset-catalog.port';
 import type { AssetPurgeStorePort } from '../../application/assets/asset-store.port';
 import type { AssetAgentProjectionCommands } from '../../contracts/asset-agent-projection.contract';
-import { Asset, type AssetHardwareInfo } from '../../domain/asset/asset';
+import {
+  Asset,
+  type AssetDiscoverySnapshot,
+  type AssetHardwareInfo,
+} from '../../domain/asset/asset';
 import type {
   AssetModelReference,
   AssetTypeReference,
@@ -44,6 +48,7 @@ interface AssetDocument {
   agentBindingGeneration?: string;
   agentBindingRevision?: number;
   hardware?: AssetHardwareInfo | null;
+  discovery?: AssetDiscoverySnapshot | null;
 }
 interface CatalogDocument {
   id: string;
@@ -162,7 +167,7 @@ export class MongoAssetStore
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           setDefaultsOnInsert: false,
           session: context,
         },
@@ -216,6 +221,7 @@ export class MongoAssetStore
         },
         {
           $unset: { agentId: 1, agentBindingGeneration: 1 },
+          $set: { discovery: null },
           $inc: { agentBindingRevision: 1 },
         },
         { session: context },
@@ -246,7 +252,48 @@ export class MongoAssetStore
             },
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
+      )
+      .lean()
+      .exec();
+    return Boolean(updated);
+  }
+
+  async updateDiscoveryByAgentId(input: {
+    readonly agentId: string;
+    readonly discovery: AssetDiscoverySnapshot;
+  }): Promise<boolean> {
+    const updated = await this.assets
+      .findOneAndUpdate(
+        { agentId: input.agentId },
+        {
+          $set: {
+            discovery: {
+              dockerAccess: input.discovery.dockerAccess,
+              detectedStacks: input.discovery.detectedStacks.map((s) => ({
+                stack: s.stack,
+                supported: s.supported,
+                source: s.source,
+                confidence: s.confidence,
+                ...(s.name ? { name: s.name } : {}),
+                ...(s.image ? { image: s.image } : {}),
+                ...(s.containerName ? { containerName: s.containerName } : {}),
+                ...(s.endpointHint ? { endpointHint: s.endpointHint } : {}),
+                ...(s.ports ? { ports: [...s.ports] } : {}),
+              })),
+              recommendedTemplates: input.discovery.recommendedTemplates.map(
+                (t) => ({
+                  templateId: t.templateId,
+                  name: t.name,
+                  stack: t.stack,
+                  signal: t.signal,
+                }),
+              ),
+              scannedAt: input.discovery.scannedAt,
+            },
+          },
+        },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -348,5 +395,6 @@ function toAsset(document: AssetDocument): Asset {
     ...document,
     agentId: document.agentId ?? null,
     hardware: document.hardware ?? null,
+    discovery: document.discovery ?? null,
   });
 }

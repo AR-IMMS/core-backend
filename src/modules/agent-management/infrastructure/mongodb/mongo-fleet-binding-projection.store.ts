@@ -78,6 +78,30 @@ export class MongoFleetBindingProjectionStore implements BindingProjectionPort {
     return { ...binding, source };
   }
 
+  async findActiveByAgentId(
+    agentId: string,
+    enrollmentId?: string,
+    context?: UnitOfWorkContext,
+  ): Promise<AgentBinding | null> {
+    const bindings = fleetMongoCollection(
+      this.connection,
+      'agent_management_fleet_bindings',
+    );
+    const filter: Record<string, unknown> = {
+      installationId: agentId,
+      status: 'active',
+    };
+    if (enrollmentId) {
+      filter['fleetBindingId'] = enrollmentId;
+    }
+    const document = await bindings.findOne(
+      filter,
+      context ? { session: context } : undefined,
+    );
+    if (!document) return null;
+    return parseBinding(document);
+  }
+
   async upsert(
     input: BindingIdentity & { readonly createdAt: Date },
     context: UnitOfWorkContext,

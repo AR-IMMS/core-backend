@@ -1,9 +1,13 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   ASSET_GRAPH_QUERIES_PORT,
   type AssetGraphQueriesPort,
 } from '@modules/asset-topology';
+import {
+  MAINTENANCE_WINDOW_QUERIES_PORT,
+  type MaintenanceWindowQueriesPort,
+} from '@modules/maintenance/contracts';
 import {
   INCIDENT_ALERT_CORRELATOR_PORT,
   type IncidentAlertCorrelatorPort,
@@ -71,6 +75,9 @@ export class IngestAlertsUseCase {
     private readonly now: () => Date = () => new Date(),
     @Inject(MONITORING_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
+    @Optional()
+    @Inject(MAINTENANCE_WINDOW_QUERIES_PORT)
+    private readonly maintenanceWindows?: MaintenanceWindowQueriesPort,
   ) {}
 
   async execute(input: IncomingAlertBatch): Promise<AlertIngestSummary> {
@@ -110,9 +117,36 @@ export class IngestAlertsUseCase {
           alert.targetHint,
         );
         const fingerprint = alert.fingerprint.trim();
-        const suppressed =
+        let suppressed =
           link.link_status === 'LINKED' &&
           link.target_lifecycle_state === 'MAINTENANCE';
+        let suppressionReason: string | null = suppressed
+          ? 'MAINTENANCE'
+          : null;
+        let maintenanceWindowId: string | null = null;
+        if (
+          !suppressed &&
+          link.link_status === 'LINKED' &&
+          this.maintenanceWindows &&
+          typeof this.assetGraph.resolveLocationScope === 'function'
+        ) {
+          const scope = await this.assetGraph.resolveLocationScope(
+            link.asset_ref,
+          );
+          const matchedWindow =
+            await this.maintenanceWindows.findActiveWindowForTarget({
+              assetId: scope.asset_id,
+              rackId: scope.rack_id,
+              roomId: scope.room_id,
+              siteId: scope.site_id,
+              at: alert.startsAt,
+            });
+          if (matchedWindow) {
+            suppressed = true;
+            suppressionReason = 'SCHEDULED_MAINTENANCE_WINDOW';
+            maintenanceWindowId = matchedWindow.windowId;
+          }
+        }
         const correlationScopeKey =
           link.link_status === 'LINKED'
             ? (link.correlation_scope_key ?? `ref:${link.asset_ref}`)
@@ -130,6 +164,8 @@ export class IngestAlertsUseCase {
           assetRef: link.asset_ref,
           linkStatus: link.link_status,
           suppressed,
+          suppressionReason,
+          maintenanceWindowId,
           correlationScopeKey,
           incidentId: null,
           severity: alert.severity,
@@ -143,11 +179,7 @@ export class IngestAlertsUseCase {
     );
 
     const partitionKeys = [
-      ...new Set(
-        prepared
-          .filter((item) => !item.suppressed)
-          .map((item) => item.correlationScopeKey),
-      ),
+      ...new Set(prepared.map((item) => item.correlationScopeKey)),
     ];
     if (partitionKeys.length === 0 && input.idempotencyKey) {
       partitionKeys.push(`idem:${input.idempotencyKey}`);
@@ -194,12 +226,6 @@ export class IngestAlertsUseCase {
           const incidentIds = new Set<string>();
 
           for (const item of prepared) {
-            if (item.suppressed) {
-              linked += 1;
-              suppressed += 1;
-              continue;
-            }
-
             if (item.status === 'resolved') {
               const correlated = await this.correlator.correlateAlert(
                 {
@@ -221,11 +247,26 @@ export class IngestAlertsUseCase {
                 context,
               );
               if (correlated.incidentId === null) {
+                if (item.suppressed) {
+                  const resolvedSuppressed =
+                    await this.store.resolveSuppressedAlert(item, context);
+                  if (resolvedSuppressed !== null) {
+                    deduplicated += 1;
+                    linked += 1;
+                    suppressed += 1;
+                    continue;
+                  }
+                }
                 ignored += 1;
                 continue;
               }
 
-              const result = await this.store.upsertAlert(item, context);
+              const result = await this.store.upsertAlert(
+                item.suppressed
+                  ? { ...item, suppressed: false, suppressionReason: null }
+                  : item,
+                context,
+              );
               if (result.deduplicated) {
                 deduplicated += 1;
               }
@@ -245,6 +286,16 @@ export class IngestAlertsUseCase {
                 txEvents.push(...correlated.pendingEvents);
               }
               incidentIds.add(correlated.incidentId);
+              continue;
+            }
+
+            if (item.suppressed) {
+              const result = await this.store.upsertAlert(item, context);
+              if (result.deduplicated) {
+                deduplicated += 1;
+              }
+              linked += 1;
+              suppressed += 1;
               continue;
             }
 

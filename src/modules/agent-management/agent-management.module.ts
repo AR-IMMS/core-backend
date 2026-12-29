@@ -2,6 +2,10 @@ import { forwardRef, Logger, Module } from '@nestjs/common';
 import { OUTBOX_WRITER_PORT, UNIT_OF_WORK_PORT } from '@platform/events';
 import type { OutboxWriterPort, UnitOfWorkPort } from '@platform/events';
 import { NatsJetStreamService } from '@platform/nats';
+import {
+  REALTIME_EVENT_PUBLISHER_PORT,
+  type PlatformRealtimePublisherPort,
+} from '@platform/realtime';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import {
   ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
@@ -62,6 +66,7 @@ import { RequestFleetInvitationUseCase } from './application/enrollment/request-
 import { CancelFleetInvitationUseCase } from './application/enrollment/cancel-fleet-invitation.use-case';
 import { HandleEnrollmentCompletedUseCase } from './application/enrollment/handle-enrollment-completed.use-case';
 import { UnlinkAgentBindingUseCase } from './application/unlink/unlink-agent-binding.use-case';
+import { HandleAgentUninstalledUseCase } from './application/revocation/handle-agent-uninstalled.use-case';
 import { FleetRevocationOutboxConsumer } from './application/revocation/fleet-revocation-outbox.consumer';
 import { FleetInvitationController } from './presentation/fleet-enrollment/fleet-invitation.controller';
 import { FleetBootstrapController } from './presentation/fleet-bootstrap/fleet-bootstrap.controller';
@@ -87,6 +92,9 @@ import { FleetManagerAdapterModule } from './infrastructure/fleet/fleet-manager-
 import { MongoFleetBindingProjectionStore } from './infrastructure/mongodb/mongo-fleet-binding-projection.store';
 import { FleetEnrollmentNatsConsumer } from './infrastructure/nats/fleet-enrollment-nats.consumer';
 import { FleetAgentHardwareNatsConsumer } from './infrastructure/nats/fleet-agent-hardware-nats.consumer';
+import { FleetAgentUninstallNatsConsumer } from './infrastructure/nats/fleet-agent-uninstall-nats.consumer';
+import { FleetAgentDiscoveryNatsConsumer } from './infrastructure/nats/fleet-agent-discovery-nats.consumer';
+import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtime-bridge.consumer';
 
 @Module({
   imports: [forwardRef(() => AssetTopologyModule), FleetManagerAdapterModule],
@@ -300,7 +308,34 @@ import { FleetAgentHardwareNatsConsumer } from './infrastructure/nats/fleet-agen
         { token: NatsJetStreamService, optional: true },
       ],
     },
+    {
+      provide: HandleAgentUninstalledUseCase,
+      useFactory: (
+        bindings: BindingProjectionPort,
+        unitOfWork: UnitOfWorkPort,
+        outbox: OutboxWriterPort,
+        assetAgentProjection: AssetAgentProjectionCommands,
+        realtime?: PlatformRealtimePublisherPort,
+      ) =>
+        new HandleAgentUninstalledUseCase(
+          bindings,
+          unitOfWork,
+          outbox,
+          assetAgentProjection,
+          realtime,
+        ),
+      inject: [
+        BINDING_PROJECTION_PORT,
+        UNIT_OF_WORK_PORT,
+        OUTBOX_WRITER_PORT,
+        ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+        { token: REALTIME_EVENT_PUBLISHER_PORT, optional: true },
+      ],
+    },
+    FleetAgentUninstallNatsConsumer,
+    FleetAgentDiscoveryNatsConsumer,
     FleetAgentHardwareNatsConsumer,
+    FleetRealtimeBridgeConsumer,
     {
       provide: AGENT_BINDING_QUERIES_PORT,
       useFactory: (

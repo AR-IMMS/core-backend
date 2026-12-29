@@ -32,7 +32,7 @@ interface MongoQuery<TResult> {
 
 interface MongoWriteOptions {
   readonly upsert?: boolean;
-  readonly new?: boolean;
+  readonly returnDocument?: 'after' | 'before';
   readonly setDefaultsOnInsert?: boolean;
   readonly session?: ClientSession;
 }
@@ -150,7 +150,7 @@ export class MongoTopologyStore implements TopologyStorePort {
         { id: siteId },
         { $inc: { roomWriteRevision: 1 } },
         {
-          new: true,
+          returnDocument: 'after',
           session: context as unknown as ClientSession,
         },
       )
@@ -195,7 +195,7 @@ export class MongoTopologyStore implements TopologyStorePort {
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           setDefaultsOnInsert: false,
           session: context as unknown as ClientSession,
         },
@@ -258,7 +258,7 @@ export class MongoTopologyStore implements TopologyStorePort {
         },
         { $inc: { layoutRevision: 1 } },
         {
-          new: true,
+          returnDocument: 'after',
           session: context as unknown as ClientSession,
         },
       )
@@ -289,7 +289,7 @@ export class MongoTopologyStore implements TopologyStorePort {
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           setDefaultsOnInsert: false,
           session: context as unknown as ClientSession,
         },
@@ -313,7 +313,10 @@ export class MongoTopologyStore implements TopologyStorePort {
           status: { $ne: 'RETIRED' },
         },
         { $set: { status: 'RETIRED' }, $inc: { auditSequence: 1 } },
-        { new: true, session: context as unknown as ClientSession },
+        {
+          returnDocument: 'after',
+          session: context as unknown as ClientSession,
+        },
       )
       .lean()
       .exec();
@@ -329,7 +332,10 @@ export class MongoTopologyStore implements TopologyStorePort {
       .findOneAndUpdate(
         { id, layoutRevision: expectedRevision, status: 'RETIRED' },
         { $set: { status: 'ACTIVE' }, $inc: { auditSequence: 1 } },
-        { new: true, session: context as unknown as ClientSession },
+        {
+          returnDocument: 'after',
+          session: context as unknown as ClientSession,
+        },
       )
       .lean()
       .exec();

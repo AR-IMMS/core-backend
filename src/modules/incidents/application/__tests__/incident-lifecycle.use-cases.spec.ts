@@ -118,7 +118,14 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
       type: 'human',
       id: 'op-1',
     });
-    expect(off.outbox.append).toHaveBeenCalledTimes(1);
+    expect(off.outbox.append).toHaveBeenCalledTimes(2);
+    expect(
+      off.outbox.append.mock.calls.some(
+        (call) =>
+          (call[0] as { event_type?: string }).event_type ===
+          INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+      ),
+    ).toBe(false);
 
     const on = makeDeps(true);
     const res = await on.useCases.confirmIncident(
@@ -140,10 +147,14 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
         failure_code: null,
       },
     ]);
-    expect(on.outbox.append).toHaveBeenCalledTimes(2);
-    expect(on.outbox.append.mock.calls[1][0].event_type).toBe(
-      INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
-    );
+    expect(on.outbox.append).toHaveBeenCalledTimes(3);
+    expect(
+      on.outbox.append.mock.calls.some(
+        (call) =>
+          (call[0] as { event_type?: string }).event_type ===
+          INCIDENT_INVESTIGATION_REQUESTED_EVENT_TYPE,
+      ),
+    ).toBe(true);
   });
 
   it('submitInvestigation completes run and signals Restate workflow best-effort', async () => {
@@ -426,6 +437,8 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
             onset_at: '2026-12-12T09:59:10Z',
             score: 0.9,
             deviation: 'z=6.10',
+            observed: 94.5,
+            baseline: 32.1,
           },
         ],
         rag_abstained: true,
@@ -461,6 +474,12 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
     expect(stored.rag_abstained).toBe(true);
     expect(stored.abstain_reason).toBe('No matching runbook found');
     expect((stored.timeline as Array<unknown>).length).toBe(1);
+    expect(
+      (stored.timeline as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({
+      observed: 94.5,
+      baseline: 32.1,
+    });
     expect((stored.citations as Array<{ doc_id: string }>)[0].doc_id).toBe(
       'rb-cpu-1',
     );

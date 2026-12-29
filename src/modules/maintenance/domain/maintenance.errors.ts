@@ -36,3 +36,17 @@ export class MaintenanceIdempotencyConflictError extends Error {
     this.name = 'MaintenanceIdempotencyConflictError';
   }
 }
+
+export class MaintenanceTicketNotFoundError extends Error {
+  constructor(ticketId: number) {
+    super(`Source Ticket '${ticketId}' was not found`);
+    this.name = 'MaintenanceTicketNotFoundError';
+  }
+}
+
+export class MaintenanceTicketAccessDeniedError extends Error {
+  constructor(ticketId: number) {
+    super(`Caller is not authorized to access source Ticket '${ticketId}'`);
+    this.name = 'MaintenanceTicketAccessDeniedError';
+  }
+}

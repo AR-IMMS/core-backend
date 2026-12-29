@@ -30,7 +30,7 @@ export interface MongoUserSetupTokenModel {
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
-    options: { new: true; session?: ClientSession },
+    options: { returnDocument: 'after'; session?: ClientSession },
   ): TokenQuery;
   updateMany(
     filter: Record<string, unknown>,
@@ -155,7 +155,7 @@ export class MongoUserSetupTokenStore implements UserSetupTokenStorePort {
         },
         { $set: { consumedAt: now, encryptedToken: null } },
         {
-          new: true,
+          returnDocument: 'after',
           session: context as unknown as ClientSession,
         },
       )

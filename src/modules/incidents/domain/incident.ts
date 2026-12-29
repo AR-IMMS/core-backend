@@ -90,6 +90,8 @@ export interface InvestigationTimelineItem {
   readonly onset_at: string;
   readonly score: number;
   readonly deviation: string;
+  readonly observed?: number | string | null;
+  readonly baseline?: number | string | null;
 }
 
 export interface InvestigationCitation {
