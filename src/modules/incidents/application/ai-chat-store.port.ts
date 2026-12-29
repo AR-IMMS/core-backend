@@ -46,6 +46,7 @@ export interface AiChatRunStatusPatch {
   readonly responsePayload?: Record<string, unknown> | null;
   readonly error?: string | null;
   readonly updatedAt: Date;
+  readonly onlyIfNonTerminal?: boolean;
 }
 
 export interface AiChatStorePort {
@@ -90,9 +91,11 @@ export interface AiChatStorePort {
     runId: string,
     event: Omit<AiChatRunEventRecord, 'seq' | 'runId' | 'sessionId'>,
     updatedAt: Date,
+    uow?: UnitOfWorkContext,
   ): Promise<AiChatRunEventRecord>;
   updateRunStatus(
     runId: string,
     patch: AiChatRunStatusPatch,
+    uow?: UnitOfWorkContext,
   ): Promise<AiChatRunRecord | null>;
 }

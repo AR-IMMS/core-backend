@@ -197,12 +197,17 @@ export class MongoAiChatStore implements AiChatStorePort {
     runId: string,
     event: Omit<AiChatRunEventRecord, 'seq' | 'runId' | 'sessionId'>,
     updatedAt: Date,
+    uow?: UnitOfWorkContext,
   ): Promise<AiChatRunEventRecord> {
+    const dbSession = getMongoSession(uow);
     const updatedSession = await this.sessions
       .findOneAndUpdate(
         { sessionId },
         { $inc: { nextEventSeq: 1 }, $set: { updatedAt } },
-        { returnDocument: 'after' },
+        {
+          returnDocument: 'after',
+          ...(dbSession ? { session: dbSession } : {}),
+        },
       )
       .lean()
       .exec();
@@ -222,7 +227,10 @@ export class MongoAiChatStore implements AiChatStorePort {
       .findOneAndUpdate(
         { runId },
         { $push: { events: { ...record } }, $set: { updatedAt } },
-        { returnDocument: 'after' },
+        {
+          returnDocument: 'after',
+          ...(dbSession ? { session: dbSession } : {}),
+        },
       )
       .lean()
       .exec();
@@ -233,7 +241,12 @@ export class MongoAiChatStore implements AiChatStorePort {
   async updateRunStatus(
     runId: string,
     patch: AiChatRunStatusPatch,
+    uow?: UnitOfWorkContext,
   ): Promise<AiChatRunRecord | null> {
+    const dbSession = getMongoSession(uow);
+    const filter: Record<string, unknown> = patch.onlyIfNonTerminal
+      ? { runId, status: { $nin: ['COMPLETED', 'FAILED'] } }
+      : { runId };
     const setFields: Record<string, unknown> = {
       status: patch.status,
       updatedAt: patch.updatedAt,
@@ -249,9 +262,12 @@ export class MongoAiChatStore implements AiChatStorePort {
 
     const updated = await this.runs
       .findOneAndUpdate(
-        { runId },
+        filter,
         { $set: setFields },
-        { returnDocument: 'after' },
+        {
+          returnDocument: 'after',
+          ...(dbSession ? { session: dbSession } : {}),
+        },
       )
       .lean()
       .exec();
