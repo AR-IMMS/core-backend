@@ -119,6 +119,12 @@ class InMemoryAiChatStore implements AiChatStorePort {
   ): Promise<AiChatRunRecord | null> {
     const run = this.runs.get(runId);
     if (!run) return Promise.resolve(null);
+    if (
+      patch.onlyIfNonTerminal &&
+      (run.status === 'COMPLETED' || run.status === 'FAILED')
+    ) {
+      return Promise.resolve(null);
+    }
     const next: AiChatRunRecord = {
       ...run,
       status: patch.status,
@@ -305,10 +311,10 @@ describe('AiChatService', () => {
     expect(replayed.map((m) => m.type)).toEqual(['tool_start', 'answer.final']);
   });
 
-  it('marks run FAILED immediately when dispatch fails', async () => {
+  it('marks run FAILED immediately when dispatch fails and emits failed audit fact', async () => {
     global.fetch = jest.fn().mockRejectedValue(new Error('ECONNREFUSED'));
 
-    const { service } = createHarness();
+    const { service, outboxEvents } = createHarness();
     const created = await service.submitChat({
       ownerId: 'user-1',
       ownerRole: 'OPERATOR',
@@ -324,5 +330,288 @@ describe('AiChatService', () => {
       'run.accepted',
       'run.failed',
     ]);
+    expect(outboxEvents).toHaveLength(2);
+    expect(outboxEvents[1]).toMatchObject({
+      resource: {
+        type: 'incidents.ai_chat_run',
+        id: created.run_id,
+        sequence: 2,
+      },
+      payload: {
+        actor: { type: 'system', id: 'core-backend' },
+        action: 'incidents.ai_chat.failed',
+      },
+    });
+  });
+
+  it('ignores duplicate terminal callbacks and emits terminal audit fact once', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 202,
+      text: () => Promise.resolve(''),
+    });
+
+    const { service, outboxEvents } = createHarness();
+    const created = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'Summarize node-a outage',
+    });
+
+    const first = await service.ingestRunEvent(created.run_id, {
+      event: 'answer.final',
+      summary: 'Final answer',
+      payload: {
+        answer: 'Disk full on /var/lib/postgresql.',
+        detected_intent: 'incident_investigation',
+      },
+      timestamp: '2026-12-30T00:00:02Z',
+    });
+    const dupAnswer = await service.ingestRunEvent(created.run_id, {
+      event: 'answer.final',
+      summary: 'Duplicate answer',
+      payload: {
+        answer: 'SHOULD NOT OVERWRITE',
+        detected_intent: 'other',
+      },
+      timestamp: '2026-12-30T00:00:03Z',
+    });
+    const lateFail = await service.ingestRunEvent(created.run_id, {
+      event: 'run.failed',
+      summary: 'Late error',
+      payload: { error: 'timeout' },
+      timestamp: '2026-12-30T00:00:04Z',
+    });
+
+    expect(first.seq).toBe(2);
+    expect(dupAnswer).toEqual({ accepted: true, seq: 2 });
+    expect(lateFail).toEqual({ accepted: true, seq: 2 });
+
+    const run = await service.getRun(created.run_id, 'user-1');
+    expect(run.status).toBe('COMPLETED');
+    expect(run.answer).toBe('Disk full on /var/lib/postgresql.');
+    expect(run.events).toHaveLength(2);
+
+    expect(outboxEvents).toHaveLength(2);
+    expect(outboxEvents[1]).toMatchObject({
+      event_type: 'audit.fact',
+      producer: 'incidents',
+      resource: {
+        type: 'incidents.ai_chat_run',
+        id: created.run_id,
+        sequence: 2,
+      },
+      payload: {
+        actor: { type: 'service', id: 'sre-agent' },
+        action: 'incidents.ai_chat.completed',
+      },
+    });
+  });
+
+  it('buffers live events while replay is in flight to avoid SSE gaps or duplicates', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 202,
+      text: () => Promise.resolve(''),
+    });
+
+    const { service, store } = createHarness();
+    const created = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'Check kafka lag',
+    });
+
+    const initialReplay = await store.listSessionEventsAfter(
+      created.session_id,
+      0,
+      200,
+    );
+    let resolveReplay!: (events: readonly AiChatRunEventRecord[]) => void;
+    jest.spyOn(store, 'listSessionEventsAfter').mockImplementationOnce(
+      () =>
+        new Promise<readonly AiChatRunEventRecord[]>((resolve) => {
+          resolveReplay = resolve;
+        }),
+    );
+
+    const stream$ = await service.streamSession(
+      created.session_id,
+      'user-1',
+      '0',
+    );
+    const receivedIds: string[] = [];
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    const sub = stream$.subscribe((msg) => {
+      if (typeof msg.id === 'string') {
+        receivedIds.push(msg.id);
+        if (receivedIds.length === 2) {
+          resolveDone();
+        }
+      }
+    });
+
+    // Emit a live event (seq 2) while replay (seq 1) is still unresolved.
+    await service.ingestRunEvent(created.run_id, {
+      event: 'tool_start',
+      summary: 'Querying Prometheus',
+      payload: { tool: 'query_prometheus' },
+      timestamp: '2026-12-30T00:00:01Z',
+    });
+    expect(receivedIds).toEqual([]);
+
+    // Resolve replay with seq 1; expect seq 1 followed by buffered seq 2.
+    resolveReplay(initialReplay);
+    await done;
+    sub.unsubscribe();
+
+    expect(receivedIds).toEqual(['1', '2']);
+  });
+
+  it('allows only one concurrent terminal callback to win CAS and write audit fact', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 202,
+      text: () => Promise.resolve(''),
+    });
+
+    const { service, outboxEvents } = createHarness();
+    const created = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'Race test',
+    });
+
+    await Promise.all([
+      service.ingestRunEvent(created.run_id, {
+        event: 'answer.final',
+        summary: 'Final',
+        payload: { answer: 'Winner answer', detected_intent: 'qa' },
+        timestamp: '2026-12-30T00:00:02Z',
+      }),
+      service.ingestRunEvent(created.run_id, {
+        event: 'run.failed',
+        summary: 'Error',
+        payload: { error: 'Late failure' },
+        timestamp: '2026-12-30T00:00:02Z',
+      }),
+    ]);
+
+    const run = await service.getRun(created.run_id, 'user-1');
+    expect(run.status).toBe('COMPLETED');
+    expect(run.events).toHaveLength(2);
+    expect(outboxEvents).toHaveLength(2);
+    expect(outboxEvents[1]).toMatchObject({
+      payload: { action: 'incidents.ai_chat.completed' },
+    });
+  });
+
+  it('emits failed audit fact on run.failed and ignores subsequent answer.final', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 202,
+      text: () => Promise.resolve(''),
+    });
+
+    const { service, outboxEvents } = createHarness();
+    const created = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'Fail test',
+    });
+
+    const failRes = await service.ingestRunEvent(created.run_id, {
+      event: 'run.failed',
+      summary: 'Boom',
+      payload: { error: 'agent timeout' },
+      timestamp: '2026-12-30T00:00:02Z',
+    });
+    const dupFail = await service.ingestRunEvent(created.run_id, {
+      event: 'run.failed',
+      summary: 'Boom 2',
+      payload: { error: 'duplicate' },
+      timestamp: '2026-12-30T00:00:03Z',
+    });
+    const lateWin = await service.ingestRunEvent(created.run_id, {
+      event: 'answer.final',
+      summary: 'Too late',
+      payload: { answer: 'Should be ignored' },
+      timestamp: '2026-12-30T00:00:04Z',
+    });
+
+    expect(failRes.seq).toBe(2);
+    expect(dupFail).toEqual({ accepted: true, seq: 2 });
+    expect(lateWin).toEqual({ accepted: true, seq: 2 });
+    expect(outboxEvents).toHaveLength(2);
+    expect(outboxEvents[1]).toMatchObject({
+      payload: {
+        actor: { type: 'service', id: 'sre-agent' },
+        action: 'incidents.ai_chat.failed',
+      },
+    });
+  });
+
+  it('forwards replay errors and ignores resolved replay after unsubscribe', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 202,
+      text: () => Promise.resolve(''),
+    });
+
+    const { service, store } = createHarness();
+    const created = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'Replay error test',
+    });
+
+    jest
+      .spyOn(store, 'listSessionEventsAfter')
+      .mockRejectedValueOnce(new Error('mongo unavailable'));
+
+    const errStream$ = await service.streamSession(
+      created.session_id,
+      'user-1',
+      '0',
+    );
+    await expect(
+      new Promise<void>((resolve, reject) => {
+        errStream$.subscribe({ complete: resolve, error: reject });
+      }),
+    ).rejects.toThrow('mongo unavailable');
+
+    let resolveLate!: (events: readonly AiChatRunEventRecord[]) => void;
+    jest.spyOn(store, 'listSessionEventsAfter').mockImplementationOnce(
+      () =>
+        new Promise<readonly AiChatRunEventRecord[]>((resolve) => {
+          resolveLate = resolve;
+        }),
+    );
+    const stream2$ = await service.streamSession(
+      created.session_id,
+      'user-1',
+      '0',
+    );
+    const seen: string[] = [];
+    const sub2 = stream2$.subscribe((m) => {
+      if (typeof m.id === 'string') seen.push(m.id);
+    });
+    sub2.unsubscribe();
+    resolveLate([
+      {
+        seq: 1,
+        runId: created.run_id,
+        sessionId: created.session_id,
+        event: 'run.accepted',
+        summary: 'accepted',
+        payload: {},
+        timestamp: '2026-12-30T00:00:00Z',
+      },
+    ]);
+    await Promise.resolve();
+    expect(seen).toEqual([]);
   });
 });

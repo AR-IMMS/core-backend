@@ -15,17 +15,7 @@ import {
   type OutboxWriterPort,
   type UnitOfWorkPort,
 } from '@platform/events';
-import {
-  concat,
-  filter,
-  finalize,
-  from,
-  interval,
-  map,
-  merge,
-  Observable,
-  Subject,
-} from 'rxjs';
+import { interval, Observable, Subject } from 'rxjs';
 import {
   AI_CHAT_STORE,
   type AiChatRunEventRecord,
@@ -216,23 +206,65 @@ export class AiChatService {
     const dispatched = await this.dispatchToSreAgent(run, cmd, history);
     if (!dispatched.ok) {
       const failTime = this.now();
-      await this.store.updateRunStatus(run.runId, {
-        status: 'FAILED',
-        error: dispatched.error,
-        updatedAt: failTime,
+      const failedEvent = await this.unitOfWork.run(async (context) => {
+        const updated = await this.store.updateRunStatus(
+          run.runId,
+          {
+            status: 'FAILED',
+            error: dispatched.error,
+            updatedAt: failTime,
+            onlyIfNonTerminal: true,
+          },
+          context,
+        );
+        if (!updated) {
+          return null;
+        }
+        const ev = await this.store.appendRunEvent(
+          session.sessionId,
+          run.runId,
+          {
+            event: 'run.failed',
+            summary: 'Không thể gửi yêu cầu tới SRE Agent.',
+            payload: { error: dispatched.error },
+            timestamp: failTime.toISOString(),
+          },
+          failTime,
+          context,
+        );
+        await this.outbox.append(
+          {
+            event_id: this.generateId(),
+            event_type: AUDIT_FACT_EVENT_TYPE,
+            event_version: AUDIT_FACT_EVENT_VERSION_V2,
+            producer: 'incidents',
+            occurred_at: failTime.toISOString(),
+            resource: {
+              type: 'incidents.ai_chat_run',
+              id: run.runId,
+              sequence: 2,
+            },
+            payload: {
+              actor: { type: 'system', id: 'core-backend' },
+              action: 'incidents.ai_chat.failed',
+              changes: [
+                { field: 'status', before: run.status, after: 'FAILED' },
+                {
+                  field: 'error',
+                  before: null,
+                  after: dispatched.error.slice(0, 500),
+                },
+              ],
+            },
+            context: cmd.requestId ? { request_id: cmd.requestId } : {},
+          },
+          context,
+        );
+        return ev;
       });
-      const failedEvent = await this.store.appendRunEvent(
-        session.sessionId,
-        run.runId,
-        {
-          event: 'run.failed',
-          summary: 'Không thể gửi yêu cầu tới SRE Agent.',
-          payload: { error: dispatched.error },
-          timestamp: failTime.toISOString(),
-        },
-        failTime,
-      );
-      this.emitToSession(session.sessionId, failedEvent);
+      if (failedEvent) {
+        this.emitToSession(session.sessionId, failedEvent);
+      }
       return {
         run_id: run.runId,
         session_id: session.sessionId,
@@ -256,7 +288,164 @@ export class AiChatService {
       throw new AiChatNotFoundError(`AI chat run '${runId}' was not found.`);
     }
 
+    // Idempotency guard: ignore duplicate callbacks once the run is terminal.
+    if (run.status === 'COMPLETED' || run.status === 'FAILED') {
+      const lastSeq =
+        run.events.length > 0 ? run.events[run.events.length - 1].seq : 0;
+      return { accepted: true, seq: lastSeq };
+    }
+
     const updatedAt = this.now();
+
+    if (incoming.event === 'answer.final') {
+      const answer =
+        typeof incoming.payload.answer === 'string'
+          ? incoming.payload.answer
+          : '';
+      const detectedIntent =
+        typeof incoming.payload.detected_intent === 'string'
+          ? incoming.payload.detected_intent
+          : null;
+      const persisted = await this.unitOfWork.run(async (context) => {
+        // Atomic CAS guard: only the first terminal callback persists event + audit fact.
+        const updated = await this.store.updateRunStatus(
+          run.runId,
+          {
+            status: 'COMPLETED',
+            answer,
+            detectedIntent,
+            responsePayload: incoming.payload,
+            updatedAt,
+            onlyIfNonTerminal: true,
+          },
+          context,
+        );
+        if (!updated) {
+          return null;
+        }
+        const ev = await this.store.appendRunEvent(
+          run.sessionId,
+          run.runId,
+          {
+            event: incoming.event,
+            summary: incoming.summary,
+            payload: incoming.payload,
+            timestamp: incoming.timestamp,
+          },
+          updatedAt,
+          context,
+        );
+        await this.outbox.append(
+          {
+            event_id: this.generateId(),
+            event_type: AUDIT_FACT_EVENT_TYPE,
+            event_version: AUDIT_FACT_EVENT_VERSION_V2,
+            producer: 'incidents',
+            occurred_at: updatedAt.toISOString(),
+            resource: {
+              type: 'incidents.ai_chat_run',
+              id: run.runId,
+              sequence: 2,
+            },
+            payload: {
+              actor: { type: 'service', id: 'sre-agent' },
+              action: 'incidents.ai_chat.completed',
+              changes: [
+                { field: 'status', before: run.status, after: 'COMPLETED' },
+                {
+                  field: 'detected_intent',
+                  before: null,
+                  after: detectedIntent,
+                },
+              ],
+            },
+            context: {},
+          },
+          context,
+        );
+        return ev;
+      });
+      if (!persisted) {
+        const latest = await this.store.findRunById(runId);
+        const lastSeq =
+          latest && latest.events.length > 0
+            ? latest.events[latest.events.length - 1].seq
+            : 0;
+        return { accepted: true, seq: lastSeq };
+      }
+      this.emitToSession(run.sessionId, persisted);
+      return { accepted: true, seq: persisted.seq };
+    }
+
+    if (incoming.event === 'run.failed') {
+      const errMsg =
+        typeof incoming.payload.error === 'string'
+          ? incoming.payload.error
+          : incoming.summary || 'AI chat run failed';
+      const persisted = await this.unitOfWork.run(async (context) => {
+        const updated = await this.store.updateRunStatus(
+          run.runId,
+          {
+            status: 'FAILED',
+            error: errMsg,
+            updatedAt,
+            onlyIfNonTerminal: true,
+          },
+          context,
+        );
+        if (!updated) {
+          return null;
+        }
+        const ev = await this.store.appendRunEvent(
+          run.sessionId,
+          run.runId,
+          {
+            event: incoming.event,
+            summary: incoming.summary,
+            payload: incoming.payload,
+            timestamp: incoming.timestamp,
+          },
+          updatedAt,
+          context,
+        );
+        await this.outbox.append(
+          {
+            event_id: this.generateId(),
+            event_type: AUDIT_FACT_EVENT_TYPE,
+            event_version: AUDIT_FACT_EVENT_VERSION_V2,
+            producer: 'incidents',
+            occurred_at: updatedAt.toISOString(),
+            resource: {
+              type: 'incidents.ai_chat_run',
+              id: run.runId,
+              sequence: 2,
+            },
+            payload: {
+              actor: { type: 'service', id: 'sre-agent' },
+              action: 'incidents.ai_chat.failed',
+              changes: [
+                { field: 'status', before: run.status, after: 'FAILED' },
+                { field: 'error', before: null, after: errMsg.slice(0, 500) },
+              ],
+            },
+            context: {},
+          },
+          context,
+        );
+        return ev;
+      });
+      if (!persisted) {
+        const latest = await this.store.findRunById(runId);
+        const lastSeq =
+          latest && latest.events.length > 0
+            ? latest.events[latest.events.length - 1].seq
+            : 0;
+        return { accepted: true, seq: lastSeq };
+      }
+      this.emitToSession(run.sessionId, persisted);
+      return { accepted: true, seq: persisted.seq };
+    }
+
     const persisted = await this.store.appendRunEvent(
       run.sessionId,
       run.runId,
@@ -269,39 +458,14 @@ export class AiChatService {
       updatedAt,
     );
 
-    if (incoming.event === 'answer.final') {
-      const answer =
-        typeof incoming.payload.answer === 'string'
-          ? incoming.payload.answer
-          : '';
-      const detectedIntent =
-        typeof incoming.payload.detected_intent === 'string'
-          ? incoming.payload.detected_intent
-          : null;
-      await this.store.updateRunStatus(run.runId, {
-        status: 'COMPLETED',
-        answer,
-        detectedIntent,
-        responsePayload: incoming.payload,
-        updatedAt,
-      });
-    } else if (incoming.event === 'run.failed') {
-      const errMsg =
-        typeof incoming.payload.error === 'string'
-          ? incoming.payload.error
-          : incoming.summary || 'AI chat run failed';
-      await this.store.updateRunStatus(run.runId, {
-        status: 'FAILED',
-        error: errMsg,
-        updatedAt,
-      });
-    } else if (
+    if (
       run.status === 'QUEUED' &&
       (incoming.event === 'run_start' || incoming.event === 'turn_start')
     ) {
       await this.store.updateRunStatus(run.runId, {
         status: 'RUNNING',
         updatedAt,
+        onlyIfNonTerminal: true,
       });
     }
 
@@ -325,53 +489,92 @@ export class AiChatService {
     }
 
     const parsedSeq = parseLastEventSeq(lastEventId);
-    let highestSeenSeq = parsedSeq ?? 0;
+    const MAX_SSE_BUFFER = 500;
 
-    const replay$ = from(
-      this.store.listSessionEventsAfter(sessionId, parsedSeq ?? 0, 200),
-    ).pipe(
-      (source) =>
-        new Observable<MessageEvent>((subscriber) => {
-          const sub = source.subscribe({
-            next: (events) => {
-              for (const event of events) {
-                if (event.seq > highestSeenSeq) {
-                  highestSeenSeq = event.seq;
-                }
-                subscriber.next(toSseMessage(event));
-              }
-            },
-            error: (err: unknown) => subscriber.error(err),
-            complete: () => subscriber.complete(),
+    return new Observable<MessageEvent>((subscriber) => {
+      const subject = this.getOrCreateSubject(sessionId);
+      let highestSeenSeq = parsedSeq ?? 0;
+      let replaying = true;
+      let buffered: AiChatRunEventRecord[] = [];
+      let closed = false;
+
+      // Subscribe to live events BEFORE replay starts to eliminate the replay->live gap.
+      const liveSub = subject.subscribe({
+        next: (event) => {
+          if (closed) {
+            return;
+          }
+          if (replaying) {
+            if (buffered.length >= MAX_SSE_BUFFER) {
+              buffered.shift();
+              this.logger.warn(
+                `SSE replay buffer exceeded ${MAX_SSE_BUFFER} events for session ${sessionId}; dropping oldest`,
+              );
+            }
+            buffered.push(event);
+            return;
+          }
+          if (event.seq > highestSeenSeq) {
+            highestSeenSeq = event.seq;
+            subscriber.next(toSseMessage(event));
+          }
+        },
+        error: (err: unknown) => subscriber.error(err),
+      });
+
+      const heartbeatSub = interval(25_000).subscribe(() => {
+        if (!closed) {
+          subscriber.next({
+            type: 'heartbeat',
+            data: { timestamp: this.now().toISOString() },
           });
-          return () => sub.unsubscribe();
-        }),
-    );
+        }
+      });
 
-    const subject = this.getOrCreateSubject(sessionId);
-    const live$ = subject.pipe(
-      filter((event) => event.seq > highestSeenSeq),
-      map((event) => {
-        highestSeenSeq = event.seq;
-        return toSseMessage(event);
-      }),
-    );
+      void this.store
+        .listSessionEventsAfter(sessionId, parsedSeq ?? 0, 200)
+        .then((replayed) => {
+          if (closed) {
+            return;
+          }
+          for (const event of replayed) {
+            if (closed) {
+              return;
+            }
+            if (event.seq > highestSeenSeq) {
+              highestSeenSeq = event.seq;
+              subscriber.next(toSseMessage(event));
+            }
+          }
+          buffered.sort((a, b) => a.seq - b.seq);
+          for (const event of buffered) {
+            if (closed) {
+              return;
+            }
+            if (event.seq > highestSeenSeq) {
+              highestSeenSeq = event.seq;
+              subscriber.next(toSseMessage(event));
+            }
+          }
+          buffered = [];
+          replaying = false;
+        })
+        .catch((err: unknown) => {
+          if (!closed) {
+            subscriber.error(err);
+          }
+        });
 
-    const heartbeat$ = interval(25_000).pipe(
-      map((): MessageEvent => ({
-        type: 'heartbeat',
-        data: { timestamp: this.now().toISOString() },
-      })),
-    );
-
-    return concat(replay$, merge(live$, heartbeat$)).pipe(
-      finalize(() => {
+      return () => {
+        closed = true;
+        liveSub.unsubscribe();
+        heartbeatSub.unsubscribe();
         const current = this.sessionStreams.get(sessionId);
         if (current && !current.observed) {
           this.sessionStreams.delete(sessionId);
         }
-      }),
-    );
+      };
+    });
   }
 
   async getRun(runId: string, ownerId: string): Promise<AiChatRunRecord> {
