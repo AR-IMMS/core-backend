@@ -36,6 +36,7 @@ export const envSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     SRE_AGENT_BASE_URL: z.string().trim().url().optional(),
+    CORE_CALLBACK_BASE_URL: optionalNonEmpty(z.string().trim().url()),
     SRE_AGENT_DISPATCH_TOKEN: z.string().trim().min(16).optional(),
     INCIDENT_INVESTIGATION_SUBMISSION_KEY: z.string().trim().min(32).optional(),
     INCIDENT_INVESTIGATION_TIMEOUT_SECONDS: z.coerce
