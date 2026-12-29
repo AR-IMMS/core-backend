@@ -62,6 +62,11 @@ export class OutboxRelayScheduler
         this.logger.warn(
           `Outbox relay pass completed with ${result.failed} failed delivery attempt(s)`,
         );
+        for (const failure of result.failures ?? []) {
+          this.logger.warn(
+            `Outbox delivery failure consumer=${failure.consumerId} eventType=${failure.eventType} factId=${failure.factId} attempt=${failure.attemptCount} code=${failure.errorCode} errorName=${failure.errorName} terminal=${failure.terminal}`,
+          );
+        }
       } else if (result.claimed > 0) {
         this.logger.log(
           `Outbox relay delivered ${result.delivered} of ${result.claimed} claimed fact(s)`,
