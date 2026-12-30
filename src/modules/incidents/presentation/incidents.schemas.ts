@@ -167,9 +167,31 @@ export class SubmitInvestigationDto extends createZodDto(
 export class PrepareTicketDraftDto extends createZodDto(
   prepareTicketDraftSchema,
 ) {}
+export const failInvestigationSchema = z
+  .object({
+    failure_code: z.string().trim().min(1).max(128),
+    message: z.string().trim().max(2000).optional(),
+    retryable: z.boolean().optional(),
+    failed_at: z.string().trim().max(64).optional(),
+  })
+  .strict();
+
+export const investigationFailParamsSchema = z
+  .object({
+    incident_id: z.string().trim().min(1).max(128),
+    investigation_id: z.string().trim().min(1).max(128),
+  })
+  .strict();
+
 export class ResolveIncidentDto extends createZodDto(resolveIncidentSchema) {}
 export class CloseIncidentDto extends createZodDto(closeIncidentSchema) {}
 export class SubmitFeedbackDto extends createZodDto(submitFeedbackSchema) {}
+export class FailInvestigationDto extends createZodDto(
+  failInvestigationSchema,
+) {}
+export class InvestigationFailParamsDto extends createZodDto(
+  investigationFailParamsSchema,
+) {}
 
 export function parseIncidentRequest<TSchema extends z.ZodType>(
   schema: TSchema,

@@ -27,6 +27,8 @@ export class IncidentInvestigationIngressService implements RestateDefinitionPro
           this.submit(ctx, input),
         signalReport: (ctx: restate.Context, input: unknown) =>
           this.signalReport(ctx, input),
+        signalFailure: (ctx: restate.Context, input: unknown) =>
+          this.signalFailure(ctx, input),
       },
     });
   }
@@ -52,6 +54,16 @@ export class IncidentInvestigationIngressService implements RestateDefinitionPro
         message.investigation_id,
       )
       .reportReceived();
+  }
+
+  async signalFailure(ctx: restate.Context, input: unknown): Promise<void> {
+    const message = await this.authenticate(ctx, input, 'signalFailure');
+    await ctx
+      .workflowClient<IncidentInvestigationWorkflowContract>(
+        { name: INCIDENT_INVESTIGATION_WORKFLOW_NAME },
+        message.investigation_id,
+      )
+      .reportFailed(message.failure_code ?? 'AGENT_EXECUTION_ERROR');
   }
 
   private async authenticate(

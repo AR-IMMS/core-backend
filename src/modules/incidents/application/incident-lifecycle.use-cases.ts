@@ -702,6 +702,45 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     }
   }
 
+  /** Records an early failure reported by AI Runtime and aborts Restate wait. */
+  async reportInvestigationFailureFromAgent(
+    incidentId: string,
+    investigationId: string,
+    failureCode: string,
+  ): Promise<{
+    readonly incident_id: string;
+    readonly investigation_id: string;
+    readonly status: 'FAILED';
+    readonly failure_code: string;
+  }> {
+    await this.recordInvestigationFailure(
+      incidentId,
+      investigationId,
+      failureCode,
+    );
+    if (this.workflowSignal?.reportFailed) {
+      try {
+        await this.workflowSignal.reportFailed({
+          incidentId,
+          investigationId,
+          failureCode,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Best-effort workflow failure signal failed for investigation ${investigationId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    return {
+      incident_id: incidentId,
+      investigation_id: investigationId,
+      status: 'FAILED',
+      failure_code: failureCode,
+    };
+  }
+
   async prepareTicketDraft(
     incidentId: string,
     input: {

@@ -29,10 +29,24 @@ export class RestateInvestigationSignalAdapter implements InvestigationWorkflowS
     await this.send('signalReport', input.investigationId, input.incidentId);
   }
 
+  async reportFailed(input: {
+    readonly investigationId: string;
+    readonly incidentId: string;
+    readonly failureCode: string;
+  }): Promise<void> {
+    await this.send(
+      'signalFailure',
+      input.investigationId,
+      input.incidentId,
+      input.failureCode,
+    );
+  }
+
   private async send(
-    action: 'submit' | 'signalReport',
+    action: 'submit' | 'signalReport' | 'signalFailure',
     investigationId: string,
     incidentId: string,
+    failureCode?: string,
   ): Promise<void> {
     if (!this.restate) {
       throw new Error('RestateClient is unavailable');
@@ -50,6 +64,7 @@ export class RestateInvestigationSignalAdapter implements InvestigationWorkflowS
         action,
         investigation_id: investigationId,
         incident_id: incidentId,
+        ...(failureCode ? { failure_code: failureCode } : {}),
         issued_at: Date.now(),
       },
       key,
@@ -62,6 +77,8 @@ export class RestateInvestigationSignalAdapter implements InvestigationWorkflowS
 
     if (action === 'submit') {
       await client.submit(signed);
+    } else if (action === 'signalFailure') {
+      await client.signalFailure(signed);
     } else {
       await client.signalReport(signed);
     }

@@ -24,12 +24,20 @@ export interface IncidentInvestigationWorkflowOutcome {
   readonly failureCode?: string;
 }
 
+export type InvestigationReportSignal =
+  | { readonly status: 'COMPLETED' }
+  | { readonly status: 'FAILED'; readonly failureCode: string };
+
 export type IncidentInvestigationWorkflowContract = {
   run(
     ctx: restate.WorkflowContext,
     input: IncidentInvestigationWorkflowInput,
   ): Promise<IncidentInvestigationWorkflowOutcome>;
   reportReceived(ctx: restate.WorkflowSharedContext): Promise<void>;
+  reportFailed(
+    ctx: restate.WorkflowSharedContext,
+    failureCode: string,
+  ): Promise<void>;
   getStatus(
     ctx: restate.WorkflowSharedContext,
   ): Promise<IncidentInvestigationWorkflowOutcome | null>;
@@ -61,6 +69,10 @@ export class IncidentInvestigationWorkflow implements RestateDefinitionProvider 
         ) => this.run(ctx, input),
         reportReceived: (ctx: restate.WorkflowSharedContext) =>
           this.reportReceived(ctx),
+        reportFailed: (
+          ctx: restate.WorkflowSharedContext,
+          failureCode: string,
+        ) => this.reportFailed(ctx, failureCode),
         getStatus: (ctx: restate.WorkflowSharedContext) => this.getStatus(ctx),
       },
     });
@@ -123,13 +135,15 @@ export class IncidentInvestigationWorkflow implements RestateDefinitionProvider 
 
     const winner = await restate.RestatePromise.race([
       ctx
-        .promise<boolean>(REPORT_PROMISE)
+        .promise<InvestigationReportSignal>(REPORT_PROMISE)
         .get()
-        .map(() => 'REPORT' as const),
-      ctx.sleep({ seconds: timeoutSeconds }).map(() => 'TIMEOUT' as const),
+        .map((signal) => ({ kind: 'SIGNAL' as const, signal })),
+      ctx
+        .sleep({ seconds: timeoutSeconds })
+        .map(() => ({ kind: 'TIMEOUT' as const })),
     ]);
 
-    if (winner === 'TIMEOUT') {
+    if (winner.kind === 'TIMEOUT') {
       await ctx.run('mark-timed-out', () =>
         this.lifecycle.recordInvestigationFailure(
           input.incidentId,
@@ -145,6 +159,23 @@ export class IncidentInvestigationWorkflow implements RestateDefinitionProvider 
       return timedOut;
     }
 
+    if (winner.signal?.status === 'FAILED') {
+      const failureCode = winner.signal.failureCode || 'AGENT_EXECUTION_ERROR';
+      await ctx.run('mark-agent-failed', () =>
+        this.lifecycle.recordInvestigationFailure(
+          input.incidentId,
+          input.investigationId,
+          failureCode,
+        ),
+      );
+      const failed: IncidentInvestigationWorkflowOutcome = {
+        status: 'FAILED',
+        failureCode,
+      };
+      ctx.set(OUTCOME_KEY, failed);
+      return failed;
+    }
+
     const completed: IncidentInvestigationWorkflowOutcome = {
       status: 'COMPLETED',
     };
@@ -153,7 +184,19 @@ export class IncidentInvestigationWorkflow implements RestateDefinitionProvider 
   }
 
   async reportReceived(ctx: restate.WorkflowSharedContext): Promise<void> {
-    await ctx.promise<boolean>(REPORT_PROMISE).resolve(true);
+    await ctx
+      .promise<InvestigationReportSignal>(REPORT_PROMISE)
+      .resolve({ status: 'COMPLETED' });
+  }
+
+  async reportFailed(
+    ctx: restate.WorkflowSharedContext,
+    failureCode: string,
+  ): Promise<void> {
+    await ctx.promise<InvestigationReportSignal>(REPORT_PROMISE).resolve({
+      status: 'FAILED',
+      failureCode: failureCode?.trim() || 'AGENT_EXECUTION_ERROR',
+    });
   }
 
   getStatus(

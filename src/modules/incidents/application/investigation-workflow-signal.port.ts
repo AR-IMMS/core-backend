@@ -12,4 +12,10 @@ export interface InvestigationWorkflowSignalPort {
     readonly investigationId: string;
     readonly incidentId: string;
   }): Promise<void>;
+
+  reportFailed?(input: {
+    readonly investigationId: string;
+    readonly incidentId: string;
+    readonly failureCode: string;
+  }): Promise<void>;
 }
