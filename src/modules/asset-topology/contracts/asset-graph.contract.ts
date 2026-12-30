@@ -103,6 +103,10 @@ export interface AssetGraphQueriesPort {
     rootRef: AssetRef,
     maxDepth?: number,
   ): Promise<BlastRadiusResult | null>;
+  resolveAndComputeBlastRadius(
+    rawRef: string,
+    maxDepth?: number,
+  ): Promise<BlastRadiusResult | null>;
   resolveTelemetryTarget(
     hint: TelemetryTargetHint,
   ): Promise<TelemetryTargetResolution>;

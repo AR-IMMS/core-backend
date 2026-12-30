@@ -201,6 +201,50 @@ describe('AssetGraphService', () => {
     );
   });
 
+  it('resolves canonical refs and friendly names in a single snapshot scan', async () => {
+    const { service } = createService();
+    const getSnapshotSpy = jest.spyOn(service, 'getSnapshot');
+
+    const byRackRef = await service.resolveAndComputeBlastRadius(
+      'rack:rack-a1',
+      2,
+    );
+    expect(byRackRef?.root_asset_ref).toBe('rack:rack-a1');
+    expect(getSnapshotSpy).toHaveBeenCalledTimes(1);
+
+    const byNodePrefix = await service.resolveAndComputeBlastRadius(
+      'node:node-host-win01',
+      1,
+    );
+    expect(byNodePrefix?.root_asset_ref).toBe('asset:node-host-win01');
+    expect(getSnapshotSpy).toHaveBeenCalledTimes(2);
+
+    const byHostName = await service.resolveAndComputeBlastRadius(
+      'desktop-hhd59ja',
+      1,
+    );
+    expect(byHostName?.root_asset_ref).toBe('asset:node-host-win01');
+    expect(getSnapshotSpy).toHaveBeenCalledTimes(3);
+
+    const byUniqueSubstring = await service.resolveAndComputeBlastRadius(
+      'pdu rack',
+      1,
+    );
+    expect(byUniqueSubstring?.root_asset_ref).toBe('asset:pdu-rack-a1');
+    expect(getSnapshotSpy).toHaveBeenCalledTimes(4);
+
+    await expect(
+      service.resolveAndComputeBlastRadius('ghost-node', 2),
+    ).resolves.toBeNull();
+    await expect(
+      service.resolveAndComputeBlastRadius('   ', 2),
+    ).resolves.toBeNull();
+    // Ambiguous substring matching both edge-gateway and edge-worker
+    await expect(
+      service.resolveAndComputeBlastRadius('edge-', 2),
+    ).resolves.toBeNull();
+  });
+
   it('links known telemetry hints deterministically and leaves unknown targets UNRESOLVED', async () => {
     const { service } = createService();
 

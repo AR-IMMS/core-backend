@@ -89,63 +89,24 @@ export class AssetGraphService implements AssetGraphQueriesPort {
   ): Promise<BlastRadiusResult | null> {
     const clampedDepth = Math.max(1, Math.min(6, Math.trunc(maxDepth)));
     const snapshot = await this.getSnapshot();
-    const nodeByRef = new Map<AssetRef, AssetGraphNode>(
-      snapshot.nodes.map((node) => [node.ref, node]),
-    );
-    if (!nodeByRef.has(rootRef)) {
+    return computeBlastRadiusFromSnapshot(snapshot, rootRef, clampedDepth);
+  }
+
+  async resolveAndComputeBlastRadius(
+    rawRef: string,
+    maxDepth = 2,
+  ): Promise<BlastRadiusResult | null> {
+    const trimmed = normalizeNonEmpty(rawRef);
+    if (!trimmed) {
       return null;
     }
-
-    // Impact flows downward along physical `contains` (rack -> asset) and in
-    // reverse along dependency edges (`runs_on`, `powered_by`, `cooled_by`,
-    // `depends_on` where src depends on dst).
-    const adjacency = buildImpactAdjacency(snapshot.edges);
-    for (const bucket of adjacency.values()) {
-      bucket.sort((a, b) => a.target.localeCompare(b.target));
+    const clampedDepth = Math.max(1, Math.min(6, Math.trunc(maxDepth)));
+    const snapshot = await this.getSnapshot();
+    const resolvedRef = resolveGraphRefFromSnapshot(snapshot, trimmed);
+    if (!resolvedRef) {
+      return null;
     }
-
-    const visited = new Set<AssetRef>([rootRef]);
-    const queue: Array<{
-      readonly ref: AssetRef;
-      readonly distance: number;
-      readonly path: readonly GraphEdgeKind[];
-    }> = [{ ref: rootRef, distance: 0, path: [] }];
-    const impacted: BlastRadiusImpact[] = [];
-
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      if (current.distance >= clampedDepth) {
-        continue;
-      }
-      const neighbors = adjacency.get(current.ref) ?? [];
-      for (const next of neighbors) {
-        if (visited.has(next.target)) {
-          continue;
-        }
-        visited.add(next.target);
-        const nextNode = nodeByRef.get(next.target);
-        if (!nextNode) {
-          continue;
-        }
-        const distance = current.distance + 1;
-        const path = [...current.path, next.edgeKind];
-        impacted.push({
-          asset_ref: nextNode.ref,
-          kind: nextNode.kind,
-          name: nextNode.name,
-          distance,
-          path_edge_kinds: path,
-        });
-        queue.push({ ref: next.target, distance, path });
-      }
-    }
-
-    return {
-      root_asset_ref: rootRef,
-      graph_version: snapshot.graph_version,
-      max_depth: clampedDepth,
-      impacted,
-    };
+    return computeBlastRadiusFromSnapshot(snapshot, resolvedRef, clampedDepth);
   }
 
   async computeUndirectedDistance(
@@ -762,6 +723,133 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       context: actor.context ?? {},
     };
   }
+}
+
+function computeBlastRadiusFromSnapshot(
+  snapshot: AssetGraphSnapshot,
+  rootRef: AssetRef,
+  clampedDepth: number,
+): BlastRadiusResult | null {
+  const nodeByRef = new Map<AssetRef, AssetGraphNode>(
+    snapshot.nodes.map((node) => [node.ref, node]),
+  );
+  if (!nodeByRef.has(rootRef)) {
+    return null;
+  }
+
+  // Impact flows downward along physical `contains` (rack -> asset) and in
+  // reverse along dependency edges (`runs_on`, `powered_by`, `cooled_by`,
+  // `depends_on` where src depends on dst).
+  const adjacency = buildImpactAdjacency(snapshot.edges);
+  for (const bucket of adjacency.values()) {
+    bucket.sort((a, b) => a.target.localeCompare(b.target));
+  }
+
+  const visited = new Set<AssetRef>([rootRef]);
+  const queue: Array<{
+    readonly ref: AssetRef;
+    readonly distance: number;
+    readonly path: readonly GraphEdgeKind[];
+  }> = [{ ref: rootRef, distance: 0, path: [] }];
+  const impacted: BlastRadiusImpact[] = [];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (current.distance >= clampedDepth) {
+      continue;
+    }
+    const neighbors = adjacency.get(current.ref) ?? [];
+    for (const next of neighbors) {
+      if (visited.has(next.target)) {
+        continue;
+      }
+      visited.add(next.target);
+      const nextNode = nodeByRef.get(next.target);
+      if (!nextNode) {
+        continue;
+      }
+      const distance = current.distance + 1;
+      const path = [...current.path, next.edgeKind];
+      impacted.push({
+        asset_ref: nextNode.ref,
+        kind: nextNode.kind,
+        name: nextNode.name,
+        distance,
+        path_edge_kinds: path,
+      });
+      queue.push({ ref: next.target, distance, path });
+    }
+  }
+
+  return {
+    root_asset_ref: rootRef,
+    graph_version: snapshot.graph_version,
+    max_depth: clampedDepth,
+    impacted,
+  };
+}
+
+function resolveGraphRefFromSnapshot(
+  snapshot: AssetGraphSnapshot,
+  rawRef: string,
+): AssetRef | null {
+  const exactRef = snapshot.nodes.find((node) => node.ref === rawRef);
+  if (exactRef) {
+    return exactRef.ref;
+  }
+
+  const needle = rawRef.replace(/^(?:node|asset):/i, '').trim();
+  if (!needle) {
+    return null;
+  }
+
+  const byAssetRef = snapshot.nodes.find(
+    (node) => node.ref === `asset:${needle}`,
+  );
+  if (byAssetRef) {
+    return byAssetRef.ref;
+  }
+
+  const needleLower = needle.toLowerCase();
+  const exactMatch = (node: AssetGraphNode): boolean => {
+    const candidates = [
+      node.id,
+      node.name,
+      node.labels.node_id,
+      node.labels.host_name,
+      node.labels.hostname,
+    ];
+    return candidates.some(
+      (value) =>
+        typeof value === 'string' && value.toLowerCase() === needleLower,
+    );
+  };
+
+  const exactMatches = snapshot.nodes.filter(exactMatch);
+  if (exactMatches.length === 1) {
+    return exactMatches[0].ref;
+  }
+  if (exactMatches.length > 1) {
+    const preferredAsset = exactMatches.filter((node) => node.kind === 'asset');
+    if (preferredAsset.length === 1) {
+      return preferredAsset[0].ref;
+    }
+    return null;
+  }
+
+  const partialMatches = snapshot.nodes.filter((node) => {
+    const candidates = [
+      node.name,
+      node.labels.node_id,
+      node.labels.host_name,
+      node.labels.hostname,
+    ];
+    return candidates.some(
+      (value) =>
+        typeof value === 'string' && value.toLowerCase().includes(needleLower),
+    );
+  });
+  return partialMatches.length === 1 ? partialMatches[0].ref : null;
 }
 
 function buildImpactAdjacency(
