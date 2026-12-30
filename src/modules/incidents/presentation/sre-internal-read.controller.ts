@@ -16,6 +16,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import {
   ASSET_GRAPH_QUERIES_PORT,
@@ -55,10 +56,20 @@ const searchAssetsQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(20).default(10),
 });
 
+class SearchAssetsQueryDto extends createZodDto(searchAssetsQuerySchema) {}
+
+const assetIdParamsSchema = z.strictObject({
+  asset_id: z.string().trim().min(1).max(128),
+});
+
+class AssetIdParamsDto extends createZodDto(assetIdParamsSchema) {}
+
 const blastRadiusQuerySchema = z.strictObject({
   asset_ref: z.string().trim().min(1).max(256),
   depth: z.coerce.number().int().min(1).max(6).default(2),
 });
+
+class BlastRadiusQueryDto extends createZodDto(blastRadiusQuerySchema) {}
 
 /**
  * Strictly read-only internal endpoints for the AI SRE Agent (BR-09).
@@ -149,7 +160,7 @@ export class SreInternalReadController {
   })
   @ApiOkResponse({ description: 'Matching canonical Assets.' })
   @ApiBadRequestResponse({ description: 'Invalid search query.' })
-  async searchAssets(@Query() rawQuery: Record<string, unknown>) {
+  async searchAssets(@Query() rawQuery: SearchAssetsQueryDto) {
     const query = parseIncidentRequest(
       searchAssetsQuerySchema,
       rawQuery,
@@ -173,11 +184,13 @@ export class SreInternalReadController {
   })
   @ApiOkResponse({ description: 'Canonical Asset details.' })
   @ApiNotFoundResponse({ description: 'Asset was not found.' })
-  async getAsset(@Param('asset_id') rawAssetId: string) {
-    const assetId = (rawAssetId ?? '').trim();
-    if (!assetId || assetId.length > 128) {
-      throw new BadRequestException('Invalid asset_id parameter');
-    }
+  async getAsset(@Param() rawParams: AssetIdParamsDto) {
+    const params = parseIncidentRequest(
+      assetIdParamsSchema,
+      rawParams,
+      'Invalid asset_id parameter',
+    );
+    const assetId = params.asset_id;
 
     let asset = await this.assetQueries.getAsset(assetId as AssetId);
     if (!asset && this.assetBatchQueries.searchAssetIdsByName) {
@@ -195,7 +208,7 @@ export class SreInternalReadController {
   })
   @ApiOkResponse({ description: 'Impacted nodes within BFS depth.' })
   @ApiNotFoundResponse({ description: 'Graph node was not found.' })
-  async getBlastRadius(@Query() rawQuery: Record<string, unknown>) {
+  async getBlastRadius(@Query() rawQuery: BlastRadiusQueryDto) {
     const query = parseIncidentRequest(
       blastRadiusQuerySchema,
       rawQuery,

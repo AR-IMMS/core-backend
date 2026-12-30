@@ -1,6 +1,7 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
+import { ZodValidationException } from 'nestjs-zod';
 import type {
   AssetGraphQueriesPort,
   AssetId,
@@ -181,29 +182,32 @@ describe('SreInternalReadController', () => {
     ]);
 
     searchAssetIdsByName.mockResolvedValueOnce([]);
-    const empty = await controller.searchAssets({ search: 'Nobody' });
+    const empty = await controller.searchAssets({
+      search: 'Nobody',
+      limit: 10,
+    });
     expect(empty).toEqual({ items: [] });
   });
 
   it('gets asset by ID, falls back to exact name, and throws 404/400 properly', async () => {
     getAsset.mockResolvedValueOnce(makeAsset());
-    const direct = await controller.getAsset('asset-uuid-1');
+    const direct = await controller.getAsset({ asset_id: 'asset-uuid-1' });
     expect(direct.asset_ref).toBe('asset:asset-uuid-1');
 
     getAsset.mockResolvedValueOnce(null);
     searchAssetIdsByName.mockResolvedValueOnce(['asset-uuid-1']);
     getAssets.mockResolvedValueOnce([makeAsset()]);
-    const byName = await controller.getAsset('chennie');
+    const byName = await controller.getAsset({ asset_id: 'chennie' });
     expect(byName.id).toBe('asset-uuid-1');
 
     getAsset.mockResolvedValueOnce(null);
     searchAssetIdsByName.mockResolvedValueOnce([]);
-    await expect(controller.getAsset('unknown')).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    await expect(controller.getAsset('   ')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      controller.getAsset({ asset_id: 'unknown' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      controller.getAsset({ asset_id: '   ' }),
+    ).rejects.toBeInstanceOf(ZodValidationException);
   });
 
   it('computes blast radius directly, via resolveTelemetryTarget, and via name fallback', async () => {
@@ -260,7 +264,7 @@ describe('SreInternalReadController', () => {
     });
     searchAssetIdsByName.mockResolvedValueOnce([]);
     await expect(
-      controller.getBlastRadius({ asset_ref: 'ghost' }),
+      controller.getBlastRadius({ asset_ref: 'ghost', depth: 2 }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
