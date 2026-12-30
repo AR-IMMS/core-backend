@@ -98,6 +98,42 @@ describe('UnlinkAgentBindingUseCase', () => {
     );
   });
 
+  test('executeByBindingId emits deterministic agent.revoked SSE event post-commit', async () => {
+    const publish = jest.fn().mockResolvedValue(undefined);
+    const rtUseCase = new UnlinkAgentBindingUseCase(
+      bindings,
+      unitOfWork as unknown as UnitOfWorkPort,
+      outbox,
+      () => new Date('2026-12-13T00:00:00.000Z'),
+      () => `evt-${++seq}`,
+      assetAgentProjection,
+      undefined,
+      2_500,
+      undefined,
+      { publish },
+    );
+    bindings.findByBindingId.mockResolvedValueOnce(activeBinding);
+    await rtUseCase.executeByBindingId('fleet:inv-1', {
+      actorId: 'admin-1',
+      requestId: 'req-1',
+    });
+    expect(publish).toHaveBeenCalledWith({
+      event_id: 'agent-revoked:evt-1',
+      topic: 'fleet.agents',
+      type: 'agent.revoked',
+      occurred_at: '2026-12-13T00:00:00.000Z',
+      entity_id: activeBinding.installationId,
+      payload: {
+        topic: 'fleet.agents',
+        agent_id: activeBinding.installationId,
+        node_id: 'node-1',
+        status: 'REVOKED',
+        reason: 'MANUAL_UNLINK',
+        occurred_at: '2026-12-13T00:00:00.000Z',
+      },
+    });
+  });
+
   test('executeByBindingId is idempotent when already revoked and throws NotFound when missing', async () => {
     bindings.findByBindingId.mockResolvedValueOnce(null);
     await expect(

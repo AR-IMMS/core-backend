@@ -92,6 +92,42 @@ describe('HandleEnrollmentCompletedUseCase', () => {
     expect(outbox.append).toHaveBeenCalledTimes(1);
   });
 
+  test('emits agent.enrolled SSE event only when binding is newly CREATED', async () => {
+    const publish = jest.fn().mockResolvedValue(undefined);
+    const rtUseCase = new HandleEnrollmentCompletedUseCase(
+      nodes,
+      bindings,
+      unitOfWork as unknown as UnitOfWorkPort,
+      outbox,
+      () => new Date('2026-12-13T00:00:00.000Z'),
+      () => 'audit-bound-1',
+      assetAgentProjection,
+      { publish },
+    );
+
+    await rtUseCase.executeEvent(event);
+    expect(publish).toHaveBeenCalledWith({
+      event_id: `agent-enrolled:inv-1:${event.data.installation_id}`,
+      topic: 'fleet.agents',
+      type: 'agent.enrolled',
+      occurred_at: '2026-12-13T00:00:00.000Z',
+      entity_id: event.data.installation_id,
+      payload: {
+        topic: 'fleet.agents',
+        agent_id: event.data.installation_id,
+        node_id: 'node-1',
+        invitation_id: 'inv-1',
+        enrollment_id: event.data.fleet_binding_id,
+        occurred_at: '2026-12-13T00:00:00.000Z',
+      },
+    });
+
+    publish.mockClear();
+    bindings.upsert.mockResolvedValueOnce('EXISTING');
+    await rtUseCase.executeEvent(event);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   test('returns HISTORICAL without mutating projection when binding is already revoked', async () => {
     bindings.upsert.mockResolvedValueOnce('REVOKED');
     await expect(useCase.executeEvent(event)).resolves.toEqual({

@@ -1,5 +1,6 @@
 import type { BusinessFactEnvelope, EventConsumerPort } from '@platform/events';
 import { FLEET_SUBJECT_AGENT_REVOKED } from '@platform/nats';
+import type { PlatformRealtimePublisherPort } from '@platform/realtime';
 import {
   FLEET_AGENT_REVOKED_EVENT_TYPE,
   FLEET_AGENT_REVOKED_EVENT_VERSION,
@@ -28,6 +29,7 @@ export class FleetRevocationOutboxConsumer implements EventConsumerPort {
   constructor(
     private readonly revocations: FleetRevocationPort,
     private readonly nats?: FleetRevocationNatsPublisher,
+    private readonly realtime?: PlatformRealtimePublisherPort,
   ) {}
 
   async handle(fact: BusinessFactEnvelope): Promise<void> {
@@ -53,6 +55,7 @@ export class FleetRevocationOutboxConsumer implements EventConsumerPort {
         },
         fact.event_id,
       );
+      await this.publishRealtimeRevoked(fact, payload);
       return;
     }
 
@@ -73,9 +76,39 @@ export class FleetRevocationOutboxConsumer implements EventConsumerPort {
       });
     } catch (error) {
       if (error instanceof FleetNotFoundError) {
+        await this.publishRealtimeRevoked(fact, payload);
         return;
       }
       throw error;
+    }
+    await this.publishRealtimeRevoked(fact, payload);
+  }
+
+  private async publishRealtimeRevoked(
+    fact: BusinessFactEnvelope,
+    payload: FleetAgentRevokedPayload,
+  ): Promise<void> {
+    if (!this.realtime) {
+      return;
+    }
+    try {
+      await this.realtime.publish({
+        event_id: `agent-revoked:${fact.event_id}`,
+        topic: 'fleet.agents',
+        type: 'agent.revoked',
+        occurred_at: fact.occurred_at,
+        entity_id: payload.agent_id ?? payload.node_id,
+        payload: {
+          topic: 'fleet.agents',
+          ...(payload.agent_id ? { agent_id: payload.agent_id } : {}),
+          node_id: payload.node_id,
+          status: 'REVOKED',
+          reason: payload.reason,
+          occurred_at: fact.occurred_at,
+        },
+      });
+    } catch {
+      // Best-effort SSE broadcast; revocation already dispatched.
     }
   }
 }

@@ -133,4 +133,29 @@ describe('FleetRevocationOutboxConsumer', () => {
     );
     expect(revokeAgent).not.toHaveBeenCalled();
   });
+
+  test('emits deterministic agent.revoked SSE event after dispatch', async () => {
+    const publish = jest.fn().mockResolvedValue(undefined);
+    const rtConsumer = new FleetRevocationOutboxConsumer(
+      { revokeAgent },
+      undefined,
+      { publish },
+    );
+    await rtConsumer.handle(makeFact());
+    expect(publish).toHaveBeenCalledWith({
+      event_id: 'agent-revoked:evt-rev-1',
+      topic: 'fleet.agents',
+      type: 'agent.revoked',
+      occurred_at: '2026-12-13T00:00:00.000Z',
+      entity_id: '11111111-1111-4111-8111-111111111111',
+      payload: {
+        topic: 'fleet.agents',
+        agent_id: '11111111-1111-4111-8111-111111111111',
+        node_id: 'node-1',
+        status: 'REVOKED',
+        reason: 'MANUAL_UNLINK',
+        occurred_at: '2026-12-13T00:00:00.000Z',
+      },
+    });
+  });
 });

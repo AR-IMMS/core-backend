@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { HEADERS_METADATA } from '@nestjs/common/constants';
 import type { AuthenticatedHumanContext } from '@modules/iam';
 import { RealtimeEventBusService } from '@platform/realtime';
 import { firstValueFrom, take, toArray } from 'rxjs';
@@ -64,5 +65,31 @@ describe('RealtimeController & RealtimeEventBusService', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]?.id).toBe('3');
     expect(messages[0]?.type).toBe('incident.confirmed');
+  });
+
+  it('sets anti-buffering SSE headers and emits an immediate heartbeat frame on connect', async () => {
+    const streamDescriptor = Object.getOwnPropertyDescriptor(
+      RealtimeController.prototype,
+      'stream',
+    );
+    const headers = Reflect.getMetadata(
+      HEADERS_METADATA,
+      streamDescriptor?.value as object,
+    ) as Array<{ name: string; value: string }>;
+    expect(headers).toEqual(
+      expect.arrayContaining([
+        { name: 'Content-Type', value: 'text/event-stream; charset=utf-8' },
+        { name: 'Cache-Control', value: 'no-cache, no-transform' },
+        { name: 'X-Accel-Buffering', value: 'no' },
+      ]),
+    );
+
+    const controller = new RealtimeController(new RealtimeEventBusService());
+    const t0 = Date.now();
+    const first = await firstValueFrom(
+      controller.stream(principal(['fleet:read']), { topics: 'fleet.agents' }),
+    );
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(first.type).toBe('heartbeat');
   });
 });

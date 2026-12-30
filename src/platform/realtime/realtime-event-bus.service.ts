@@ -13,11 +13,11 @@ import {
   concat,
   filter,
   from,
-  interval,
   map,
   merge,
   Observable,
   Subject,
+  timer,
 } from 'rxjs';
 import type {
   PlatformRealtimePublisherPort,
@@ -77,7 +77,7 @@ export class RealtimeEventBusService implements PlatformRealtimePublisherPort {
   }): Observable<MessageEvent> {
     const uniqueTopics = [...new Set(options.topics)];
     const parsedSeq = parseLastEventSeq(options.lastEventId);
-    const heartbeat$ = interval(HEARTBEAT_INTERVAL_MS).pipe(
+    const heartbeat$ = timer(0, HEARTBEAT_INTERVAL_MS).pipe(
       map((): MessageEvent => ({
         type: 'heartbeat',
         data: { timestamp: new Date().toISOString() },

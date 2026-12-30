@@ -8,6 +8,7 @@ import {
   AUDIT_FACT_EVENT_TYPE,
   AUDIT_FACT_EVENT_VERSION_V2,
 } from '@platform/events';
+import type { PlatformRealtimePublisherPort } from '@platform/realtime';
 import type { AssetAgentProjectionCommands } from '@modules/asset-topology/contracts';
 import {
   FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR,
@@ -34,6 +35,7 @@ export class HandleEnrollmentCompletedUseCase {
     private readonly now: () => Date = () => new Date(),
     private readonly generateId: () => string = randomUUID,
     private readonly assetAgentProjection?: AssetAgentProjectionCommands,
+    private readonly realtime?: PlatformRealtimePublisherPort,
   ) {}
 
   async executeEvent(
@@ -81,43 +83,74 @@ export class HandleEnrollmentCompletedUseCase {
       return { outcome: 'SELF_HEAL_REVOKED' };
     }
 
-    return this.unitOfWork.run(async (context) => {
-      const result = await this.bindings.upsert(
-        {
-          ...target,
-          createdAt: this.now(),
-        },
-        context,
-      );
-      if (result === 'REVOKED') {
-        return { outcome: 'HISTORICAL' } as const;
-      }
-      if (result === 'CONFLICT') {
-        throw new FleetConflictError('FLEET_EVENT_IDENTITY_MISMATCH');
-      }
-      if (this.assetAgentProjection) {
-        await this.assetAgentProjection.setActiveAgent(
+    let created = false;
+    let occurredAt = '';
+    const outcome = await this.unitOfWork.run<HandleEnrollmentCompletedOutcome>(
+      async (context) => {
+        const result = await this.bindings.upsert(
           {
-            assetId: target.nodeId,
-            agentId: target.installationId,
-            bindingGeneration: target.fleetBindingId,
+            ...target,
+            createdAt: this.now(),
           },
           context,
         );
+        if (result === 'REVOKED') {
+          return { outcome: 'HISTORICAL' } as const;
+        }
+        if (result === 'CONFLICT') {
+          throw new FleetConflictError('FLEET_EVENT_IDENTITY_MISMATCH');
+        }
+        if (this.assetAgentProjection) {
+          await this.assetAgentProjection.setActiveAgent(
+            {
+              assetId: target.nodeId,
+              agentId: target.installationId,
+              bindingGeneration: target.fleetBindingId,
+            },
+            context,
+          );
+        }
+        if (result === 'CREATED') {
+          created = true;
+          occurredAt = this.now().toISOString();
+          await this.outbox.append(
+            this.auditFact(
+              target.nodeId,
+              target.invitationId,
+              target.installationId,
+              event.event_id,
+            ),
+            context,
+          );
+        }
+        return { outcome: 'BOUND' } as const;
+      },
+    );
+
+    if (created && this.realtime) {
+      const ts = occurredAt || event.occurred_at;
+      try {
+        await this.realtime.publish({
+          event_id: `agent-enrolled:${target.invitationId}:${target.installationId}`,
+          topic: 'fleet.agents',
+          type: 'agent.enrolled',
+          occurred_at: ts,
+          entity_id: target.installationId,
+          payload: {
+            topic: 'fleet.agents',
+            agent_id: target.installationId,
+            node_id: target.nodeId,
+            invitation_id: target.invitationId,
+            enrollment_id: target.fleetBindingId,
+            occurred_at: ts,
+          },
+        });
+      } catch {
+        // Best-effort SSE broadcast; enrollment projection already committed.
       }
-      if (result === 'CREATED') {
-        await this.outbox.append(
-          this.auditFact(
-            target.nodeId,
-            target.invitationId,
-            target.installationId,
-            event.event_id,
-          ),
-          context,
-        );
-      }
-      return { outcome: 'BOUND' } as const;
-    });
+    }
+
+    return outcome;
   }
 
   private auditFact(
