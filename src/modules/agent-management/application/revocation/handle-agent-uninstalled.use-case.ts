@@ -135,11 +135,13 @@ export class HandleAgentUninstalledUseCase {
           occurred_at: input.occurredAt,
           entity_id: input.agentId,
           payload: {
+            topic: 'fleet.agents',
             agent_id: input.agentId,
             enrollment_id: input.enrollmentId,
             node_id: outcome.assetId ?? input.nodeId ?? null,
             reason: input.reason || 'AGENT_UNINSTALLED',
             purge: Boolean(input.purge),
+            occurred_at: input.occurredAt,
           },
         });
       } catch {

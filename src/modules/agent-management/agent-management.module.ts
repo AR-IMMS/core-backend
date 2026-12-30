@@ -241,6 +241,7 @@ import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtim
         unitOfWork: UnitOfWorkPort,
         outbox: OutboxWriterPort,
         assetAgentProjection: AssetAgentProjectionCommands,
+        realtime?: PlatformRealtimePublisherPort,
       ) =>
         new HandleEnrollmentCompletedUseCase(
           nodes,
@@ -250,6 +251,7 @@ import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtim
           undefined,
           undefined,
           assetAgentProjection,
+          realtime,
         ),
       inject: [
         NODE_ELIGIBILITY_PORT,
@@ -257,6 +259,7 @@ import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtim
         UNIT_OF_WORK_PORT,
         OUTBOX_WRITER_PORT,
         ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+        { token: REALTIME_EVENT_PUBLISHER_PORT, optional: true },
       ],
     },
     {
@@ -267,6 +270,7 @@ import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtim
         outbox: OutboxWriterPort,
         assetAgentProjection: AssetAgentProjectionCommands,
         fleetRevocations: FleetRevocationPort,
+        realtime?: PlatformRealtimePublisherPort,
       ) => {
         const logger = new Logger('UnlinkAgentBindingUseCase');
         return new UnlinkAgentBindingUseCase(
@@ -283,6 +287,7 @@ import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtim
               `Best-effort sync Fleet revocation failed for binding=${binding.bindingId} agent=${binding.installationId}; relying on NATS outbox retry: ${error instanceof Error ? error.message : String(error)}`,
             );
           },
+          realtime,
         );
       },
       inject: [
@@ -291,6 +296,7 @@ import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtim
         OUTBOX_WRITER_PORT,
         ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
         FLEET_REVOCATION_PORT,
+        { token: REALTIME_EVENT_PUBLISHER_PORT, optional: true },
       ],
     },
     {
@@ -302,10 +308,12 @@ import { FleetRealtimeBridgeConsumer } from './infrastructure/nats/fleet-realtim
       useFactory: (
         revocations: FleetRevocationPort,
         nats?: NatsJetStreamService,
-      ) => new FleetRevocationOutboxConsumer(revocations, nats),
+        realtime?: PlatformRealtimePublisherPort,
+      ) => new FleetRevocationOutboxConsumer(revocations, nats, realtime),
       inject: [
         FLEET_REVOCATION_PORT,
         { token: NatsJetStreamService, optional: true },
+        { token: REALTIME_EVENT_PUBLISHER_PORT, optional: true },
       ],
     },
     {

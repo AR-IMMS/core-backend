@@ -9,6 +9,7 @@ import {
   AUDIT_FACT_EVENT_TYPE,
   AUDIT_FACT_EVENT_VERSION_V2,
 } from '@platform/events';
+import type { PlatformRealtimePublisherPort } from '@platform/realtime';
 import type { AssetAgentProjectionCommands } from '@modules/asset-topology/contracts';
 import {
   FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR,
@@ -49,44 +50,70 @@ export class UnlinkAgentBindingUseCase implements AgentBindingCommands {
       binding: AgentBinding,
       error: unknown,
     ) => void,
+    private readonly realtime?: PlatformRealtimePublisherPort,
   ) {}
 
   async executeByBindingId(
     bindingId: string,
     actor: FleetActorContext,
   ): Promise<void> {
-    const revokedBinding = await this.unitOfWork.run<AgentBinding | null>(
-      async (context) => {
-        const binding = await this.bindings.findByBindingId(bindingId, context);
-        if (!binding) {
-          throw new FleetNotFoundError();
+    const revokedOutcome = await this.unitOfWork.run<{
+      readonly binding: AgentBinding;
+      readonly revFactEventId: string;
+      readonly occurredAt: string;
+    } | null>(async (context) => {
+      const binding = await this.bindings.findByBindingId(bindingId, context);
+      if (!binding) {
+        throw new FleetNotFoundError();
+      }
+      if (binding.status === 'revoked') {
+        if (this.assetAgentProjection && binding.fleetBindingId) {
+          await this.assetAgentProjection.clearActiveAgent(
+            {
+              assetId: binding.nodeId,
+              agentId: binding.installationId,
+              bindingGeneration: binding.fleetBindingId,
+            },
+            context,
+          );
         }
-        if (binding.status === 'revoked') {
-          if (this.assetAgentProjection && binding.fleetBindingId) {
-            await this.assetAgentProjection.clearActiveAgent(
-              {
-                assetId: binding.nodeId,
-                agentId: binding.installationId,
-                bindingGeneration: binding.fleetBindingId,
-              },
-              context,
-            );
-          }
-          return null;
-        }
-        const revoked = await this.revokeActiveBindingAndEmit(
-          binding,
-          'MANUAL_UNLINK',
-          actor.actorId,
-          actor.requestId,
-          true,
-          context,
-        );
-        return revoked ? binding : null;
-      },
-    );
+        return null;
+      }
+      const emitted = await this.revokeActiveBindingAndEmit(
+        binding,
+        'MANUAL_UNLINK',
+        actor.actorId,
+        actor.requestId,
+        true,
+        context,
+      );
+      return emitted ? { binding, ...emitted } : null;
+    });
 
-    if (revokedBinding && this.fleetRevocations) {
+    if (revokedOutcome && this.realtime) {
+      try {
+        await this.realtime.publish({
+          event_id: `agent-revoked:${revokedOutcome.revFactEventId}`,
+          topic: 'fleet.agents',
+          type: 'agent.revoked',
+          occurred_at: revokedOutcome.occurredAt,
+          entity_id: revokedOutcome.binding.installationId,
+          payload: {
+            topic: 'fleet.agents',
+            agent_id: revokedOutcome.binding.installationId,
+            node_id: revokedOutcome.binding.nodeId,
+            status: 'REVOKED',
+            reason: 'MANUAL_UNLINK',
+            occurred_at: revokedOutcome.occurredAt,
+          },
+        });
+      } catch {
+        // Best-effort SSE broadcast; revocation already committed.
+      }
+    }
+
+    if (revokedOutcome && this.fleetRevocations) {
+      const revokedBinding = revokedOutcome.binding;
       try {
         await this.fleetRevocations.revokeAgent({
           ...(revokedBinding.installationId && revokedBinding.fleetBindingId
@@ -169,7 +196,10 @@ export class UnlinkAgentBindingUseCase implements AgentBindingCommands {
     requestId: string,
     clearProjection: boolean,
     context: UnitOfWorkContext,
-  ): Promise<boolean> {
+  ): Promise<{
+    readonly revFactEventId: string;
+    readonly occurredAt: string;
+  } | null> {
     if (!this.bindings.revokeActive) {
       throw new FleetConflictError('FLEET_BINDING_REVOKE_UNSUPPORTED');
     }
@@ -182,7 +212,7 @@ export class UnlinkAgentBindingUseCase implements AgentBindingCommands {
       throw new FleetNotFoundError();
     }
     if (res === 'ALREADY_REVOKED') {
-      return false;
+      return null;
     }
 
     if (
@@ -200,12 +230,14 @@ export class UnlinkAgentBindingUseCase implements AgentBindingCommands {
       );
     }
 
+    const revFactEventId = this.generateId();
+    const occurredAt = revokedAt.toISOString();
     const revFact: FleetAgentRevokedFact = {
-      event_id: this.generateId(),
+      event_id: revFactEventId,
       event_type: FLEET_AGENT_REVOKED_EVENT_TYPE,
       event_version: FLEET_AGENT_REVOKED_EVENT_VERSION,
       producer: 'agent-management',
-      occurred_at: revokedAt.toISOString(),
+      occurred_at: occurredAt,
       resource: {
         type: 'fleet.binding',
         id: binding.bindingId,
@@ -228,7 +260,7 @@ export class UnlinkAgentBindingUseCase implements AgentBindingCommands {
       event_type: AUDIT_FACT_EVENT_TYPE,
       event_version: AUDIT_FACT_EVENT_VERSION_V2,
       producer: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.producer,
-      occurred_at: revokedAt.toISOString(),
+      occurred_at: occurredAt,
       resource: {
         type: FLEET_AGENT_LIFECYCLE_AUDIT_SELECTOR.resourceType,
         id: binding.bindingId,
@@ -251,6 +283,6 @@ export class UnlinkAgentBindingUseCase implements AgentBindingCommands {
       context: requestId ? { request_id: requestId } : {},
     };
     await this.outbox.append(auditFact, context);
-    return true;
+    return { revFactEventId, occurredAt };
   }
 }
