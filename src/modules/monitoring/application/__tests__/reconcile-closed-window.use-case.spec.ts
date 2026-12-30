@@ -87,6 +87,7 @@ describe('ReconcileClosedWindowUseCase', () => {
     const assetGraph: jest.Mocked<AssetGraphQueriesPort> = {
       getSnapshot: jest.fn(),
       computeBlastRadius: jest.fn(),
+      resolveAndComputeBlastRadius: jest.fn(),
       computeUndirectedDistance: jest.fn(),
       computeCausalDistance: jest.fn(),
       resolveLocationScope: jest.fn(),

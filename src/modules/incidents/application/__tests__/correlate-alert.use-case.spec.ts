@@ -89,6 +89,7 @@ function createHarness() {
       edges: [],
     }),
     computeBlastRadius: jest.fn(),
+    resolveAndComputeBlastRadius: jest.fn(),
     resolveTelemetryTarget: jest.fn(),
     computeUndirectedDistance: jest.fn(),
     computeCausalDistance: jest.fn<

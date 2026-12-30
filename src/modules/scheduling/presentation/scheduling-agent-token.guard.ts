@@ -15,10 +15,12 @@ export class SchedulingAgentTokenGuard implements CanActivate {
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const expectedToken =
-      this.config.get<string>('SCHEDULING_AGENT_TOKEN') ??
-      this.config.get<string>('MONITORING_SRE_AGENT_TOKEN');
-    if (!expectedToken || expectedToken.trim().length === 0) {
+    const primary = this.config.get<string>('SCHEDULING_AGENT_TOKEN')?.trim();
+    const fallback = this.config
+      .get<string>('MONITORING_SRE_AGENT_TOKEN')
+      ?.trim();
+    const expectedToken = primary && primary.length > 0 ? primary : fallback;
+    if (!expectedToken) {
       throw new UnauthorizedException(
         'Scheduling Agent service token is invalid or not configured',
       );

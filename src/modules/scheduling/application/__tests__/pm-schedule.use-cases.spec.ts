@@ -119,6 +119,7 @@ describe('PmScheduleUseCases', () => {
     const assetGraph: jest.Mocked<AssetGraphQueriesPort> = {
       getSnapshot: jest.fn().mockResolvedValue(SNAPSHOT),
       computeBlastRadius: jest.fn(),
+      resolveAndComputeBlastRadius: jest.fn(),
       resolveTelemetryTarget: jest.fn(),
       computeUndirectedDistance: jest.fn(),
       computeCausalDistance: jest.fn(),

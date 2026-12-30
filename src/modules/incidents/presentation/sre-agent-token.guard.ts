@@ -15,8 +15,10 @@ export class SreAgentTokenGuard implements CanActivate {
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const expectedToken = this.config.get<string>('MONITORING_SRE_AGENT_TOKEN');
-    if (!expectedToken || expectedToken.trim().length === 0) {
+    const expectedToken = this.config
+      .get<string>('MONITORING_SRE_AGENT_TOKEN')
+      ?.trim();
+    if (!expectedToken) {
       throw new UnauthorizedException(
         'SRE Agent service token is invalid or not configured',
       );
