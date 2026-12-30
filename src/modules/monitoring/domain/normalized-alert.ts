@@ -51,6 +51,9 @@ export interface NormalizedAlertRecord {
   readonly signalClass: SignalClass;
   readonly assetRef: AssetRef | null;
   readonly linkStatus: LinkStatus;
+  readonly suppressed: boolean;
+  readonly suppressionReason: string | null;
+  readonly maintenanceWindowId?: string | null;
   readonly incidentId: string | null;
   readonly suppressionState: AlertSuppressionState;
   readonly suppressedByWindowId: string | null;

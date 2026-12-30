@@ -45,6 +45,8 @@ jest.mock('@platform/health', () => ({
 }));
 jest.mock('@platform/http', () => ({
   HttpModule: class HttpModule {},
+  ApiSchemaVersion: () => () => undefined,
+  PublicRoute: () => () => undefined,
 }));
 jest.mock('@platform/observability/logging', () => ({
   LoggingModule: class LoggingModule {},

@@ -8,6 +8,8 @@ import {
   INCIDENT_TICKET_LINKS_PORT,
   PAIRWISE_ADJUDICATOR_PORT,
 } from './contracts';
+import { AiChatService } from './application/ai-chat.service';
+import { AI_CHAT_STORE } from './application/ai-chat-store.port';
 import { CorrelateAlertUseCase } from './application/correlate-alert.use-case';
 import { DeterministicNoOpAdjudicator } from './application/deterministic-noop.adjudicator';
 import { FeedbackOutboxNatsConsumer } from './application/feedback-outbox-nats.consumer';
@@ -35,9 +37,17 @@ import {
   IncidentSchema,
   IncidentTicketDraftSchema,
 } from './infrastructure/mongodb/incident.schema';
+import {
+  AI_CHAT_RUN_MODEL,
+  AI_CHAT_SESSION_MODEL,
+  AiChatRunSchema,
+  AiChatSessionSchema,
+} from './infrastructure/mongodb/ai-chat.schema';
+import { MongoAiChatStore } from './infrastructure/mongodb/mongo-ai-chat.store';
 import { IncidentTicketLinksAdapter } from './infrastructure/mongodb/incident-ticket-links.adapter';
 import { MongoIncidentStore } from './infrastructure/mongodb/mongo-incident.store';
 import { RestateInvestigationSignalAdapter } from './infrastructure/restate/restate-investigation-signal.adapter';
+import { AiChatController } from './presentation/ai-chat.controller';
 import { IncidentsController } from './presentation/incidents.controller';
 import { IncidentInvestigationIngressService } from './presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from './presentation/restate/incident-investigation.workflow';
@@ -55,12 +65,17 @@ import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
         schema: IncidentEventCounterSchema,
       },
       { name: INCIDENT_IDEMPOTENCY_MODEL, schema: IncidentIdempotencySchema },
+      { name: AI_CHAT_SESSION_MODEL, schema: AiChatSessionSchema },
+      { name: AI_CHAT_RUN_MODEL, schema: AiChatRunSchema },
     ]),
   ],
-  controllers: [IncidentsController],
+  controllers: [IncidentsController, AiChatController],
   providers: [
     MongoIncidentStore,
     { provide: INCIDENT_STORE, useExisting: MongoIncidentStore },
+    MongoAiChatStore,
+    { provide: AI_CHAT_STORE, useExisting: MongoAiChatStore },
+    AiChatService,
     { provide: INCIDENT_CLOCK, useValue: () => new Date() },
     { provide: INCIDENT_ID_GENERATOR, useValue: randomUUID },
     DeterministicNoOpAdjudicator,

@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   AckPolicy,
+  DeliverPolicy,
   DiscardPolicy,
   NatsError,
   RetentionPolicy,
@@ -28,6 +29,10 @@ import {
   FLEET_EVENTS_SUBJECTS,
   INCIDENT_EVENTS_STREAM,
   INCIDENT_EVENTS_SUBJECTS,
+  PLATFORM_REALTIME_STREAM,
+  REALTIME_MAX_AGE_MS,
+  REALTIME_MAX_BYTES,
+  REALTIME_SUBJECTS,
 } from './nats.constants';
 
 export interface DurableConsumerOptions {
@@ -36,6 +41,12 @@ export interface DurableConsumerOptions {
   readonly filterSubject: string;
   readonly ackWaitMs?: number;
   readonly maxDeliver?: number;
+}
+
+export interface OrderedConsumerSubscribeOptions {
+  readonly stream: string;
+  readonly filterSubjects: readonly string[];
+  readonly startSeq?: number;
 }
 
 /**
@@ -77,6 +88,34 @@ export class NatsJetStreamService implements OnModuleInit, OnModuleDestroy {
     this.jsm = await this.nc.jetstreamManager();
     await this.ensureFleetEventsStream();
     await this.ensureIncidentEventsStream();
+    await this.ensureRealtimeStream();
+  }
+
+  /** Idempotently creates or updates the PLATFORM_REALTIME LimitsPolicy stream. */
+  async ensureRealtimeStream(): Promise<void> {
+    if (!this.jsm) {
+      throw new Error('NATS JetStream manager is not initialized');
+    }
+    const streamConfig = {
+      name: PLATFORM_REALTIME_STREAM,
+      subjects: [...REALTIME_SUBJECTS],
+      retention: RetentionPolicy.Limits,
+      storage: StorageType.File,
+      discard: DiscardPolicy.Old,
+      max_age: nanos(REALTIME_MAX_AGE_MS),
+      max_bytes: REALTIME_MAX_BYTES,
+      num_replicas: 1,
+      duplicate_window: nanos(FLEET_EVENTS_DUPLICATE_WINDOW_MS),
+    };
+    try {
+      await this.jsm.streams.info(PLATFORM_REALTIME_STREAM);
+      await this.jsm.streams.update(PLATFORM_REALTIME_STREAM, streamConfig);
+    } catch (error) {
+      if (!isNatsNotFoundError(error)) {
+        throw error;
+      }
+      await this.jsm.streams.add(streamConfig);
+    }
   }
 
   /** Idempotently creates or updates the INCIDENT_EVENTS LimitsPolicy stream. */
@@ -145,6 +184,44 @@ export class NatsJetStreamService implements OnModuleInit, OnModuleDestroy {
     await this.js.publish(subject, this.codec.encode(JSON.stringify(payload)), {
       msgID,
     });
+  }
+
+  /** Publishes a realtime event and returns its monotonic JetStream stream sequence. */
+  async publishRealtimeEvent(
+    subject: string,
+    payload: unknown,
+    msgID: string,
+  ): Promise<number> {
+    if (!this.js) {
+      throw new Error('NATS JetStream client is not connected');
+    }
+    const ack = await this.js.publish(
+      subject,
+      this.codec.encode(JSON.stringify(payload)),
+      { msgID },
+    );
+    return ack.seq;
+  }
+
+  /** Creates an ephemeral ordered pull consumer suitable for multi-replica SSE fan-out. */
+  async subscribeOrdered(
+    options: OrderedConsumerSubscribeOptions,
+  ): Promise<ConsumerMessages> {
+    if (!this.js) {
+      throw new Error('NATS JetStream client is not connected');
+    }
+    const consumer = await this.js.consumers.get(options.stream, {
+      filterSubjects: [...options.filterSubjects],
+      ...(options.startSeq !== undefined && options.startSeq > 0
+        ? {
+            deliver_policy: DeliverPolicy.StartSequence,
+            opt_start_seq: options.startSeq,
+          }
+        : {
+            deliver_policy: DeliverPolicy.New,
+          }),
+    });
+    return consumer.consume();
   }
 
   /** Ensures a durable explicit-ack pull consumer exists and begins consuming. */

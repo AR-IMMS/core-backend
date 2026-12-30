@@ -15,16 +15,24 @@ import { InvestigationDispatchConsumer } from '@modules/incidents/application/in
 import { FeedbackOutboxNatsConsumer } from '@modules/incidents/application/feedback-outbox-nats.consumer';
 import { IncidentInvestigationIngressService } from '@modules/incidents/presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from '@modules/incidents/presentation/restate/incident-investigation.workflow';
+import {
+  NotificationsModule,
+  NotificationDispatchConsumer,
+} from '@modules/notifications';
+import { RealtimeModule } from '@modules/realtime';
 import { MonitoringModule } from '@modules/monitoring/monitoring.module';
 import { FleetRevocationOutboxConsumer } from '@modules/agent-management/application/revocation/fleet-revocation-outbox.consumer';
 import { AgentManagementModule } from '@modules/agent-management/agent-management.module';
 import { IamModule } from '@modules/iam/iam.module';
 import { PlatformConfigModule } from '@platform/config';
+import { PlatformSecretsModule } from '@platform/secrets';
 import { DatabaseModule } from '@platform/database';
 import { PlatformEventsModule } from '@platform/events';
 import { HealthModule } from '@platform/health';
 import { HttpModule } from '@platform/http';
 import { PlatformNatsModule } from '@platform/nats';
+import { MetricsModule } from '@platform/observability/metrics';
+import { PlatformRealtimeModule } from '@platform/realtime';
 import { LoggingModule } from '@platform/observability/logging';
 import { OutboxRelayScheduler } from './outbox-relay.scheduler';
 import { PlatformOrchestrationModule } from '@platform/orchestration';
@@ -42,6 +50,7 @@ import { TicketCommandsBridgeModule } from './ticket-commands-bridge.module';
 @Module({
   imports: [
     PlatformConfigModule,
+    PlatformSecretsModule,
     ConditionalModule.registerWhen(
       TicketModule,
       (env) => env.TICKET_API_ENABLED === 'true',
@@ -59,17 +68,28 @@ import { TicketCommandsBridgeModule } from './ticket-commands-bridge.module';
     MonitoringModule,
     SchedulingModule,
     SchedulingMonitoringBridgeModule,
+    NotificationsModule,
+    RealtimeModule,
     AgentManagementModule,
     HttpModule,
     DatabaseModule,
     PlatformNatsModule,
+    PlatformRealtimeModule,
+    MetricsModule,
     PlatformEventsModule.register({
-      imports: [AuditModule, IamModule, IncidentsModule, AgentManagementModule],
+      imports: [
+        AuditModule,
+        IamModule,
+        IncidentsModule,
+        NotificationsModule,
+        AgentManagementModule,
+      ],
       consumers: [
         AuditEventConsumer,
         UserSetupEmailConsumer,
         InvestigationDispatchConsumer,
         FeedbackOutboxNatsConsumer,
+        NotificationDispatchConsumer,
         FleetRevocationOutboxConsumer,
       ],
       optionalConsumers: [

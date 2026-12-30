@@ -7,6 +7,17 @@ import type {
 const BASE_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 5 * 60 * 1_000;
 
+/** Structured diagnostic details for one failed outbox delivery attempt. */
+export interface OutboxRelayFailure {
+  readonly consumerId: string;
+  readonly factId: string;
+  readonly eventType: string;
+  readonly attemptCount: number;
+  readonly errorCode: string;
+  readonly errorName: string;
+  readonly terminal: boolean;
+}
+
 /** Counters returned from one call to `OutboxRelayService.runOnce`. */
 export interface OutboxRelayRunResult {
   /** Number of delivery claims handled by this run. */
@@ -15,6 +26,8 @@ export interface OutboxRelayRunResult {
   readonly delivered: number;
   /** Number of consumer failures, including failures moved to terminal state. */
   readonly failed: number;
+  /** Diagnostic details for failed delivery attempts, present when `failed > 0`. */
+  readonly failures?: readonly OutboxRelayFailure[];
 }
 
 /**
@@ -50,7 +63,10 @@ export class OutboxRelayService {
    * @example `await relay.runOnce()`
    */
   async runOnce(now: Date = new Date()): Promise<OutboxRelayRunResult> {
-    const result = { claimed: 0, delivered: 0, failed: 0 };
+    const failures: OutboxRelayFailure[] = [];
+    let claimed = 0;
+    let delivered = 0;
+    let failed = 0;
 
     for (const consumer of this.dispatch.registrations()) {
       const claims = await this.outbox.claimEligibleDeliveries({
@@ -59,19 +75,22 @@ export class OutboxRelayService {
         consumerId: consumer.consumerId,
         subscriptions: consumer.subscriptions,
       });
-      result.claimed += claims.length;
+      claimed += claims.length;
 
       for (const claim of claims) {
         try {
           await this.dispatch.dispatch(consumer.consumerId, claim.fact);
         } catch (error) {
-          if (
+          const errorCode = safeErrorCode(error);
+          const errorName = safeErrorName(error);
+          const terminal = Boolean(
             consumer.retryPolicy &&
-            claim.attemptCount >= consumer.retryPolicy.maxAttempts
-          ) {
+            claim.attemptCount >= consumer.retryPolicy.maxAttempts,
+          );
+          if (terminal) {
             await this.outbox.markFailed(claim, {
               failedAt: now,
-              errorCode: safeErrorCode(error),
+              errorCode,
             });
           } else {
             const failure = this.retryableFailure(
@@ -81,16 +100,27 @@ export class OutboxRelayService {
             );
             await this.outbox.markRetryableFailure(claim, failure);
           }
-          result.failed += 1;
+          failures.push({
+            consumerId: claim.consumerId,
+            factId: claim.fact.event_id,
+            eventType: claim.fact.event_type,
+            attemptCount: claim.attemptCount,
+            errorCode,
+            errorName,
+            terminal,
+          });
+          failed += 1;
           continue;
         }
 
         await this.outbox.markDelivered(claim, now);
-        result.delivered += 1;
+        delivered += 1;
       }
     }
 
-    return result;
+    return failures.length > 0
+      ? { claimed, delivered, failed, failures }
+      : { claimed, delivered, failed };
   }
 
   private retryableFailure(
@@ -108,6 +138,16 @@ export class OutboxRelayService {
       nextAttemptAt: new Date(failedAt.getTime() + delayMs),
     };
   }
+}
+
+function safeErrorName(error: unknown): string {
+  if (
+    error instanceof Error &&
+    /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name)
+  ) {
+    return error.name;
+  }
+  return 'UnknownError';
 }
 
 function safeErrorCode(error: unknown): string {

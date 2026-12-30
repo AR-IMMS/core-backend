@@ -1,6 +1,25 @@
 import type { FleetActorContext } from './fleet.types';
 import type { ComponentRefView } from './fleet-configuration.port';
 
+export interface DetectedStackView {
+  readonly stack: string;
+  readonly supported: boolean;
+  readonly source: string;
+  readonly confidence: string;
+  readonly name?: string;
+  readonly image?: string;
+  readonly container_name?: string;
+  readonly endpoint_hint?: string;
+  readonly ports?: readonly number[];
+}
+
+export interface RecommendedTemplateView {
+  readonly template_id: string;
+  readonly name: string;
+  readonly stack: string;
+  readonly signal: string;
+}
+
 export interface AgentRuntimeView {
   readonly agent_id: string;
   readonly live: boolean;
@@ -24,6 +43,10 @@ export interface AgentRuntimeView {
     readonly items: readonly ComponentRefView[];
     readonly reported_at?: string;
   };
+  readonly docker_access?: string;
+  readonly detected_stacks?: readonly DetectedStackView[];
+  readonly discovery_scanned_at?: string;
+  readonly recommended_templates?: readonly RecommendedTemplateView[];
 }
 
 export interface CheckCompatibilityResult {

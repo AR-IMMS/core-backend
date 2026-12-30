@@ -236,7 +236,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       snapshot.nodes.map((node) => [node.ref, node]),
     );
     if (!nodeByRef.has(ref)) {
-      return { site_id: null, room_id: null, rack_id: null };
+      return { site_id: null, room_id: null, rack_id: null, asset_id: null };
     }
 
     const parentByChild = new Map<AssetRef, AssetRef[]>();
@@ -255,6 +255,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
     let siteId: string | null = null;
     let roomId: string | null = null;
     let rackId: string | null = null;
+    let assetId: string | null = null;
     const visited = new Set<AssetRef>([ref]);
     const queue: AssetRef[] = [ref];
 
@@ -265,6 +266,7 @@ export class AssetGraphService implements AssetGraphQueriesPort {
         if (node.kind === 'site' && !siteId) siteId = node.id;
         if (node.kind === 'room' && !roomId) roomId = node.id;
         if (node.kind === 'rack' && !rackId) rackId = node.id;
+        if (node.kind === 'asset' && !assetId) assetId = node.id;
       }
       for (const parentRef of parentByChild.get(currentRef) ?? []) {
         if (!visited.has(parentRef)) {
@@ -274,7 +276,12 @@ export class AssetGraphService implements AssetGraphQueriesPort {
       }
     }
 
-    return { site_id: siteId, room_id: roomId, rack_id: rackId };
+    return {
+      site_id: siteId,
+      room_id: roomId,
+      rack_id: rackId,
+      asset_id: assetId,
+    };
   }
 
   private buildLinkedResolution(

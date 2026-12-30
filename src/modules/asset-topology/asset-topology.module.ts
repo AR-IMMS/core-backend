@@ -47,6 +47,7 @@ import {
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
   ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
   ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
+  ASSET_TOPOLOGY_QR_RESOLVER_PORT,
   ASSET_TOPOLOGY_RACK_QUERIES_PORT,
 } from './contracts';
 import {
@@ -194,6 +195,10 @@ import { PurgeAssetUseCase } from './application/assets/purge-asset.use-case';
       provide: ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
       useExisting: MongoAssetStore,
     },
+    {
+      provide: ASSET_TOPOLOGY_QR_RESOLVER_PORT,
+      useExisting: QrMappingUseCases,
+    },
     ListAssetsUseCase,
     ListAssetModelsUseCase,
     MongoAssetGraphStore,
@@ -208,6 +213,7 @@ import { PurgeAssetUseCase } from './application/assets/purge-asset.use-case';
     ASSET_TOPOLOGY_MAINTENANCE_COMMANDS_PORT,
     ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
     ASSET_TOPOLOGY_AGENT_PROJECTION_PORT,
+    ASSET_TOPOLOGY_QR_RESOLVER_PORT,
     ASSET_GRAPH_QUERIES_PORT,
   ],
 })

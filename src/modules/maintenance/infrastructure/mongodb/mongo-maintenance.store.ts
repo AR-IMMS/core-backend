@@ -15,6 +15,8 @@ import type {
 } from '../../contracts/v1/maintenance-activity.v1';
 import type {
   MaintenanceActivityRecord,
+  MaintenanceEvidenceRefRecord,
+  MaintenanceQrVerificationRecord,
   MaintenanceStepRecord,
 } from '../../domain/maintenance-activity';
 import {
@@ -46,7 +48,7 @@ interface MaintenanceModel {
     update: Record<string, unknown>,
     options: {
       readonly upsert?: boolean;
-      readonly new?: boolean;
+      readonly returnDocument?: 'after' | 'before';
       readonly session?: ClientSession;
     },
   ): MongoQuery<MaintenanceActivityEntry | null>;
@@ -103,6 +105,10 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
             assetIds: [...activity.assetIds],
             requiresAssetLock: activity.requiresAssetLock,
             steps: activity.steps.map(toStepDoc),
+            qrVerifications: (activity.qrVerifications ?? []).map(
+              toQrVerificationDoc,
+            ),
+            evidenceRefs: (activity.evidenceRefs ?? []).map(toEvidenceRefDoc),
             outcome: activity.outcome,
             outcomeNote: activity.outcomeNote,
             abortReason: activity.abortReason,
@@ -129,7 +135,7 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
           },
           $inc: { auditSequence: 1 },
         },
-        { upsert: true, new: true, session },
+        { upsert: true, returnDocument: 'after', session },
       )
       .lean()
       .exec();
@@ -198,6 +204,18 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
       ? { session: context as unknown as ClientSession }
       : undefined;
     return this.model.countDocuments(filter, options).exec();
+  }
+
+  async hasActiveLockingActivity(
+    assetId: string,
+    context?: UnitOfWorkContext,
+  ): Promise<boolean> {
+    const count = await this.countOtherInProgressLockingActivities(
+      assetId,
+      '',
+      context,
+    );
+    return count > 0;
   }
 
   async findIdempotency(
@@ -272,6 +290,77 @@ function toStepRecord(raw: Record<string, unknown>): MaintenanceStepRecord {
   };
 }
 
+function toQrVerificationDoc(
+  item: MaintenanceQrVerificationRecord,
+): Record<string, unknown> {
+  return {
+    verificationId: item.verificationId,
+    assetId: item.assetId,
+    qrValue: item.qrValue,
+    matched: item.matched,
+    resolvedTargetType: item.resolvedTargetType,
+    resolvedTargetId: item.resolvedTargetId,
+    verifiedBy: item.verifiedBy,
+    verifiedAt: item.verifiedAt,
+  };
+}
+
+function toQrVerificationRecord(
+  raw: Record<string, unknown>,
+): MaintenanceQrVerificationRecord {
+  const verifiedAtRaw = raw.verifiedAt as Date | string | undefined;
+  return {
+    verificationId:
+      typeof raw.verificationId === 'string' ? raw.verificationId : '',
+    assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
+    qrValue: typeof raw.qrValue === 'string' ? raw.qrValue : '',
+    matched: Boolean(raw.matched),
+    resolvedTargetType:
+      raw.resolvedTargetType === 'asset' || raw.resolvedTargetType === 'rack'
+        ? raw.resolvedTargetType
+        : null,
+    resolvedTargetId:
+      typeof raw.resolvedTargetId === 'string' ? raw.resolvedTargetId : null,
+    verifiedBy: typeof raw.verifiedBy === 'string' ? raw.verifiedBy : '',
+    verifiedAt:
+      verifiedAtRaw instanceof Date
+        ? verifiedAtRaw
+        : new Date(verifiedAtRaw ?? Date.now()),
+  };
+}
+
+function toEvidenceRefDoc(
+  item: MaintenanceEvidenceRefRecord,
+): Record<string, unknown> {
+  return {
+    evidenceId: item.evidenceId,
+    ref: item.ref,
+    label: item.label,
+    mediaType: item.mediaType,
+    stepId: item.stepId,
+    addedBy: item.addedBy,
+    addedAt: item.addedAt,
+  };
+}
+
+function toEvidenceRefRecord(
+  raw: Record<string, unknown>,
+): MaintenanceEvidenceRefRecord {
+  const addedAtRaw = raw.addedAt as Date | string | undefined;
+  return {
+    evidenceId: typeof raw.evidenceId === 'string' ? raw.evidenceId : '',
+    ref: typeof raw.ref === 'string' ? raw.ref : '',
+    label: typeof raw.label === 'string' ? raw.label : null,
+    mediaType: typeof raw.mediaType === 'string' ? raw.mediaType : null,
+    stepId: typeof raw.stepId === 'string' ? raw.stepId : null,
+    addedBy: typeof raw.addedBy === 'string' ? raw.addedBy : '',
+    addedAt:
+      addedAtRaw instanceof Date
+        ? addedAtRaw
+        : new Date(addedAtRaw ?? Date.now()),
+  };
+}
+
 function toRecord(doc: MaintenanceActivityEntry): MaintenanceActivityRecord {
   return {
     activityId: doc.activityId,
@@ -283,6 +372,8 @@ function toRecord(doc: MaintenanceActivityEntry): MaintenanceActivityRecord {
     assetIds: doc.assetIds ?? [],
     requiresAssetLock: Boolean(doc.requiresAssetLock),
     steps: (doc.steps ?? []).map(toStepRecord),
+    qrVerifications: (doc.qrVerifications ?? []).map(toQrVerificationRecord),
+    evidenceRefs: (doc.evidenceRefs ?? []).map(toEvidenceRefRecord),
     outcome: (doc.outcome ?? null) as MaintenanceOutcome | null,
     outcomeNote: doc.outcomeNote ?? null,
     abortReason: doc.abortReason ?? null,

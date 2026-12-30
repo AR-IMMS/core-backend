@@ -75,7 +75,7 @@ export interface MongoHumanSessionModel {
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
-    options: { new: true },
+    options: { returnDocument: 'after' },
   ): SessionQuery;
   updateOne(
     filter: Record<string, unknown>,
@@ -405,7 +405,7 @@ export class MongoHumanAuthStore
           $addToSet: { usedRefreshTokenHashes: input.currentTokenHash },
           $set: { refreshTokenHash: input.nextTokenHash },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
     return session !== null;

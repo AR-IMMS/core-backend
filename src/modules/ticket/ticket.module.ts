@@ -13,7 +13,9 @@ import {
 } from '@modules/incidents';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
 import {
+  MAINTENANCE_TICKET_ACCESS_PORT,
   MAINTENANCE_TICKET_LINKS_PORT,
+  type MaintenanceTicketAccessPort,
   type MaintenanceTicketLinksPort,
 } from '@modules/maintenance';
 import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
@@ -326,12 +328,45 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
       useFactory: (workflow: TicketWorkflow) =>
         new TicketCommandsAdapter(workflow),
     },
+    {
+      provide: MAINTENANCE_TICKET_ACCESS_PORT,
+      inject: [GetAuthorizedTicket, IDENTITY_MAPPING_READ_PORT],
+      useFactory: (
+        access: GetAuthorizedTicket,
+        mappings: IdentityMappingReadPort,
+      ): MaintenanceTicketAccessPort => ({
+        async verifyTicketAccess(actorUserId: string, ticketId: number) {
+          const res = await access.execute(actorUserId, ticketId);
+          if (res.status !== 'allowed') {
+            return { status: res.status };
+          }
+          const externalOwnerId =
+            res.ticket.businessOwner.kind === 'reference'
+              ? res.ticket.businessOwner.externalUserId
+              : res.ticket.nativeOwnerId > 0
+                ? res.ticket.nativeOwnerId
+                : null;
+          let assignedToUserId: string | null = null;
+          if (externalOwnerId !== null) {
+            try {
+              const mapping =
+                await mappings.findActiveMappingByExternalId(externalOwnerId);
+              assignedToUserId = mapping?.coreUserId ?? null;
+            } catch {
+              assignedToUserId = null;
+            }
+          }
+          return { status: 'allowed', assignedToUserId };
+        },
+      }),
+    },
   ],
   exports: [
     TicketIdentitySyncService,
     TicketIdentitySyncConsumer,
     TicketMaintenanceLinkConsumer,
     TICKET_COMMANDS_PORT,
+    MAINTENANCE_TICKET_ACCESS_PORT,
   ],
 })
 export class TicketModule {}

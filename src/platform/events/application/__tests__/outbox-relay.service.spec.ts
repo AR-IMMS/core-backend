@@ -108,7 +108,22 @@ describe('OutboxRelayService', () => {
 
     const firstRun = await relay.runOnce(startTime);
 
-    expect(firstRun).toEqual({ claimed: 2, delivered: 1, failed: 1 });
+    expect(firstRun).toEqual({
+      claimed: 2,
+      delivered: 1,
+      failed: 1,
+      failures: [
+        {
+          consumerId: 'search',
+          factId: 'event-1',
+          eventType: 'asset.updated',
+          attemptCount: 1,
+          errorCode: 'DELIVERY_FAILED',
+          errorName: 'Error',
+          terminal: false,
+        },
+      ],
+    });
     expect(outbox.markDelivered.mock.calls[0]).toEqual([auditClaim, startTime]);
     expect(outbox.markRetryableFailure.mock.calls[0]).toEqual([
       searchClaim,
@@ -152,7 +167,22 @@ describe('OutboxRelayService', () => {
 
     const result = await relay.runOnce(startTime);
 
-    expect(result).toEqual({ claimed: 1, delivered: 0, failed: 1 });
+    expect(result).toEqual({
+      claimed: 1,
+      delivered: 0,
+      failed: 1,
+      failures: [
+        {
+          consumerId: 'email',
+          factId: 'event-email',
+          eventType: 'asset.updated',
+          attemptCount: 4,
+          errorCode: 'DELIVERY_FAILED',
+          errorName: 'Error',
+          terminal: true,
+        },
+      ],
+    });
     expect(markFailed).toHaveBeenCalledWith(delivery, {
       failedAt: startTime,
       errorCode: 'DELIVERY_FAILED',

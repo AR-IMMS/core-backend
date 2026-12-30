@@ -66,6 +66,23 @@ import {
 import { BrowserAuthController } from './presentation/browser-auth.controller';
 import { IAM_AUTH_RATE_LIMITER } from './application/ports/auth-rate-limiter.token';
 import { InMemoryAuthRateLimiter } from './infrastructure/rate-limit/in-memory-auth-rate-limiter';
+import { MongoAuthRateLimiter } from './infrastructure/rate-limit/mongo-auth-rate-limiter';
+import {
+  IAM_AUTH_RATE_LIMIT_MODEL,
+  IamAuthRateLimitSchema,
+  type IamAuthRateLimitEntry,
+} from './infrastructure/mongodb/auth-rate-limit.schema';
+import {
+  IAM_OIDC_PKCE_STATE_STORE,
+  type OidcPkceStateStorePort,
+} from './application/ports/oidc-pkce-state-store.port';
+import {
+  IAM_OIDC_PKCE_STATE_MODEL,
+  IamOidcPkceStateSchema,
+  type IamOidcPkceStateEntry,
+} from './infrastructure/mongodb/oidc-pkce-state.schema';
+import { MongoOidcPkceStateStore } from './infrastructure/mongodb/mongo-oidc-pkce-state.store';
+import type { Model } from 'mongoose';
 import { IAM_BROWSER_AUTH_CONFIG } from './presentation/browser-auth-config.token';
 import { PermissionCatalogModule } from './permission-catalog.module';
 import { IAM_HUMAN_ACCESS_PORT } from './application/ports/human-access.token';
@@ -130,6 +147,8 @@ import { AccountSetupController } from './presentation/account-setup.controller'
       { name: IAM_USER_MODEL, schema: IamUserSchema },
       { name: IAM_SESSION_MODEL, schema: IamSessionSchema },
       { name: IAM_USER_SETUP_TOKEN_MODEL, schema: IamUserSetupTokenSchema },
+      { name: IAM_OIDC_PKCE_STATE_MODEL, schema: IamOidcPkceStateSchema },
+      { name: IAM_AUTH_RATE_LIMIT_MODEL, schema: IamAuthRateLimitSchema },
     ]),
   ],
   controllers: [
@@ -142,7 +161,23 @@ import { AccountSetupController } from './presentation/account-setup.controller'
     AccountSetupController,
   ],
   providers: [
-    { provide: IAM_AUTH_RATE_LIMITER, useClass: InMemoryAuthRateLimiter },
+    {
+      provide: IAM_AUTH_RATE_LIMITER,
+      useFactory: (
+        config: ConfigService,
+        rateLimitModel: Model<IamAuthRateLimitEntry>,
+      ) =>
+        config.get<string>('IAM_RATE_LIMITER_DRIVER', 'mongo') === 'memory'
+          ? new InMemoryAuthRateLimiter()
+          : new MongoAuthRateLimiter(rateLimitModel),
+      inject: [ConfigService, getModelToken(IAM_AUTH_RATE_LIMIT_MODEL)],
+    },
+    {
+      provide: IAM_OIDC_PKCE_STATE_STORE,
+      useFactory: (model: Model<IamOidcPkceStateEntry>) =>
+        new MongoOidcPkceStateStore(model),
+      inject: [getModelToken(IAM_OIDC_PKCE_STATE_MODEL)],
+    },
     {
       provide: IAM_USER_SETUP_TOKEN_STORE,
       useFactory: (model: MongoUserSetupTokenModel) =>
@@ -455,6 +490,7 @@ import { AccountSetupController } from './presentation/account-setup.controller'
         config: ConfigService,
         users: ConstructorParameters<typeof OidcAuthService>[1],
         auth: AuthService,
+        stateStore: OidcPkceStateStorePort,
       ) =>
         new OidcAuthService(
           parseOidcProvidersConfig(
@@ -462,8 +498,16 @@ import { AccountSetupController } from './presentation/account-setup.controller'
           ),
           users,
           auth,
+          undefined,
+          undefined,
+          stateStore,
         ),
-      inject: [ConfigService, IAM_HUMAN_AUTH_STORE, AuthService],
+      inject: [
+        ConfigService,
+        IAM_HUMAN_AUTH_STORE,
+        AuthService,
+        IAM_OIDC_PKCE_STATE_STORE,
+      ],
     },
     { provide: APP_GUARD, useClass: HumanAccessGuard },
     { provide: APP_GUARD, useClass: HumanPermissionGuard },

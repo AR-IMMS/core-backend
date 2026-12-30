@@ -10,6 +10,7 @@ export const INCIDENT_INVESTIGATION_WORKFLOW_NAME =
 export type InvestigationIngressContract = {
   submit(ctx: restate.Context, input: unknown): Promise<void>;
   signalReport(ctx: restate.Context, input: unknown): Promise<void>;
+  signalFailure(ctx: restate.Context, input: unknown): Promise<void>;
 };
 
 const boundedId = z
@@ -19,9 +20,10 @@ const boundedId = z
 
 const investigationSubmissionSchema = z
   .object({
-    action: z.enum(['submit', 'signalReport']),
+    action: z.enum(['submit', 'signalReport', 'signalFailure']),
     investigation_id: boundedId,
     incident_id: boundedId,
+    failure_code: z.string().trim().min(1).max(128).optional(),
     issued_at: z.number().int(),
   })
   .strict();

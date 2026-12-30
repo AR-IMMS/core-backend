@@ -43,6 +43,12 @@ export class MaintenanceActivityEntry {
   @Prop({ required: true, type: [Object], default: [] })
   steps!: Record<string, unknown>[];
 
+  @Prop({ required: true, type: [Object], default: [] })
+  qrVerifications!: Record<string, unknown>[];
+
+  @Prop({ required: true, type: [Object], default: [] })
+  evidenceRefs!: Record<string, unknown>[];
+
   @Prop({
     required: false,
     type: String,

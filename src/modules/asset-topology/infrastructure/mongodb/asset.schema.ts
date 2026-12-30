@@ -79,6 +79,29 @@ export class AssetEntry {
     observedAt: string;
   } | null;
 
+  @Prop({ type: Object, default: null })
+  discovery?: {
+    dockerAccess: string;
+    detectedStacks: Array<{
+      stack: string;
+      supported: boolean;
+      source: string;
+      confidence: string;
+      name?: string;
+      image?: string;
+      containerName?: string;
+      endpointHint?: string;
+      ports?: number[];
+    }>;
+    recommendedTemplates: Array<{
+      templateId: string;
+      name: string;
+      stack: string;
+      signal: string;
+    }>;
+    scannedAt: string;
+  } | null;
+
   createdAt!: Date;
   updatedAt!: Date;
 }

@@ -1,7 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Jest call records and generic UoW callback use dynamic mock signatures. */
 
 import { Asset } from '../../../domain/asset/asset';
-import { ChangeAssetMaintenanceStateUseCase } from '../asset-maintenance-state.use-case';
+import {
+  AssetMaintenanceLockedConflictError,
+  ChangeAssetMaintenanceStateUseCase,
+} from '../asset-maintenance-state.use-case';
 
 describe('ChangeAssetMaintenanceStateUseCase', () => {
   const context = {} as never;
@@ -19,13 +22,14 @@ describe('ChangeAssetMaintenanceStateUseCase', () => {
   let outbox: { append: jest.Mock };
   let unitOfWork: { run: jest.Mock };
 
-  function create() {
+  function create(lockQueries?: { hasActiveLockingActivity: jest.Mock }) {
     return new ChangeAssetMaintenanceStateUseCase(
       assets as never,
       unitOfWork as never,
       outbox as never,
       now,
       () => 'fact-1',
+      lockQueries,
     );
   }
 
@@ -136,6 +140,43 @@ describe('ChangeAssetMaintenanceStateUseCase', () => {
       field: 'reason',
       after: 'Verified hardware repaired after ABORTED',
     });
+  });
+
+  it('rejects manual unlock back to ACTIVE while a locking activity is IN_PROGRESS', async () => {
+    assets.findById.mockResolvedValue(
+      Asset.restore({
+        id: 'asset-1',
+        name: 'Node 01',
+        assetTypeId: 'type-node',
+        lifecycleState: 'MAINTENANCE',
+      }),
+    );
+    const hasActiveLockingActivity = jest.fn().mockResolvedValue(true);
+    const useCase = create({ hasActiveLockingActivity });
+
+    await expect(
+      useCase.requestMaintenanceStateChange(
+        {
+          assetId: 'asset-1' as never,
+          targetState: 'ACTIVE',
+          source: { type: 'manual' },
+        },
+        actor,
+      ),
+    ).rejects.toThrow(AssetMaintenanceLockedConflictError);
+    expect(hasActiveLockingActivity).toHaveBeenCalledWith('asset-1', context);
+    expect(assets.save).not.toHaveBeenCalled();
+
+    // Unlocking via maintenance_activity bypasses the manual lock guard.
+    await useCase.requestMaintenanceStateChange(
+      {
+        assetId: 'asset-1' as never,
+        targetState: 'ACTIVE',
+        source: { type: 'maintenance_activity', id: 'maint-1' },
+      },
+      actor,
+    );
+    expect(assets.save).toHaveBeenCalledTimes(1);
   });
 });
 

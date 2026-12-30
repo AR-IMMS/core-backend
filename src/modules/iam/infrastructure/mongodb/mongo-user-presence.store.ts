@@ -39,7 +39,7 @@ export interface MongoUserSessionModel {
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
-    options: { new: true },
+    options: { returnDocument: 'after' },
   ): SessionRenewQuery;
   find(filter: Record<string, unknown>): SessionPresenceQuery;
 }
@@ -66,7 +66,7 @@ export class MongoUserPresenceStore implements UserPresenceStorePort {
           expiresAt: { $gt: input.now },
         },
         { $set: { presenceLeaseExpiresAt: input.leaseExpiresAt } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
     return renewed !== null;

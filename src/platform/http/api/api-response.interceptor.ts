@@ -42,7 +42,10 @@ export class ApiResponseInterceptor implements NestInterceptor<
 
     return next.handle().pipe(
       map((payload: unknown): unknown => {
-        if (response.statusCode === Number(HttpStatus.NO_CONTENT)) {
+        if (
+          response.statusCode === Number(HttpStatus.NO_CONTENT) ||
+          response.headersSent
+        ) {
           return payload;
         }
 

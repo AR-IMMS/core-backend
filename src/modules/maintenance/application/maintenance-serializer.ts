@@ -1,5 +1,7 @@
 import type {
   MaintenanceActivityRecord,
+  MaintenanceEvidenceRefRecord,
+  MaintenanceQrVerificationRecord,
   MaintenanceStepRecord,
 } from '../domain/maintenance-activity';
 
@@ -12,6 +14,31 @@ function serializeStep(step: MaintenanceStepRecord) {
     note: step.note,
     recorded_by: step.recordedBy,
     recorded_at: step.recordedAt ? step.recordedAt.toISOString() : null,
+  };
+}
+
+function serializeQrVerification(item: MaintenanceQrVerificationRecord) {
+  return {
+    verification_id: item.verificationId,
+    asset_id: item.assetId,
+    qr_value: item.qrValue,
+    matched: item.matched,
+    resolved_target_type: item.resolvedTargetType,
+    resolved_target_id: item.resolvedTargetId,
+    verified_by: item.verifiedBy,
+    verified_at: item.verifiedAt.toISOString(),
+  };
+}
+
+function serializeEvidenceRef(item: MaintenanceEvidenceRefRecord) {
+  return {
+    evidence_id: item.evidenceId,
+    ref: item.ref,
+    label: item.label,
+    media_type: item.mediaType,
+    step_id: item.stepId,
+    added_by: item.addedBy,
+    added_at: item.addedAt.toISOString(),
   };
 }
 
@@ -29,6 +56,10 @@ export function serializeMaintenanceActivity(
     asset_ids: activity.assetIds,
     requires_asset_lock: activity.requiresAssetLock,
     steps: activity.steps.map(serializeStep),
+    qr_verifications: (activity.qrVerifications ?? []).map(
+      serializeQrVerification,
+    ),
+    evidence_refs: (activity.evidenceRefs ?? []).map(serializeEvidenceRef),
     outcome: activity.outcome,
     outcome_note: activity.outcomeNote,
     abort_reason: activity.abortReason,

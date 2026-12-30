@@ -34,7 +34,15 @@ function makeFakePromise<T>(val: Promise<T>): restate.RestatePromise<T> {
   } as unknown as restate.RestatePromise<T>;
 }
 
-function setup(winner: 'REPORT' | 'TIMEOUT') {
+function setup(
+  winner:
+    | 'REPORT'
+    | 'TIMEOUT'
+    | {
+        kind: 'SIGNAL';
+        signal: { status: 'COMPLETED' | 'FAILED'; failureCode?: string };
+      },
+) {
   const state = new Map<string, unknown>();
   const lifecycle = {
     startInvestigationRun: jest.fn().mockResolvedValue({ status: 'STARTED' }),
@@ -52,13 +60,20 @@ function setup(winner: 'REPORT' | 'TIMEOUT') {
     ),
   } as unknown as ConfigService;
 
+  const resolvedWinner =
+    winner === 'REPORT'
+      ? { kind: 'SIGNAL' as const, signal: { status: 'COMPLETED' as const } }
+      : winner === 'TIMEOUT'
+        ? { kind: 'TIMEOUT' as const }
+        : winner;
+
   const raceSpy = jest
     .spyOn(restate.RestatePromise, 'race')
     .mockImplementation(
       () =>
-        Promise.resolve(winner) as unknown as restate.RestatePromise<
-          'REPORT' | 'TIMEOUT'
-        >,
+        Promise.resolve(
+          resolvedWinner,
+        ) as unknown as restate.RestatePromise<never>,
     );
 
   const ctx = {
@@ -159,5 +174,25 @@ describe('IncidentInvestigationWorkflow', () => {
       investigationId: 'inv-wf-default',
     });
     expect(ctx.sleep).toHaveBeenCalledWith({ seconds: 120 });
+  });
+
+  it('aborts early with FAILED when agent sends reportFailed signal before timeout', async () => {
+    const { wf, ctx, lifecycle } = setup({
+      kind: 'SIGNAL',
+      signal: { status: 'FAILED', failureCode: 'AGENT_EXECUTION_ERROR' },
+    });
+    const outcome = await wf.run(ctx, {
+      incidentId: 'inc-wf-1',
+      investigationId: 'inv-wf-early-fail',
+    });
+    expect(outcome).toEqual({
+      status: 'FAILED',
+      failureCode: 'AGENT_EXECUTION_ERROR',
+    });
+    expect(lifecycle.recordInvestigationFailure).toHaveBeenCalledWith(
+      'inc-wf-1',
+      'inv-wf-early-fail',
+      'AGENT_EXECUTION_ERROR',
+    );
   });
 });

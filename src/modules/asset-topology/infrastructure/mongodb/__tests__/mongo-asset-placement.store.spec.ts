@@ -58,7 +58,7 @@ describe('MongoAssetPlacementStore', () => {
           validFrom: location.validFrom,
         },
       },
-      { upsert: true, new: true, session: context },
+      { upsert: true, returnDocument: 'after', session: context },
     );
   });
 

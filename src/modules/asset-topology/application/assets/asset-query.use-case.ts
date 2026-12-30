@@ -198,5 +198,6 @@ function toReference(
     currentPlacement,
     agentId: asset.agentId,
     hardware: asset.hardware ?? null,
+    discovery: asset.discovery ?? null,
   };
 }

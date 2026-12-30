@@ -44,6 +44,15 @@ export class MonitoringAlertEntry {
   @Prop({ required: true, type: String, enum: ['LINKED', 'UNRESOLVED'] })
   linkStatus!: 'LINKED' | 'UNRESOLVED';
 
+  @Prop({ required: false, type: Boolean, default: false })
+  suppressed?: boolean;
+
+  @Prop({ required: false, type: String, default: null })
+  suppressionReason?: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  maintenanceWindowId?: string | null;
+
   @Prop({ required: false, type: String, default: null })
   incidentId!: string | null;
 

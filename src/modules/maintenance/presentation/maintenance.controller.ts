@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -43,9 +44,13 @@ import {
   MaintenanceNotFoundError,
   MaintenanceStateConflictError,
   MaintenanceStepNotFoundError,
+  MaintenanceTicketAccessDeniedError,
+  MaintenanceTicketNotFoundError,
   MaintenanceValidationError,
 } from '../domain/maintenance.errors';
 import {
+  AddMaintenanceEvidenceDto,
+  addMaintenanceEvidenceSchema,
   CompleteMaintenanceDto,
   completeMaintenanceSchema,
   CreateMaintenanceDto,
@@ -61,6 +66,8 @@ import {
   reasonMaintenanceSchema,
   RecordMaintenanceStepDto,
   recordMaintenanceStepSchema,
+  VerifyMaintenanceQrDto,
+  verifyMaintenanceQrSchema,
 } from './maintenance.schemas';
 
 interface RequestWithCorrelation {
@@ -373,6 +380,82 @@ export class MaintenanceController {
     }
   }
 
+  @Post(':activity_id/qr-verifications')
+  @RequirePermissions('maintenance:execute')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Record an optional QR verification scan against a Maintenance Activity (`IN_PROGRESS` only)',
+  })
+  @ApiOkResponse({ description: 'QR verification recorded.' })
+  @ApiNotFoundResponse({ description: 'Maintenance Activity was not found.' })
+  @ApiConflictResponse({ description: 'Activity is not IN_PROGRESS.' })
+  async verifyQr(
+    @Param() rawParams: MaintenanceParamsDto,
+    @Body() rawBody: VerifyMaintenanceQrDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseMaintenanceRequest(
+      maintenanceParamsSchema,
+      rawParams,
+      'Invalid activity_id parameter',
+    );
+    const body = parseMaintenanceRequest(
+      verifyMaintenanceQrSchema,
+      rawBody,
+      'Invalid QR verification payload',
+    );
+    try {
+      return await this.activities.verifyQr(
+        params.activity_id,
+        body,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
+  @Post(':activity_id/evidence')
+  @RequirePermissions('maintenance:execute')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Attach an evidence reference to a Maintenance Activity or step (`IN_PROGRESS` only)',
+  })
+  @ApiOkResponse({ description: 'Evidence reference attached.' })
+  @ApiNotFoundResponse({
+    description: 'Maintenance Activity or step was not found.',
+  })
+  @ApiConflictResponse({ description: 'Activity is not IN_PROGRESS.' })
+  async addEvidence(
+    @Param() rawParams: MaintenanceParamsDto,
+    @Body() rawBody: AddMaintenanceEvidenceDto,
+    @CurrentHumanPrincipal() principal: AuthenticatedHumanContext,
+    @Req() request: RequestWithCorrelation,
+  ) {
+    const params = parseMaintenanceRequest(
+      maintenanceParamsSchema,
+      rawParams,
+      'Invalid activity_id parameter',
+    );
+    const body = parseMaintenanceRequest(
+      addMaintenanceEvidenceSchema,
+      rawBody,
+      'Invalid evidence reference payload',
+    );
+    try {
+      return await this.activities.addEvidence(
+        params.activity_id,
+        body,
+        this.humanActor(principal, request),
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
+  }
+
   private humanActor(
     principal: AuthenticatedHumanContext,
     request: RequestWithCorrelation,
@@ -383,6 +466,7 @@ export class MaintenanceController {
     return {
       type: 'user',
       id: principal.userId,
+      role: principal.role,
       context: requestId ? { request_id: requestId } : undefined,
     };
   }
@@ -391,9 +475,13 @@ export class MaintenanceController {
 function mapDomainError(error: unknown): unknown {
   if (
     error instanceof MaintenanceNotFoundError ||
-    error instanceof MaintenanceStepNotFoundError
+    error instanceof MaintenanceStepNotFoundError ||
+    error instanceof MaintenanceTicketNotFoundError
   ) {
     return new NotFoundException({ message: error.message });
+  }
+  if (error instanceof MaintenanceTicketAccessDeniedError) {
+    return new ForbiddenException({ message: error.message });
   }
   if (
     error instanceof MaintenanceStateConflictError ||

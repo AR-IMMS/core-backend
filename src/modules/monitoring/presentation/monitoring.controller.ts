@@ -149,6 +149,7 @@ export class MonitoringController {
     required: false,
     enum: ['NONE', 'ASSET_MAINTENANCE', 'SCHEDULED_WINDOW'],
   })
+  @ApiQuery({ name: 'suppressed', required: false, type: Boolean })
   @ApiQuery({ name: 'site_id', required: false, type: String })
   @ApiQuery({ name: 'room_id', required: false, type: String })
   @ApiQuery({ name: 'rack_id', required: false, type: String })
@@ -189,6 +190,7 @@ export class MonitoringController {
       signalClass: query.signal_class,
       assetRef: query.asset_ref,
       suppressionState: query.suppression_state,
+      suppressed: query.suppressed,
       siteId: query.site_id,
       roomId: query.room_id,
       rackId: query.rack_id,
@@ -217,6 +219,9 @@ function serializeAlert(alert: NormalizedAlertRecord) {
     signal_class: alert.signalClass,
     asset_ref: alert.assetRef,
     link_status: alert.linkStatus,
+    suppressed: alert.suppressed,
+    suppression_reason: alert.suppressionReason,
+    maintenance_window_id: alert.maintenanceWindowId ?? null,
     incident_id: alert.incidentId,
     suppression_state: alert.suppressionState,
     suppressed_by_window_id: alert.suppressedByWindowId,

@@ -23,6 +23,10 @@ import {
   type IncidentInvestigationRequestedFact,
 } from '../contracts/investigation-events.contract';
 import {
+  NOTIFICATION_DISPATCH_REQUESTED_EVENT_TYPE,
+  NOTIFICATION_DISPATCH_REQUESTED_EVENT_VERSION,
+} from '@modules/notifications/contracts';
+import {
   INCIDENT_FEEDBACK_SUBMITTED_EVENT_TYPE,
   INCIDENT_FEEDBACK_SUBMITTED_EVENT_VERSION,
   type IncidentFeedbackLabel,
@@ -173,6 +177,17 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
               ...(reason ? [{ field: 'confirm_reason', after: reason }] : []),
             ],
             currentNow,
+          ),
+          context,
+        );
+
+        await this.outbox.append(
+          this.notificationRequestedFact(
+            saved,
+            'incident.confirmed',
+            `Incident confirmed (${saved.severity}): ${saved.title}`,
+            currentNow,
+            actor,
           ),
           context,
         );
@@ -399,6 +414,18 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
         ),
         context,
       );
+      if (severityRank(saved.severity) > severityRank(current.severity)) {
+        await this.outbox.append(
+          this.notificationRequestedFact(
+            saved,
+            'incident.severity_escalated',
+            `Severity escalated ${current.severity} -> ${saved.severity}: ${reason}`,
+            currentNow,
+            actor,
+          ),
+          context,
+        );
+      }
       const blast = await this.computeBlastRefs(saved);
       return serializeIncidentDetail(saved, blast);
     });
@@ -779,6 +806,45 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     await this.requireIncident(incidentId);
     const drafts = await this.store.listTicketDraftsByIncident(incidentId);
     return drafts.map(serializeTicketDraft);
+  }
+
+  /** Records an early failure reported by AI Runtime and aborts Restate wait. */
+  async reportInvestigationFailureFromAgent(
+    incidentId: string,
+    investigationId: string,
+    failureCode: string,
+  ): Promise<{
+    readonly incident_id: string;
+    readonly investigation_id: string;
+    readonly status: 'FAILED';
+    readonly failure_code: string;
+  }> {
+    await this.recordInvestigationFailure(
+      incidentId,
+      investigationId,
+      failureCode,
+    );
+    if (this.workflowSignal?.reportFailed) {
+      try {
+        await this.workflowSignal.reportFailed({
+          incidentId,
+          investigationId,
+          failureCode,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Best-effort workflow failure signal failed for investigation ${investigationId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    return {
+      incident_id: incidentId,
+      investigation_id: investigationId,
+      status: 'FAILED',
+      failure_code: failureCode,
+    };
   }
 
   async prepareTicketDraft(
@@ -1230,4 +1296,43 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
       context: actor.context ?? {},
     };
   }
+
+  private notificationRequestedFact(
+    incident: IncidentRecord,
+    eventType: string,
+    summary: string,
+    occurredAt: Date,
+    actor: IncidentActor,
+  ) {
+    return {
+      event_id: this.generateId(),
+      event_type: NOTIFICATION_DISPATCH_REQUESTED_EVENT_TYPE,
+      event_version: NOTIFICATION_DISPATCH_REQUESTED_EVENT_VERSION,
+      producer: 'incidents',
+      occurred_at: occurredAt.toISOString(),
+      resource: {
+        type: 'incidents.incident',
+        id: incident.incidentId,
+        sequence: incident.auditSequence,
+      },
+      payload: {
+        event_type: eventType,
+        severity: incident.severity,
+        title: incident.title,
+        summary,
+        incident_id: incident.incidentId,
+        asset_ref: incident.rootAssetRef ?? incident.assetRefs[0] ?? null,
+        site_id: incident.siteId ?? null,
+        occurred_at: occurredAt.toISOString(),
+      },
+      context: actor.context ?? {},
+    };
+  }
+}
+
+function severityRank(severity: IncidentSeverity): number {
+  if (severity === 'CRITICAL') return 4;
+  if (severity === 'HIGH') return 3;
+  if (severity === 'MEDIUM') return 2;
+  return 1;
 }

@@ -30,6 +30,7 @@ describe('HandleEnrollmentCompletedUseCase', () => {
     setActiveAgent: jest.fn(),
     clearActiveAgent: jest.fn(),
     updateHardwareByAgentId: jest.fn().mockResolvedValue(true),
+    updateDiscoveryByAgentId: jest.fn().mockResolvedValue(true),
   };
   const event: EnrollmentCompletedEvent = {
     event_id: 'enrollment:inv-1',

@@ -38,6 +38,12 @@ export const listAlertsQuerySchema = z
     suppression_state: z
       .enum(['NONE', 'ASSET_MAINTENANCE', 'SCHEDULED_WINDOW'])
       .optional(),
+    suppressed: z
+      .preprocess(
+        (v) => (v === 'true' ? true : v === 'false' ? false : v),
+        z.boolean(),
+      )
+      .optional(),
     site_id: z.string().trim().min(1).max(128).optional(),
     room_id: z.string().trim().min(1).max(128).optional(),
     rack_id: z.string().trim().min(1).max(128).optional(),

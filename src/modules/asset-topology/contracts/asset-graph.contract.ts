@@ -67,6 +67,7 @@ export interface LocationScope {
   readonly site_id: string | null;
   readonly room_id: string | null;
   readonly rack_id?: string | null;
+  readonly asset_id?: string | null;
 }
 
 export type TargetOperationalState = 'ACTIVE' | 'MAINTENANCE';

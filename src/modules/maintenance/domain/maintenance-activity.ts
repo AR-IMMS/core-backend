@@ -19,6 +19,29 @@ export interface MaintenanceStepRecord {
   readonly recordedAt: Date | null;
 }
 
+/** QR verification entry recorded during field work. */
+export interface MaintenanceQrVerificationRecord {
+  readonly verificationId: string;
+  readonly assetId: string | null;
+  readonly qrValue: string;
+  readonly matched: boolean;
+  readonly resolvedTargetType: 'asset' | 'rack' | null;
+  readonly resolvedTargetId: string | null;
+  readonly verifiedBy: string;
+  readonly verifiedAt: Date;
+}
+
+/** Evidence reference attached to a Maintenance Activity or step. */
+export interface MaintenanceEvidenceRefRecord {
+  readonly evidenceId: string;
+  readonly ref: string;
+  readonly label: string | null;
+  readonly mediaType: string | null;
+  readonly stepId: string | null;
+  readonly addedBy: string;
+  readonly addedAt: Date;
+}
+
 /** Aggregate record for a Ticket-driven Maintenance Activity. */
 export interface MaintenanceActivityRecord {
   readonly activityId: string;
@@ -30,6 +53,8 @@ export interface MaintenanceActivityRecord {
   readonly assetIds: readonly string[];
   readonly requiresAssetLock: boolean;
   readonly steps: readonly MaintenanceStepRecord[];
+  readonly qrVerifications?: readonly MaintenanceQrVerificationRecord[];
+  readonly evidenceRefs?: readonly MaintenanceEvidenceRefRecord[];
   readonly outcome: MaintenanceOutcome | null;
   readonly outcomeNote: string | null;
   readonly abortReason: string | null;
@@ -190,5 +215,48 @@ export function cancelMaintenanceActivity(
     cancelReason: reason,
     completedAt: cancelledAt,
     updatedAt: cancelledAt,
+  };
+}
+
+/** Appends a QR verification record; allowed only while `IN_PROGRESS`. */
+export function appendMaintenanceQrVerification(
+  activity: MaintenanceActivityRecord,
+  verification: MaintenanceQrVerificationRecord,
+): MaintenanceActivityRecord {
+  if (activity.status !== 'IN_PROGRESS') {
+    throw new MaintenanceStateConflictError(
+      `Cannot record QR verification while Maintenance Activity is ${activity.status}`,
+    );
+  }
+  return {
+    ...activity,
+    qrVerifications: [...(activity.qrVerifications ?? []), verification],
+    updatedAt: verification.verifiedAt,
+  };
+}
+
+/** Appends an evidence reference; allowed only while `IN_PROGRESS`. */
+export function appendMaintenanceEvidenceRef(
+  activity: MaintenanceActivityRecord,
+  evidence: MaintenanceEvidenceRefRecord,
+): MaintenanceActivityRecord {
+  if (activity.status !== 'IN_PROGRESS') {
+    throw new MaintenanceStateConflictError(
+      `Cannot attach evidence while Maintenance Activity is ${activity.status}`,
+    );
+  }
+  if (
+    evidence.stepId !== null &&
+    !activity.steps.some((step) => step.stepId === evidence.stepId)
+  ) {
+    throw new MaintenanceStepNotFoundError(
+      activity.activityId,
+      evidence.stepId,
+    );
+  }
+  return {
+    ...activity,
+    evidenceRefs: [...(activity.evidenceRefs ?? []), evidence],
+    updatedAt: evidence.addedAt,
   };
 }

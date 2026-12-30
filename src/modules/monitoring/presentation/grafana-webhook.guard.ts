@@ -3,21 +3,31 @@ import {
   ExecutionContext,
   Inject,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  SECRET_PROVIDER_PORT,
+  type SecretProviderPort,
+} from '@platform/secrets';
 import { timingSafeEqual } from 'node:crypto';
 import type { Request } from 'express';
 
 /** Validates bearer webhook token for Grafana Unified Alerting using timing-safe comparison. */
 @Injectable()
 export class GrafanaWebhookGuard implements CanActivate {
-  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
+  constructor(
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Optional()
+    @Inject(SECRET_PROVIDER_PORT)
+    private readonly secrets?: SecretProviderPort,
+  ) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const expectedToken = this.config.get<string>(
-      'MONITORING_GRAFANA_WEBHOOK_TOKEN',
-    );
+    const expectedToken =
+      this.secrets?.getSecret('MONITORING_GRAFANA_WEBHOOK_TOKEN') ??
+      this.config.get<string>('MONITORING_GRAFANA_WEBHOOK_TOKEN');
     if (!expectedToken || expectedToken.trim().length === 0) {
       throw new UnauthorizedException(
         'Grafana webhook token is invalid or not configured',

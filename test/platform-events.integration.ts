@@ -226,6 +226,17 @@ async function main(): Promise<void> {
         claimed: 1,
         delivered: 0,
         failed: 1,
+        failures: [
+          {
+            consumerId: 'retrying-consumer',
+            factId: 'pe006-retry',
+            eventType: 'audit.fact',
+            attemptCount: 1,
+            errorCode: 'DELIVERY_FAILED',
+            errorName: 'Error',
+            terminal: false,
+          },
+        ],
       });
       assert.deepEqual(await relay.runOnce(new Date(now.getTime() + 1_000)), {
         claimed: 1,

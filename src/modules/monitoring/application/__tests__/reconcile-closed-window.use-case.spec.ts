@@ -38,6 +38,8 @@ function makeAlert(
     signalClass: 'metric',
     assetRef: 'asset:node-1',
     linkStatus: 'LINKED',
+    suppressed: true,
+    suppressionReason: 'SCHEDULED_MAINTENANCE_WINDOW',
     incidentId: null,
     suppressionState: 'SCHEDULED_WINDOW',
     suppressedByWindowId: 'win-1',
@@ -60,6 +62,7 @@ describe('ReconcileClosedWindowUseCase', () => {
   function createHarness() {
     const store: jest.Mocked<MonitoringAlertStorePort> = {
       upsertAlert: jest.fn(),
+      resolveSuppressedAlert: jest.fn().mockResolvedValue(null),
       attachIncidentId: jest.fn().mockResolvedValue(undefined),
       listFiringAlertsByWindow: jest.fn().mockResolvedValue([]),
       updateAlertSuppression: jest

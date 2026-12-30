@@ -78,6 +78,35 @@ export class FleetRuntimeGrpcAdapter
           ? { reported_at: res.availableComponents.reportedAt.toISOString() }
           : {}),
       },
+      ...(res.dockerAccess ? { docker_access: res.dockerAccess } : {}),
+      ...(res.detectedStacks?.length
+        ? {
+            detected_stacks: res.detectedStacks.map((s) => ({
+              stack: s.stack,
+              supported: s.supported,
+              source: s.source,
+              confidence: s.confidence,
+              ...(s.name ? { name: s.name } : {}),
+              ...(s.image ? { image: s.image } : {}),
+              ...(s.containerName ? { container_name: s.containerName } : {}),
+              ...(s.endpointHint ? { endpoint_hint: s.endpointHint } : {}),
+              ...(s.ports?.length ? { ports: [...s.ports] } : {}),
+            })),
+          }
+        : {}),
+      ...(res.discoveryScannedAt
+        ? { discovery_scanned_at: res.discoveryScannedAt.toISOString() }
+        : {}),
+      ...(res.recommendedTemplates?.length
+        ? {
+            recommended_templates: res.recommendedTemplates.map((t) => ({
+              template_id: t.templateId,
+              name: t.name,
+              stack: t.stack,
+              signal: t.signal,
+            })),
+          }
+        : {}),
     };
   }
 

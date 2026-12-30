@@ -25,6 +25,10 @@ export const envSchema = z
       .default('info'),
 
     APP_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+    SECRET_PROVIDER_DRIVER: z.enum(['env', 'vault']).default('env'),
+    SECRET_FILES_DIR: optionalNonEmpty(z.string().trim().min(1)),
+    TELEGRAM_BOT_TOKEN: optionalNonEmpty(z.string().trim().min(1)),
+    TELEGRAM_API_BASE_URL: optionalNonEmpty(z.string().trim().url()),
     MONITORING_GRAFANA_WEBHOOK_TOKEN: z.string().trim().min(16).optional(),
     GRAFANA_BASE_URL: optionalNonEmpty(z.string().trim().url()),
     GRAFANA_PUBLIC_BASE_URL: optionalNonEmpty(z.string().trim().url()),
@@ -43,6 +47,7 @@ export const envSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     SRE_AGENT_BASE_URL: z.string().trim().url().optional(),
+    CORE_CALLBACK_BASE_URL: optionalNonEmpty(z.string().trim().url()),
     SRE_AGENT_DISPATCH_TOKEN: z.string().trim().min(16).optional(),
     INCIDENT_INVESTIGATION_SUBMISSION_KEY: z.string().trim().min(32).optional(),
     INCIDENT_INVESTIGATION_TIMEOUT_SECONDS: z.coerce
@@ -297,11 +302,6 @@ export const envSchema = z
       z.string().trim().min(1).optional(),
     ),
     SCHEDULING_AGENT_CALLBACK_BASE_URL: z.preprocess(
-      (value: unknown) =>
-        typeof value === 'string' && value.trim() === '' ? undefined : value,
-      z.string().trim().url().optional(),
-    ),
-    CORE_CALLBACK_BASE_URL: z.preprocess(
       (value: unknown) =>
         typeof value === 'string' && value.trim() === '' ? undefined : value,
       z.string().trim().url().optional(),

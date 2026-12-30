@@ -15,6 +15,10 @@ import {
   type UnitOfWorkContext,
 } from '@platform/events';
 import {
+  NOTIFICATION_DISPATCH_REQUESTED_EVENT_TYPE,
+  NOTIFICATION_DISPATCH_REQUESTED_EVENT_VERSION,
+} from '@modules/notifications/contracts';
+import {
   PAIRWISE_ADJUDICATOR_PORT,
   type CorrelatableAlertInput,
   type CorrelateAlertResult,
@@ -409,6 +413,33 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
         ],
         currentNow,
       ),
+      context,
+    );
+
+    await this.outbox.append(
+      {
+        event_id: this.generateId(),
+        event_type: NOTIFICATION_DISPATCH_REQUESTED_EVENT_TYPE,
+        event_version: NOTIFICATION_DISPATCH_REQUESTED_EVENT_VERSION,
+        producer: 'incidents',
+        occurred_at: currentNow.toISOString(),
+        resource: {
+          type: 'incidents.incident',
+          id: saved.incidentId,
+          sequence: saved.auditSequence,
+        },
+        payload: {
+          event_type: 'incident.opened',
+          severity: saved.severity,
+          title: saved.title,
+          summary: `New incident (${saved.status}) detected on ${saved.rootAssetRef ?? saved.assetRefs[0] ?? 'unresolved target'}.`,
+          incident_id: saved.incidentId,
+          asset_ref: saved.rootAssetRef ?? saved.assetRefs[0] ?? null,
+          site_id: saved.siteId ?? null,
+          occurred_at: currentNow.toISOString(),
+        },
+        context: {},
+      },
       context,
     );
 

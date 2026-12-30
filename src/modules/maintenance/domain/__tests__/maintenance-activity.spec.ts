@@ -1,5 +1,7 @@
 import {
   abortMaintenanceActivity,
+  appendMaintenanceEvidenceRef,
+  appendMaintenanceQrVerification,
   assertMaintenanceTransition,
   cancelMaintenanceActivity,
   completeMaintenanceActivity,
@@ -176,5 +178,49 @@ describe('MaintenanceActivity domain state machine', () => {
     );
     expect(aborted.status).toBe('ABORTED');
     expect(aborted.abortReason).toBe('Safety interlock triggered');
+  });
+
+  it('appends QR verifications and evidence refs only while IN_PROGRESS', () => {
+    const base = plannedActivity();
+    const now = new Date('2026-12-21T01:15:00Z');
+    const qr = {
+      verificationId: 'qr-1',
+      assetId: 'asset-crac-01',
+      qrValue: 'qr-token-1',
+      matched: true,
+      resolvedTargetType: 'asset' as const,
+      resolvedTargetId: 'asset-crac-01',
+      verifiedBy: 'tech-1',
+      verifiedAt: now,
+    };
+    const ev = {
+      evidenceId: 'ev-1',
+      ref: 's3://bucket/photo.jpg',
+      label: 'Rack photo',
+      mediaType: 'image/jpeg',
+      stepId: 'step-1',
+      addedBy: 'tech-1',
+      addedAt: now,
+    };
+
+    expect(() => appendMaintenanceQrVerification(base, qr)).toThrow(
+      MaintenanceStateConflictError,
+    );
+    expect(() => appendMaintenanceEvidenceRef(base, ev)).toThrow(
+      MaintenanceStateConflictError,
+    );
+
+    const started = startMaintenanceActivity(base, 'tech-1', now);
+    const withQr = appendMaintenanceQrVerification(started, qr);
+    expect(withQr.qrVerifications).toHaveLength(1);
+    expect(withQr.qrVerifications?.[0].matched).toBe(true);
+
+    expect(() =>
+      appendMaintenanceEvidenceRef(withQr, { ...ev, stepId: 'missing-step' }),
+    ).toThrow(MaintenanceStepNotFoundError);
+
+    const withEv = appendMaintenanceEvidenceRef(withQr, ev);
+    expect(withEv.evidenceRefs).toHaveLength(1);
+    expect(withEv.evidenceRefs?.[0].ref).toBe('s3://bucket/photo.jpg');
   });
 });
