@@ -172,7 +172,10 @@ describe('SreInternalReadController', () => {
     );
     expect(res.items).toHaveLength(1);
     expect(res.items[0].incident_id).toBe('inc-42');
-    expect(res.pagination.next_cursor).toBe(encodeIncidentCursor(nextCursor));
+    expect(res.pagination.type).toBe('cursor');
+    if (res.pagination.type === 'cursor') {
+      expect(res.pagination.next_cursor).toBe(encodeIncidentCursor(nextCursor));
+    }
   });
 
   it('gets incident detail and maps IncidentNotFoundError to 404', async () => {

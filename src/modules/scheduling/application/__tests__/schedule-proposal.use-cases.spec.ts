@@ -89,6 +89,7 @@ describe('ScheduleProposalUseCases', () => {
     const assetGraph: jest.Mocked<AssetGraphQueriesPort> = {
       getSnapshot: jest.fn().mockResolvedValue(SNAPSHOT),
       computeBlastRadius: jest.fn(),
+      resolveAndComputeBlastRadius: jest.fn(),
       resolveTelemetryTarget: jest.fn(),
       computeUndirectedDistance: jest.fn(),
       computeCausalDistance: jest.fn(),
@@ -276,6 +277,7 @@ describe('ScheduleProposalUseCases', () => {
     const assetGraph: jest.Mocked<AssetGraphQueriesPort> = {
       getSnapshot: jest.fn().mockResolvedValue(SNAPSHOT),
       computeBlastRadius: jest.fn(),
+      resolveAndComputeBlastRadius: jest.fn(),
       resolveTelemetryTarget: jest.fn(),
       computeUndirectedDistance: jest.fn(),
       computeCausalDistance: jest.fn(),
@@ -457,6 +459,7 @@ describe('ScheduleProposalUseCases', () => {
     const assetGraph: jest.Mocked<AssetGraphQueriesPort> = {
       getSnapshot: jest.fn(),
       computeBlastRadius: jest.fn(),
+      resolveAndComputeBlastRadius: jest.fn(),
       resolveTelemetryTarget: jest.fn(),
       computeUndirectedDistance: jest.fn(),
       computeCausalDistance: jest.fn(),
