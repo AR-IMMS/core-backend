@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Controller,
   ForbiddenException,
+  Header,
   Headers,
   Optional,
   Query,
@@ -65,6 +66,9 @@ export class RealtimeController {
   ) {}
 
   @Sse('stream')
+  @Header('Content-Type', 'text/event-stream; charset=utf-8')
+  @Header('Cache-Control', 'no-cache, no-transform')
+  @Header('X-Accel-Buffering', 'no')
   @RawResponse()
   @AuthenticatedOnly()
   @ApiOperation({
