@@ -13,6 +13,24 @@ export type AlertStatus = 'firing' | 'resolved';
 
 export type AlertSource = 'grafana' | 'anomaly_detector' | 'external';
 
+export type AlertSuppressionState =
+  'NONE' | 'ASSET_MAINTENANCE' | 'SCHEDULED_WINDOW';
+
+export type AlertListSort =
+  'alert_id_asc' | 'last_seen_at_desc' | 'starts_at_desc' | 'severity_desc';
+
+const ALERT_SEVERITY_RANK: Readonly<Record<IncidentSeverity, number>> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+};
+
+/** Maps alert severity to a sortable numeric rank (CRITICAL=4 .. LOW=1). */
+export function alertSeverityRank(severity: IncidentSeverity): number {
+  return ALERT_SEVERITY_RANK[severity];
+}
+
 export interface IncomingAlert {
   readonly fingerprint: string;
   readonly ruleUid: string;
@@ -37,6 +55,11 @@ export interface NormalizedAlertRecord {
   readonly suppressionReason: string | null;
   readonly maintenanceWindowId?: string | null;
   readonly incidentId: string | null;
+  readonly suppressionState: AlertSuppressionState;
+  readonly suppressedByWindowId: string | null;
+  readonly siteId: string | null;
+  readonly roomId: string | null;
+  readonly rackId: string | null;
   readonly severity: IncidentSeverity;
   readonly status: AlertStatus;
   readonly startsAt: Date;

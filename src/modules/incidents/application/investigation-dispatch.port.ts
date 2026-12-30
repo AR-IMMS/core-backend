@@ -54,6 +54,7 @@ export interface InvestigationContextPayload {
     readonly start: string;
     readonly end: string;
   };
+  readonly callback_url?: string;
 }
 
 export class SreAgentDispatchTerminalError extends Error {

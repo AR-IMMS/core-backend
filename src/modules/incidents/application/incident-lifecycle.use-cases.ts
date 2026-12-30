@@ -277,6 +277,103 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     );
   }
 
+  /**
+   * Bulk-dismisses CANDIDATE Incidents in a single UnitOfWork transaction
+   * with partial-success reporting (`dismissed_incident_ids` + `skipped[]`).
+   */
+  async bulkDismissIncidents(
+    incidentIds: readonly string[],
+    reason: string,
+    idempotencyKey: string | undefined,
+    actor: IncidentActor,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    const uniqueIds = [...new Set(incidentIds)];
+    return this.runIdempotentOperation(
+      'bulk-dismiss',
+      idempotencyKey,
+      { incidentIds: uniqueIds, reason },
+      async (context, enqueueEvent) => {
+        const currentNow = this.now();
+        const dismissedIds: string[] = [];
+        const skipped: {
+          readonly incident_id: string;
+          readonly code: 'NOT_FOUND' | 'STATE_CONFLICT';
+          readonly message: string;
+        }[] = [];
+
+        for (const id of uniqueIds) {
+          const current = await this.store.findById(id, context);
+          if (!current) {
+            skipped.push({
+              incident_id: id,
+              code: 'NOT_FOUND',
+              message: `Incident "${id}" was not found`,
+            });
+            continue;
+          }
+          if (current.status !== 'CANDIDATE') {
+            skipped.push({
+              incident_id: id,
+              code: 'STATE_CONFLICT',
+              message: `Cannot transition Incident from ${current.status} to DISMISSED`,
+            });
+            continue;
+          }
+
+          const saved = await this.store.saveIncident(
+            {
+              ...current,
+              status: 'DISMISSED',
+              dismissReason: reason,
+              updatedAt: currentNow,
+            },
+            context,
+          );
+          const event = await this.store.appendEvent(
+            {
+              eventId: this.generateId(),
+              type: 'incident.status_changed',
+              incidentId: saved.incidentId,
+              occurredAt: currentNow,
+              payload: {
+                previous_status: current.status,
+                status: saved.status,
+              },
+            },
+            context,
+          );
+          await this.outbox.append(
+            this.auditFact(
+              saved,
+              actor,
+              'incidents.incident.dismissed',
+              [
+                {
+                  field: 'status',
+                  before: current.status,
+                  after: saved.status,
+                },
+                { field: 'dismiss_reason', after: reason },
+                { field: 'bulk', after: true },
+              ],
+              currentNow,
+            ),
+            context,
+          );
+          enqueueEvent(event);
+          dismissedIds.push(saved.incidentId);
+        }
+
+        return {
+          dismissed_incident_ids: dismissedIds,
+          dismissed_count: dismissedIds.length,
+          skipped_count: skipped.length,
+          skipped,
+        };
+      },
+    );
+  }
+
   async overrideSeverity(
     incidentId: string,
     severity: IncidentSeverity,
@@ -700,6 +797,15 @@ export class IncidentLifecycleUseCases implements IncidentLifecycleCommandsPort 
     for (const ev of committedEvents) {
       this.eventBus.publish(ev);
     }
+  }
+
+  /** Lists persisted Ticket Drafts for an Incident (newest first). */
+  async listTicketDrafts(
+    incidentId: string,
+  ): Promise<readonly ReturnType<typeof serializeTicketDraft>[]> {
+    await this.requireIncident(incidentId);
+    const drafts = await this.store.listTicketDraftsByIncident(incidentId);
+    return drafts.map(serializeTicketDraft);
   }
 
   /** Records an early failure reported by AI Runtime and aborts Restate wait. */

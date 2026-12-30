@@ -34,6 +34,9 @@ describe('IAM role permissions', () => {
       'maintenance:execute',
       'maintenance:verify',
       'audit:read',
+      'scheduling:read',
+      'scheduling:manage',
+      'scheduling:override',
     ]);
   });
 
@@ -57,6 +60,8 @@ describe('IAM role permissions', () => {
       'maintenance:read',
       'maintenance:manage',
       'maintenance:verify',
+      'scheduling:read',
+      'scheduling:manage',
       'maintenance:execute',
     ]);
   });
@@ -72,7 +77,18 @@ describe('IAM role permissions', () => {
       'ticket:work',
       'maintenance:read',
       'maintenance:execute',
+      'scheduling:read',
     ]);
+  });
+
+  /** It allows OPERATOR to receive scheduling:override only as an explicit additive grant. */
+  test('allows OPERATOR to receive scheduling:override as an additive grant', () => {
+    expect(resolveEffectivePermissions('OPERATOR')).not.toContain(
+      'scheduling:override',
+    );
+    expect(
+      resolveEffectivePermissions('OPERATOR', ['scheduling:override']),
+    ).toContain('scheduling:override');
   });
 
   /** It rejects values outside the fixed permission catalog, including wildcards. */

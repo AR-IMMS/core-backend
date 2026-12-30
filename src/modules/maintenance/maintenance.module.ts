@@ -5,9 +5,11 @@ import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.modu
 import { IncidentsModule } from '@modules/incidents/incidents.module';
 import { MAINTENANCE_ASSET_LOCK_QUERIES_PORT } from '@modules/asset-topology';
 import {
+  MAINTENANCE_ACTIVITY_COMMANDS_PORT,
   MAINTENANCE_TICKET_LINKS_PORT,
   MAINTENANCE_WINDOW_QUERIES_PORT,
 } from './contracts';
+import { MaintenanceActivityCommandsAdapter } from './application/maintenance-activity-commands.adapter';
 import { MaintenanceActivityUseCases } from './application/maintenance-activity.use-cases';
 import {
   MAINTENANCE_WINDOW_STORE,
@@ -73,6 +75,11 @@ import { MaintenanceController } from './presentation/maintenance.controller';
     { provide: MAINTENANCE_CLOCK, useValue: () => new Date() },
     { provide: MAINTENANCE_ID_GENERATOR, useValue: randomUUID },
     MaintenanceActivityUseCases,
+    MaintenanceActivityCommandsAdapter,
+    {
+      provide: MAINTENANCE_ACTIVITY_COMMANDS_PORT,
+      useExisting: MaintenanceActivityCommandsAdapter,
+    },
     MaintenanceWindowUseCases,
     MaintenanceTicketLinksAdapter,
     {
@@ -81,6 +88,7 @@ import { MaintenanceController } from './presentation/maintenance.controller';
     },
   ],
   exports: [
+    MAINTENANCE_ACTIVITY_COMMANDS_PORT,
     MAINTENANCE_TICKET_LINKS_PORT,
     MAINTENANCE_WINDOW_QUERIES_PORT,
     MAINTENANCE_ASSET_LOCK_QUERIES_PORT,

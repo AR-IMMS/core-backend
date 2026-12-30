@@ -66,6 +66,7 @@ function makeDeps(
     }),
     saveTicketDraft: jest.fn(),
     findTicketDraft: jest.fn(),
+    listTicketDraftsByIncident: jest.fn().mockResolvedValue([]),
     appendEvent: jest
       .fn()
       .mockImplementation((ev) => Promise.resolve({ ...ev, seq: 1 })),
@@ -501,5 +502,126 @@ describe('IncidentLifecycleUseCases Phase 3 extensions', () => {
       expect(Array.isArray(zodErr.issues)).toBe(true);
       expect(zodErr.issues.length).toBeGreaterThan(0);
     }
+  });
+
+  it('lists persisted ticket drafts for an incident and throws 404 when missing', async () => {
+    const deps = makeDeps(false);
+    deps.store.listTicketDraftsByIncident.mockResolvedValueOnce([
+      {
+        draftId: 'draft-2',
+        revision: '1',
+        incidentId: 'inc-101',
+        title: 'Latest draft',
+        description: 'Desc 2',
+        assetIds: ['node-1'],
+        createdAt: new Date('2026-12-12T10:05:00Z'),
+      },
+    ]);
+
+    const drafts = await deps.useCases.listTicketDrafts('inc-101');
+    expect(drafts).toEqual([
+      {
+        draft_id: 'draft-2',
+        revision: '1',
+        incident_id: 'inc-101',
+        title: 'Latest draft',
+        description: 'Desc 2',
+        asset_ids: ['node-1'],
+        created_at: '2026-12-12T10:05:00.000Z',
+      },
+    ]);
+
+    deps.store.findById.mockResolvedValueOnce(null);
+    await expect(deps.useCases.listTicketDrafts('inc-missing')).rejects.toThrow(
+      'was not found',
+    );
+  });
+
+  it('bulk-dismisses CANDIDATE incidents with partial-success, audit facts, SSE, and idempotency', async () => {
+    const deps = makeDeps(false);
+    const cand1 = candidateIncident();
+    const cand2 = { ...candidateIncident(), incidentId: 'inc-102' };
+    const openInc = {
+      ...candidateIncident(),
+      incidentId: 'inc-103',
+      status: 'OPEN' as const,
+    };
+
+    const byId = new Map<string, IncidentRecord>([
+      ['inc-101', cand1],
+      ['inc-102', cand2],
+      ['inc-103', openInc],
+    ]);
+    deps.store.findById.mockImplementation((id: string) =>
+      Promise.resolve(byId.get(id) ?? null),
+    );
+    deps.store.saveIncident.mockImplementation((rec: IncidentRecord) => {
+      const next = { ...rec, auditSequence: rec.auditSequence + 1 };
+      byId.set(rec.incidentId, next);
+      return Promise.resolve(next);
+    });
+
+    const publishSpy = jest.spyOn(deps.eventBus, 'publish');
+    const savedIdem = new Map<
+      string,
+      {
+        key: string;
+        operation: string;
+        payloadHash: string;
+        responsePayload: Readonly<Record<string, unknown>>;
+      }
+    >();
+    deps.store.findIdempotency.mockImplementation((k: string) =>
+      Promise.resolve(savedIdem.get(k) ?? null),
+    );
+    deps.store.saveIdempotency.mockImplementation((rec) => {
+      savedIdem.set(rec.key, rec);
+      return Promise.resolve();
+    });
+
+    const res = await deps.useCases.bulkDismissIncidents(
+      ['inc-101', 'inc-101', 'inc-103', 'inc-missing', 'inc-102'],
+      'Alert storm false positive',
+      'idem-bulk-1',
+      { type: 'user', id: 'op-1' },
+    );
+
+    expect(res).toEqual({
+      dismissed_incident_ids: ['inc-101', 'inc-102'],
+      dismissed_count: 2,
+      skipped_count: 2,
+      skipped: [
+        {
+          incident_id: 'inc-103',
+          code: 'STATE_CONFLICT',
+          message: 'Cannot transition Incident from OPEN to DISMISSED',
+        },
+        {
+          incident_id: 'inc-missing',
+          code: 'NOT_FOUND',
+          message: 'Incident "inc-missing" was not found',
+        },
+      ],
+    });
+    expect(publishSpy).toHaveBeenCalledTimes(2);
+    expect(deps.outbox.append).toHaveBeenCalledTimes(2);
+
+    const replay = await deps.useCases.bulkDismissIncidents(
+      ['inc-101', 'inc-103', 'inc-missing', 'inc-102'],
+      'Alert storm false positive',
+      'idem-bulk-1',
+      { type: 'user', id: 'op-1' },
+    );
+    expect(replay).toEqual(res);
+    expect(publishSpy).toHaveBeenCalledTimes(2);
+
+    await expect(
+      deps.useCases.bulkDismissIncidents(
+        ['inc-101'],
+        'Different reason',
+        'idem-bulk-1',
+        { type: 'user', id: 'op-1' },
+      ),
+    ).rejects.toThrow('Idempotency-Key');
   });
 });

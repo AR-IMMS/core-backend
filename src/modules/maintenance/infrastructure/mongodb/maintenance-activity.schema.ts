@@ -75,6 +75,24 @@ export class MaintenanceActivityEntry {
   @Prop({ required: false, type: String, default: null })
   assignedTo!: string | null;
 
+  @Prop({ required: false, type: String, default: null, immutable: true })
+  scheduleId?: string | null;
+
+  @Prop({ required: false, type: String, default: null, immutable: true })
+  occurrenceId?: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  maintenanceWindowId?: string | null;
+
+  @Prop({ required: false, type: Date, default: null })
+  scheduledStartAtUtc?: Date | null;
+
+  @Prop({ required: false, type: Date, default: null })
+  scheduledEndAtUtc?: Date | null;
+
+  @Prop({ required: false, type: Date, default: null })
+  dueAtUtc?: Date | null;
+
   @Prop({ required: true, type: String, immutable: true })
   createdBy!: string;
 

@@ -30,6 +30,17 @@ export const envSchema = z
     TELEGRAM_BOT_TOKEN: optionalNonEmpty(z.string().trim().min(1)),
     TELEGRAM_API_BASE_URL: optionalNonEmpty(z.string().trim().url()),
     MONITORING_GRAFANA_WEBHOOK_TOKEN: z.string().trim().min(16).optional(),
+    GRAFANA_BASE_URL: optionalNonEmpty(z.string().trim().url()),
+    GRAFANA_PUBLIC_BASE_URL: optionalNonEmpty(z.string().trim().url()),
+    GRAFANA_API_TOKEN: optionalNonEmpty(z.string().trim().min(1)),
+    GRAFANA_ADMIN_USER: optionalNonEmpty(z.string().trim().min(1)),
+    GRAFANA_ADMIN_PASSWORD: optionalNonEmpty(z.string().trim().min(1)),
+    GRAFANA_REQUEST_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .max(60_000)
+      .default(10_000),
     MONITORING_SRE_AGENT_TOKEN: z.string().trim().min(16).optional(),
     INCIDENT_AUTO_INVESTIGATION_ENABLED: z
       .enum(['true', 'false'])
@@ -275,6 +286,41 @@ export const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+
+    // Scheduling & Scheduling Proposal Agent configuration
+    SCHEDULING_DC_TIMEZONE: defaultWhenEmpty(
+      z.string().trim().min(1).default('Asia/Ho_Chi_Minh'),
+    ),
+    SCHEDULING_AGENT_URL: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().url().optional(),
+    ),
+    SCHEDULING_AGENT_TOKEN: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().min(1).optional(),
+    ),
+    SCHEDULING_AGENT_CALLBACK_BASE_URL: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().url().optional(),
+    ),
+    SCHEDULING_RESTATE_SUBMISSION_KEY: z.preprocess(
+      (value: unknown) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().min(1).optional(),
+    ),
+    SCHEDULING_PROPOSAL_TTL_MINUTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(1440),
+    SCHEDULING_PROPOSAL_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(120),
   })
   .superRefine((env, context) => {
     const emailEnabled = env.MAIL_DRIVER !== 'disabled';

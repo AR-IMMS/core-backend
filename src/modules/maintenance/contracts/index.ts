@@ -1,11 +1,16 @@
 export {
+  MAINTENANCE_ACTIVITY_COMMANDS_PORT,
   MAINTENANCE_ACTIVITY_CREATED_EVENT_TYPE,
   MAINTENANCE_ACTIVITY_CREATED_EVENT_VERSION,
   MAINTENANCE_TICKET_LINKS_PORT,
 } from './v1/maintenance-activity.v1';
 export type {
+  CreateScheduledMaintenanceActivityInputV1,
+  MaintenanceActivityCommandsPort,
   MaintenanceActivityCreatedFact,
   MaintenanceActivityCreatedPayload,
+  MaintenanceActivitySummaryV1,
+  MaintenanceCommandActorV1,
   MaintenanceOutcome,
   MaintenanceStatus,
   MaintenanceStepStatus,

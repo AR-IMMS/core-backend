@@ -12,6 +12,13 @@ export type IncidentStatus =
 
 export type IncidentSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
+export type IncidentListSort =
+  | 'incident_id_asc'
+  | 'opened_at_desc'
+  | 'opened_at_asc'
+  | 'updated_at_desc'
+  | 'severity_desc';
+
 export type SignalClass =
   'metric' | 'log' | 'trace' | 'availability' | 'anomaly';
 
@@ -131,6 +138,7 @@ export interface IncidentRecord {
   readonly severityOverridden: boolean;
   readonly siteId: string | null;
   readonly roomId: string | null;
+  readonly rackId?: string | null;
   readonly rootAssetRef: string | null;
   readonly assetRefs: readonly string[];
   readonly targetKeys: readonly string[];
@@ -175,6 +183,11 @@ const SEVERITY_RANK: Readonly<Record<IncidentSeverity, number>> = {
   LOW: 1,
 };
 
+/** Maps incident severity to a sortable numeric rank (CRITICAL=4 .. LOW=1). */
+export function incidentSeverityRank(severity: IncidentSeverity): number {
+  return SEVERITY_RANK[severity];
+}
+
 const ALLOWED_TRANSITIONS: Readonly<
   Record<IncidentStatus, readonly IncidentStatus[]>
 > = {
@@ -207,7 +220,9 @@ export function assertTransition(
 }
 
 export function canAcceptInvestigation(status: IncidentStatus): boolean {
-  return status === 'OPEN' || status === 'INVESTIGATING';
+  return (
+    status === 'OPEN' || status === 'INVESTIGATING' || status === 'REMEDIATING'
+  );
 }
 
 export function canCreateTicketDraft(status: IncidentStatus): boolean {

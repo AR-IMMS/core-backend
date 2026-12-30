@@ -72,6 +72,8 @@ import { TicketEvidence } from './application/ticket-evidence';
 import { PrivateTicketEvidenceFiles } from './infrastructure/private-ticket-evidence-files';
 import { TicketJournal } from './application/ticket-journal';
 import { TicketWorkflow } from './application/ticket-workflow';
+import { TicketCommandsAdapter } from './application/ticket-commands.adapter';
+import { TICKET_COMMANDS_PORT } from './contracts';
 import {
   TICKET_WORKFLOW_LINKS_PORT,
   type TicketWorkflowLinksPort,
@@ -321,6 +323,12 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
         new TicketMaintenanceLinkConsumer(workflow),
     },
     {
+      provide: TICKET_COMMANDS_PORT,
+      inject: [TicketWorkflow],
+      useFactory: (workflow: TicketWorkflow) =>
+        new TicketCommandsAdapter(workflow),
+    },
+    {
       provide: MAINTENANCE_TICKET_ACCESS_PORT,
       inject: [GetAuthorizedTicket, IDENTITY_MAPPING_READ_PORT],
       useFactory: (
@@ -357,6 +365,7 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
     TicketIdentitySyncService,
     TicketIdentitySyncConsumer,
     TicketMaintenanceLinkConsumer,
+    TICKET_COMMANDS_PORT,
     MAINTENANCE_TICKET_ACCESS_PORT,
   ],
 })

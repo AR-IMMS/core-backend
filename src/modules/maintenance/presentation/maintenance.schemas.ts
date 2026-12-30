@@ -22,6 +22,8 @@ export const listMaintenanceQuerySchema = z.strictObject({
     .enum(['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'ABORTED', 'CANCELLED'])
     .optional(),
   asset_id: z.string().trim().min(1).max(128).optional(),
+  schedule_id: z.string().trim().min(1).max(128).optional(),
+  maintenance_window_id: z.string().trim().min(1).max(128).optional(),
 });
 
 export const createMaintenanceSchema = z.strictObject({
@@ -32,6 +34,21 @@ export const createMaintenanceSchema = z.strictObject({
   asset_ids: z.array(z.string().trim().min(1).max(128)).max(100).default([]),
   requires_asset_lock: z.boolean().default(false),
   assigned_to: z.string().trim().min(1).max(128).nullable().optional(),
+  schedule_id: z.string().trim().min(1).max(128).nullable().optional(),
+  occurrence_id: z.string().trim().min(1).max(128).nullable().optional(),
+  maintenance_window_id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .nullable()
+    .optional(),
+  scheduled_start_at_utc: z.iso
+    .datetime({ offset: true })
+    .nullable()
+    .optional(),
+  scheduled_end_at_utc: z.iso.datetime({ offset: true }).nullable().optional(),
+  due_at_utc: z.iso.datetime({ offset: true }).nullable().optional(),
   steps: z
     .array(
       z.strictObject({

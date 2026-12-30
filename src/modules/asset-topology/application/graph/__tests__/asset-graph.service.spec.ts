@@ -656,4 +656,38 @@ describe('AssetGraphService', () => {
       expect(connA.correlation_scope_key).toBe(connB.correlation_scope_key);
     }
   });
+
+  it('resolves rack_id alongside site_id and room_id in resolveLocationScope and resolveTelemetryTarget', async () => {
+    const { service } = createService();
+
+    const scope = await service.resolveLocationScope('workload:edge-worker');
+    expect(scope).toEqual({
+      site_id: 'site-dc-main',
+      room_id: 'room-hall-a',
+      rack_id: 'rack-a1',
+      asset_id: 'node-sim-02',
+    });
+
+    const missingScope = await service.resolveLocationScope('asset:missing');
+    expect(missingScope).toEqual({
+      site_id: null,
+      room_id: null,
+      rack_id: null,
+      asset_id: null,
+    });
+
+    const resolved = await service.resolveTelemetryTarget({
+      node_id: 'node-host-win01',
+    });
+    expect(resolved).toMatchObject({
+      link_status: 'LINKED',
+      asset_ref: 'asset:node-host-win01',
+      location_scope: {
+        site_id: 'site-dc-main',
+        room_id: 'room-hall-a',
+        rack_id: 'rack-a1',
+        asset_id: 'node-host-win01',
+      },
+    });
+  });
 });

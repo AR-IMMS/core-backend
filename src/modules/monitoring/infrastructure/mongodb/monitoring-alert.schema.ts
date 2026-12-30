@@ -57,11 +57,34 @@ export class MonitoringAlertEntry {
   incidentId!: string | null;
 
   @Prop({
+    required: false,
+    type: String,
+    enum: ['NONE', 'ASSET_MAINTENANCE', 'SCHEDULED_WINDOW'],
+    default: 'NONE',
+  })
+  suppressionState?: 'NONE' | 'ASSET_MAINTENANCE' | 'SCHEDULED_WINDOW';
+
+  @Prop({ required: false, type: String, default: null })
+  suppressedByWindowId?: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  siteId?: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  roomId?: string | null;
+
+  @Prop({ required: false, type: String, default: null })
+  rackId?: string | null;
+
+  @Prop({
     required: true,
     type: String,
     enum: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'],
   })
   severity!: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+  @Prop({ required: false, type: Number, default: 2 })
+  severityRank?: number;
 
   @Prop({ required: true, type: String, enum: ['firing', 'resolved'] })
   status!: 'firing' | 'resolved';

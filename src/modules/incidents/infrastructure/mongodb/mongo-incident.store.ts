@@ -4,21 +4,24 @@ import type { ClientSession } from 'mongoose';
 import type { UnitOfWorkContext } from '@platform/events';
 import type {
   IncidentIdempotencyRecord,
+  IncidentListCursor,
   IncidentStorePort,
   ListIncidentsFilter,
   ListIncidentsPage,
 } from '../../application/incident-store.port';
-import type {
-  IncidentEventRecord,
-  IncidentEventType,
-  IncidentLinkedAlert,
-  IncidentRecord,
-  IncidentSeverity,
-  IncidentStatus,
-  IncidentTicketDraftRecord,
-  InvestigationReportRecord,
-  InvestigationRunRecord,
-  InvestigationRunStatus,
+import {
+  incidentSeverityRank,
+  type IncidentEventRecord,
+  type IncidentEventType,
+  type IncidentLinkedAlert,
+  type IncidentListSort,
+  type IncidentRecord,
+  type IncidentSeverity,
+  type IncidentStatus,
+  type IncidentTicketDraftRecord,
+  type InvestigationReportRecord,
+  type InvestigationRunRecord,
+  type InvestigationRunStatus,
 } from '../../domain/incident';
 import {
   INCIDENT_EVENT_COUNTER_MODEL,
@@ -62,6 +65,9 @@ interface IncidentModel {
 }
 
 interface DraftModel {
+  find(
+    filter: Record<string, unknown>,
+  ): MongoIncidentQuery<IncidentTicketDraftEntry[]>;
   findOne(
     filter: Record<string, unknown>,
   ): MongoIncidentQuery<IncidentTicketDraftEntry | null>;
@@ -188,37 +194,82 @@ export class MongoIncidentStore implements IncidentStorePort {
   }
 
   async listIncidents(filter: ListIncidentsFilter): Promise<ListIncidentsPage> {
-    const queryFilter: Record<string, unknown> = {};
-    if (filter.afterIncidentId) {
-      queryFilter.incidentId = { $gt: filter.afterIncidentId };
-    }
+    const sort: IncidentListSort = filter.sort ?? 'incident_id_asc';
+    const andConditions: Record<string, unknown>[] = [];
+
     if (filter.status) {
-      queryFilter.status = filter.status;
+      andConditions.push({ status: filter.status });
     }
     if (filter.severity) {
-      queryFilter.severity = filter.severity;
+      andConditions.push({ severity: filter.severity });
     }
     if (filter.siteId) {
-      queryFilter.siteId = filter.siteId;
+      andConditions.push({ siteId: filter.siteId });
+    }
+    if (filter.roomId) {
+      andConditions.push({ roomId: filter.roomId });
+    }
+    if (filter.rackId) {
+      andConditions.push({ rackId: filter.rackId });
     }
     if (filter.assetRef) {
-      queryFilter.assetRefs = filter.assetRef;
+      andConditions.push({ assetRefs: filter.assetRef });
     }
+    if (filter.from || filter.to) {
+      const openedAtFilter: Record<string, Date> = {};
+      if (filter.from) openedAtFilter.$gte = filter.from;
+      if (filter.to) openedAtFilter.$lte = filter.to;
+      andConditions.push({ openedAt: openedAtFilter });
+    }
+    if (filter.search) {
+      const regex = { $regex: escapeRegex(filter.search), $options: 'i' };
+      andConditions.push({
+        $or: [
+          { incidentId: regex },
+          { title: regex },
+          { rootAssetRef: regex },
+          { assetRefs: regex },
+        ],
+      });
+    }
+
+    const cursor =
+      filter.cursor ??
+      (filter.afterIncidentId
+        ? {
+            sort: 'incident_id_asc' as const,
+            incidentId: filter.afterIncidentId,
+          }
+        : undefined);
+    if (cursor) {
+      andConditions.push(buildIncidentCursorCondition(sort, cursor));
+    }
+
+    const queryFilter =
+      andConditions.length === 0
+        ? {}
+        : andConditions.length === 1
+          ? andConditions[0]
+          : { $and: andConditions };
 
     const docs = await this.incidents
       .find(queryFilter)
-      .sort({ incidentId: 1 })
+      .sort(buildIncidentSortSpec(sort))
       .limit(filter.pageSize + 1)
       .lean()
       .exec();
 
     const hasNext = docs.length > filter.pageSize;
     const pageDocs = hasNext ? docs.slice(0, filter.pageSize) : docs;
-    const last = pageDocs[pageDocs.length - 1];
+    const incidents = pageDocs.map(toIncidentRecord);
+    const last = incidents[incidents.length - 1];
+    const nextCursor =
+      hasNext && last ? buildNextIncidentCursor(sort, last) : null;
 
     return {
-      incidents: pageDocs.map(toIncidentRecord),
+      incidents,
       nextCursorIncidentId: hasNext && last ? last.incidentId : null,
+      nextCursor,
     };
   }
 
@@ -235,10 +286,12 @@ export class MongoIncidentStore implements IncidentStorePort {
             title: incident.title,
             status: incident.status,
             severity: incident.severity,
+            severityRank: incidentSeverityRank(incident.severity),
             derivedSeverity: incident.derivedSeverity,
             severityOverridden: incident.severityOverridden,
             siteId: incident.siteId,
             roomId: incident.roomId,
+            rackId: incident.rackId ?? null,
             rootAssetRef: incident.rootAssetRef,
             assetRefs: [...incident.assetRefs],
             targetKeys: [...incident.targetKeys],
@@ -309,6 +362,22 @@ export class MongoIncidentStore implements IncidentStorePort {
     }
     const found = await query.lean().exec();
     return found ? toDraftRecord(found) : null;
+  }
+
+  async listTicketDraftsByIncident(
+    incidentId: string,
+    limit = 100,
+    context?: UnitOfWorkContext,
+  ): Promise<readonly IncidentTicketDraftRecord[]> {
+    let query = this.drafts
+      .find({ incidentId })
+      .sort({ createdAt: -1 })
+      .limit(limit);
+    if (context) {
+      query = query.session(context as unknown as ClientSession);
+    }
+    const docs = await query.lean().exec();
+    return docs.map(toDraftRecord);
   }
 
   async appendEvent(
@@ -412,6 +481,7 @@ function toIncidentRecord(doc: IncidentEntry): IncidentRecord {
     severityOverridden: Boolean(doc.severityOverridden),
     siteId: doc.siteId ?? null,
     roomId: doc.roomId ?? null,
+    rackId: doc.rackId ?? null,
     rootAssetRef: doc.rootAssetRef ?? null,
     assetRefs: doc.assetRefs ?? [],
     targetKeys: doc.targetKeys ?? [],
@@ -506,4 +576,98 @@ function toEventRecord(doc: IncidentEventEntry): IncidentEventRecord {
         : new Date(doc.occurredAt),
     payload: doc.payload ?? {},
   };
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildIncidentSortSpec(sort: IncidentListSort): Record<string, 1 | -1> {
+  switch (sort) {
+    case 'opened_at_desc':
+      return { openedAt: -1, incidentId: -1 };
+    case 'opened_at_asc':
+      return { openedAt: 1, incidentId: 1 };
+    case 'updated_at_desc':
+      return { updatedAt: -1, incidentId: -1 };
+    case 'severity_desc':
+      return { severityRank: -1, openedAt: -1, incidentId: -1 };
+    case 'incident_id_asc':
+    default:
+      return { incidentId: 1 };
+  }
+}
+
+function buildIncidentCursorCondition(
+  sort: IncidentListSort,
+  cursor: IncidentListCursor,
+): Record<string, unknown> {
+  if (sort === 'opened_at_desc' && cursor.timestamp) {
+    return {
+      $or: [
+        { openedAt: { $lt: cursor.timestamp } },
+        { openedAt: cursor.timestamp, incidentId: { $lt: cursor.incidentId } },
+      ],
+    };
+  }
+  if (sort === 'opened_at_asc' && cursor.timestamp) {
+    return {
+      $or: [
+        { openedAt: { $gt: cursor.timestamp } },
+        { openedAt: cursor.timestamp, incidentId: { $gt: cursor.incidentId } },
+      ],
+    };
+  }
+  if (sort === 'updated_at_desc' && cursor.timestamp) {
+    return {
+      $or: [
+        { updatedAt: { $lt: cursor.timestamp } },
+        { updatedAt: cursor.timestamp, incidentId: { $lt: cursor.incidentId } },
+      ],
+    };
+  }
+  if (
+    sort === 'severity_desc' &&
+    cursor.severityRank !== undefined &&
+    cursor.timestamp
+  ) {
+    return {
+      $or: [
+        { severityRank: { $lt: cursor.severityRank } },
+        {
+          severityRank: cursor.severityRank,
+          openedAt: { $lt: cursor.timestamp },
+        },
+        {
+          severityRank: cursor.severityRank,
+          openedAt: cursor.timestamp,
+          incidentId: { $lt: cursor.incidentId },
+        },
+      ],
+    };
+  }
+  return { incidentId: { $gt: cursor.incidentId } };
+}
+
+function buildNextIncidentCursor(
+  sort: IncidentListSort,
+  last: IncidentRecord,
+): IncidentListCursor {
+  switch (sort) {
+    case 'opened_at_desc':
+    case 'opened_at_asc':
+      return { sort, incidentId: last.incidentId, timestamp: last.openedAt };
+    case 'updated_at_desc':
+      return { sort, incidentId: last.incidentId, timestamp: last.updatedAt };
+    case 'severity_desc':
+      return {
+        sort,
+        incidentId: last.incidentId,
+        timestamp: last.openedAt,
+        severityRank: incidentSeverityRank(last.severity),
+      };
+    case 'incident_id_asc':
+    default:
+      return { sort: 'incident_id_asc', incidentId: last.incidentId };
+  }
 }

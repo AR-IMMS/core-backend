@@ -13,6 +13,7 @@ export function serializeIncidentSummary(incident: IncidentRecord) {
     derived_severity: incident.derivedSeverity,
     site_id: incident.siteId,
     room_id: incident.roomId,
+    rack_id: incident.rackId ?? null,
     root_asset_ref: incident.rootAssetRef,
     asset_refs: incident.assetRefs,
     alert_count: incident.alerts.length,

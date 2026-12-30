@@ -19,6 +19,21 @@ export class HttpSreAgentDispatchAdapter implements SreAgentDispatchPort {
       );
     }
 
+    const callbackBaseUrl = (
+      this.config.get<string>('SRE_AGENT_CALLBACK_BASE_URL') ??
+      this.config.get<string>('CORE_CALLBACK_BASE_URL') ??
+      this.config.get<string>('CORE_BASE_URL')
+    )
+      ?.trim()
+      .replace(/\/+$/, '');
+    const payload: InvestigationContextPayload =
+      context.callback_url || !callbackBaseUrl
+        ? context
+        : {
+            ...context,
+            callback_url: `${callbackBaseUrl}/api/v1/incidents/${encodeURIComponent(context.incident_id)}/investigations`,
+          };
+
     const url = `${baseUrl.replace(/\/+$/, '')}/v1/investigations`;
     const response = await fetch(url, {
       method: 'POST',
@@ -26,7 +41,7 @@ export class HttpSreAgentDispatchAdapter implements SreAgentDispatchPort {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(context),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10_000),
     });
 

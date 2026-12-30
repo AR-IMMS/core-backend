@@ -36,6 +36,13 @@ import { PlatformRealtimeModule } from '@platform/realtime';
 import { LoggingModule } from '@platform/observability/logging';
 import { OutboxRelayScheduler } from './outbox-relay.scheduler';
 import { PlatformOrchestrationModule } from '@platform/orchestration';
+import { SchedulingModule } from '@modules/scheduling/scheduling.module';
+import { MaintenanceWindowWorkflow } from '@modules/scheduling/presentation/restate/maintenance-window.workflow';
+import { PmScheduleWorkflow } from '@modules/scheduling/presentation/restate/pm-schedule.workflow';
+import { ProactiveSchedulingScanWorkflow } from '@modules/scheduling/presentation/restate/proactive-scheduling-scan.workflow';
+import { SchedulingOrchestrationIngressService } from '@modules/scheduling/presentation/restate/scheduling-orchestration-ingress.service';
+import { SchedulingMonitoringBridgeModule } from './scheduling-monitoring-bridge.module';
+import { TicketCommandsBridgeModule } from './ticket-commands-bridge.module';
 
 /**
  * Composes the shared platform modules used by the Core application.
@@ -49,11 +56,18 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
       (env) => env.TICKET_API_ENABLED === 'true',
       { debug: false },
     ),
+    ConditionalModule.registerWhen(
+      TicketCommandsBridgeModule,
+      (env) => env.TICKET_API_ENABLED === 'true',
+      { debug: false },
+    ),
     IamModule,
     AssetTopologyModule,
     IncidentsModule,
     MaintenanceModule,
     MonitoringModule,
+    SchedulingModule,
+    SchedulingMonitoringBridgeModule,
     NotificationsModule,
     RealtimeModule,
     AgentManagementModule,
@@ -84,10 +98,14 @@ import { PlatformOrchestrationModule } from '@platform/orchestration';
       ],
     }),
     PlatformOrchestrationModule.register({
-      imports: [IncidentsModule],
+      imports: [IncidentsModule, SchedulingModule],
       handlers: [
         IncidentInvestigationIngressService,
         IncidentInvestigationWorkflow,
+        SchedulingOrchestrationIngressService,
+        MaintenanceWindowWorkflow,
+        PmScheduleWorkflow,
+        ProactiveSchedulingScanWorkflow,
       ],
     }),
     HealthModule,

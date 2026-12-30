@@ -23,6 +23,10 @@ import {
   type UnitOfWorkPort,
 } from '@platform/events';
 import {
+  ALERT_SUPPRESSION_WINDOW_EVALUATOR_PORT,
+  type AlertSuppressionWindowEvaluatorPort,
+} from '../contracts';
+import {
   deriveUnresolvedScopeKey,
   type AlertSource,
   type IncomingAlert,
@@ -76,6 +80,9 @@ export class IngestAlertsUseCase {
     @Inject(MONITORING_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
     @Optional()
+    @Inject(ALERT_SUPPRESSION_WINDOW_EVALUATOR_PORT)
+    private readonly windowEvaluator?: AlertSuppressionWindowEvaluatorPort,
+    @Optional()
     @Inject(MAINTENANCE_WINDOW_QUERIES_PORT)
     private readonly maintenanceWindows?: MaintenanceWindowQueriesPort,
   ) {}
@@ -117,15 +124,53 @@ export class IngestAlertsUseCase {
           alert.targetHint,
         );
         const fingerprint = alert.fingerprint.trim();
-        let suppressed =
-          link.link_status === 'LINKED' &&
-          link.target_lifecycle_state === 'MAINTENANCE';
-        let suppressionReason: string | null = suppressed
-          ? 'MAINTENANCE'
-          : null;
+        const siteId =
+          link.link_status === 'LINKED'
+            ? (link.location_scope?.site_id ?? null)
+            : null;
+        const roomId =
+          link.link_status === 'LINKED'
+            ? (link.location_scope?.room_id ?? null)
+            : null;
+        const rackId =
+          link.link_status === 'LINKED'
+            ? (link.location_scope?.rack_id ?? null)
+            : null;
+
+        let suppressed = false;
+        let suppressionReason: string | null = null;
         let maintenanceWindowId: string | null = null;
+        let suppressionState:
+          'NONE' | 'ASSET_MAINTENANCE' | 'SCHEDULED_WINDOW' = 'NONE';
+        let suppressedByWindowId: string | null = null;
+
         if (
-          !suppressed &&
+          link.link_status === 'LINKED' &&
+          link.target_lifecycle_state === 'MAINTENANCE'
+        ) {
+          suppressed = true;
+          suppressionReason = 'MAINTENANCE';
+          suppressionState = 'ASSET_MAINTENANCE';
+        } else if (
+          link.link_status === 'LINKED' &&
+          link.asset_ref !== null &&
+          this.windowEvaluator
+        ) {
+          const evaluation = await this.windowEvaluator.evaluateSuppression({
+            assetRef: link.asset_ref,
+            siteId,
+            roomId,
+            rackId,
+            evaluatedAtUtc: currentNow,
+          });
+          if (evaluation.decision === 'SUPPRESSED') {
+            suppressed = true;
+            suppressionReason = 'SCHEDULED_MAINTENANCE_WINDOW';
+            maintenanceWindowId = evaluation.windowId;
+            suppressionState = 'SCHEDULED_WINDOW';
+            suppressedByWindowId = evaluation.windowId;
+          }
+        } else if (
           link.link_status === 'LINKED' &&
           this.maintenanceWindows &&
           typeof this.assetGraph.resolveLocationScope === 'function'
@@ -145,6 +190,8 @@ export class IngestAlertsUseCase {
             suppressed = true;
             suppressionReason = 'SCHEDULED_MAINTENANCE_WINDOW';
             maintenanceWindowId = matchedWindow.windowId;
+            suppressionState = 'SCHEDULED_WINDOW';
+            suppressedByWindowId = matchedWindow.windowId;
           }
         }
         const correlationScopeKey =
@@ -166,6 +213,11 @@ export class IngestAlertsUseCase {
           suppressed,
           suppressionReason,
           maintenanceWindowId,
+          suppressionState,
+          suppressedByWindowId,
+          siteId,
+          roomId,
+          rackId,
           correlationScopeKey,
           incidentId: null,
           severity: alert.severity,

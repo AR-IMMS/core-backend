@@ -366,6 +366,7 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
       severityOverridden: false,
       siteId: scope.site_id,
       roomId: scope.room_id,
+      rackId: scope.rack_id ?? null,
       rootAssetRef: alert.assetRef,
       assetRefs: alert.assetRef ? [alert.assetRef] : [],
       targetKeys: [targetKey],

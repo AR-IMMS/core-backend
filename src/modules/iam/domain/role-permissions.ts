@@ -32,6 +32,8 @@ const rolePermissions: Readonly<Record<RoleCode, readonly PermissionCode[]>> = {
     'maintenance:read',
     'maintenance:manage',
     'maintenance:verify',
+    'scheduling:read',
+    'scheduling:manage',
   ],
   TECHNICIAN: [
     'asset:read',
@@ -42,6 +44,7 @@ const rolePermissions: Readonly<Record<RoleCode, readonly PermissionCode[]>> = {
     'ticket:work',
     'maintenance:read',
     'maintenance:execute',
+    'scheduling:read',
   ],
 };
 

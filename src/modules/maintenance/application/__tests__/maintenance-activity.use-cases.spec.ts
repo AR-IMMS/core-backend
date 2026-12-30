@@ -13,6 +13,7 @@ import {
   MaintenanceTicketNotFoundError,
   MaintenanceValidationError,
 } from '../../domain/maintenance.errors';
+import { MaintenanceActivityCommandsAdapter } from '../maintenance-activity-commands.adapter';
 import type { MaintenanceTicketAccessPort } from '../../contracts/maintenance-ticket-access.port';
 import { MaintenanceActivityUseCases } from '../maintenance-activity.use-cases';
 import type {
@@ -310,6 +311,55 @@ describe('MaintenanceActivityUseCases', () => {
         'idem-maint-1',
       ),
     ).rejects.toThrow(MaintenanceIdempotencyConflictError);
+  });
+
+  it('persists additive schedule fields, enforces UTC window ordering, and exposes MaintenanceActivityCommandsPort', async () => {
+    const h = makeHarness(0);
+    await expect(
+      h.useCases.create(
+        {
+          ticket_id: 101,
+          title: 'Invalid schedule order',
+          asset_ids: ['asset-1'],
+          scheduled_start_at_utc: '2026-12-28T04:00:00.000Z',
+          scheduled_end_at_utc: '2026-12-28T03:00:00.000Z',
+        },
+        { type: 'user', id: 'op-1' },
+      ),
+    ).rejects.toThrow(MaintenanceValidationError);
+
+    const adapter = new MaintenanceActivityCommandsAdapter(h.useCases);
+    const summary = await adapter.createScheduledActivity(
+      {
+        ticket_id: 102,
+        title: 'Monthly UPS Battery PM',
+        asset_ids: ['asset-ups-01'],
+        requires_asset_lock: false,
+        schedule_id: 'pms-ups-01',
+        occurrence_id: 'pmo-2026-12',
+        maintenance_window_id: 'win-pm-01',
+        scheduled_start_at_utc: '2026-12-28T02:00:00.000Z',
+        scheduled_end_at_utc: '2026-12-28T03:00:00.000Z',
+        due_at_utc: '2026-12-28T04:00:00.000Z',
+      },
+      { type: 'system', id: 'scheduling:pm-materializer' },
+      'pm:pms-ups-01:2026-12',
+    );
+
+    expect(summary).toEqual({
+      schema_version: '1.0',
+      activity_id: 'maint-id-1',
+      ticket_id: 102,
+      incident_id: null,
+      status: 'PLANNED',
+      schedule_id: 'pms-ups-01',
+      occurrence_id: 'pmo-2026-12',
+      maintenance_window_id: 'win-pm-01',
+      scheduled_start_at_utc: '2026-12-28T02:00:00.000Z',
+      scheduled_end_at_utc: '2026-12-28T03:00:00.000Z',
+      due_at_utc: '2026-12-28T04:00:00.000Z',
+      created_at_utc: '2026-12-21T01:00:00.000Z',
+    });
   });
 
   it('enforces BR-01 ticket verification on create and defaults assigned_to', async () => {

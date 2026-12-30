@@ -19,6 +19,9 @@ export interface ProblemDetailsResponse {
   fallback?: string;
   existing_invitation_id?: string;
   expires_at?: string;
+  override_eligibility?: string;
+  conflicts?: readonly Record<string, unknown>[];
+  grafana_url?: string;
   errors?: ValidationFieldError[];
 }
 
@@ -98,6 +101,14 @@ const HTTP_ERROR_PRESENTATIONS = new Map<number, HttpErrorPresentation>([
         'The requested capability is not implemented on this release trunk.',
     },
   ],
+  [
+    HttpStatus.BAD_GATEWAY,
+    {
+      code: 'BAD_GATEWAY',
+      title: 'Bad Gateway',
+      detail: 'An upstream service could not be reached.',
+    },
+  ],
 ]);
 
 /** Converts exceptions into the public Problem Details response shape.
@@ -174,6 +185,12 @@ function mapHttpException(
     'existing_invitation_id',
   );
   const expiresAt = getHttpExceptionStringField(response, 'expires_at');
+  const overrideEligibility = getHttpExceptionStringField(
+    response,
+    'override_eligibility',
+  );
+  const conflicts = getHttpExceptionRecordArray(response, 'conflicts');
+  const grafanaUrl = getHttpExceptionStringField(response, 'grafana_url');
 
   return {
     type: 'about:blank',
@@ -191,7 +208,23 @@ function mapHttpException(
       ? { existing_invitation_id: existingInvitationId }
       : {}),
     ...(expiresAt ? { expires_at: expiresAt } : {}),
+    ...(overrideEligibility
+      ? { override_eligibility: overrideEligibility }
+      : {}),
+    ...(conflicts ? { conflicts } : {}),
+    ...(grafanaUrl ? { grafana_url: grafanaUrl } : {}),
   };
+}
+
+function getHttpExceptionRecordArray(
+  exceptionResponse: unknown,
+  field: string,
+): readonly Record<string, unknown>[] | undefined {
+  if (!isRecord(exceptionResponse)) return undefined;
+  const value = exceptionResponse[field];
+  if (!Array.isArray(value)) return undefined;
+  const records = value.filter(isRecord);
+  return records.length === value.length ? records : undefined;
 }
 
 function getHttpExceptionStringField(

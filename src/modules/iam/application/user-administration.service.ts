@@ -668,6 +668,12 @@ export class UserAdministrationService {
       'maintenance:execute': 'Perform and record field maintenance',
       'maintenance:verify': 'Verify maintenance results',
       'audit:read': 'Read audit records through protected query APIs',
+      'scheduling:read':
+        'View maintenance windows, PM schedules, change freezes, and AI proposals',
+      'scheduling:manage':
+        'Create and manage maintenance windows, PM schedules, change freezes, and AI proposals',
+      'scheduling:override':
+        'Override scheduling guardrails (Change Freeze or N+1 redundancy) with mandatory audit reason',
     };
     return IAM_PERMISSION_CODES.map((code) => ({
       code,

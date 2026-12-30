@@ -85,6 +85,12 @@ export interface CreateMaintenanceInput {
   readonly asset_ids: readonly string[];
   readonly requires_asset_lock?: boolean;
   readonly assigned_to?: string | null;
+  readonly schedule_id?: string | null;
+  readonly occurrence_id?: string | null;
+  readonly maintenance_window_id?: string | null;
+  readonly scheduled_start_at_utc?: string | null;
+  readonly scheduled_end_at_utc?: string | null;
+  readonly due_at_utc?: string | null;
   readonly steps?: readonly {
     readonly step_id?: string;
     readonly title: string;
@@ -199,6 +205,24 @@ export class MaintenanceActivityUseCases {
       );
     }
 
+    const scheduledStartAtUtc = input.scheduled_start_at_utc
+      ? new Date(input.scheduled_start_at_utc)
+      : null;
+    const scheduledEndAtUtc = input.scheduled_end_at_utc
+      ? new Date(input.scheduled_end_at_utc)
+      : null;
+    const dueAtUtc = input.due_at_utc ? new Date(input.due_at_utc) : null;
+
+    if (
+      scheduledStartAtUtc &&
+      scheduledEndAtUtc &&
+      scheduledEndAtUtc.getTime() <= scheduledStartAtUtc.getTime()
+    ) {
+      throw new MaintenanceValidationError(
+        'scheduled_end_at_utc must be after scheduled_start_at_utc',
+      );
+    }
+
     let resolvedAssignedTo = input.assigned_to ?? null;
     const ticketAccess = this.getTicketAccess();
     if (ticketAccess) {
@@ -253,6 +277,12 @@ export class MaintenanceActivityUseCases {
           abortReason: null,
           cancelReason: null,
           assignedTo: resolvedAssignedTo,
+          scheduleId: input.schedule_id ?? null,
+          occurrenceId: input.occurrence_id ?? null,
+          maintenanceWindowId: input.maintenance_window_id ?? null,
+          scheduledStartAtUtc,
+          scheduledEndAtUtc,
+          dueAtUtc,
           createdBy: actor.id,
           startedBy: null,
           completedBy: null,
@@ -291,6 +321,9 @@ export class MaintenanceActivityUseCases {
             ticket_id: saved.ticketId,
             incident_id: saved.incidentId,
             actor_id: actor.id,
+            schedule_id: saved.scheduleId,
+            occurrence_id: saved.occurrenceId,
+            maintenance_window_id: saved.maintenanceWindowId,
           },
           context: actor.context ?? {},
         };

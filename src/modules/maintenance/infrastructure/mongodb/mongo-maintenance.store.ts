@@ -114,6 +114,10 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
             abortReason: activity.abortReason,
             cancelReason: activity.cancelReason,
             assignedTo: activity.assignedTo,
+            maintenanceWindowId: activity.maintenanceWindowId,
+            scheduledStartAtUtc: activity.scheduledStartAtUtc,
+            scheduledEndAtUtc: activity.scheduledEndAtUtc,
+            dueAtUtc: activity.dueAtUtc,
             startedBy: activity.startedBy,
             completedBy: activity.completedBy,
             startedAt: activity.startedAt,
@@ -124,6 +128,8 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
             activityId: activity.activityId,
             ticketId: activity.ticketId,
             incidentId: activity.incidentId,
+            scheduleId: activity.scheduleId,
+            occurrenceId: activity.occurrenceId,
             createdBy: activity.createdBy,
             createdAt: activity.createdAt,
           },
@@ -158,6 +164,12 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
     }
     if (filter.assetId) {
       query.assetIds = filter.assetId;
+    }
+    if (filter.scheduleId) {
+      query.scheduleId = filter.scheduleId;
+    }
+    if (filter.maintenanceWindowId) {
+      query.maintenanceWindowId = filter.maintenanceWindowId;
     }
 
     const docs = await this.model
@@ -367,6 +379,12 @@ function toRecord(doc: MaintenanceActivityEntry): MaintenanceActivityRecord {
     abortReason: doc.abortReason ?? null,
     cancelReason: doc.cancelReason ?? null,
     assignedTo: doc.assignedTo ?? null,
+    scheduleId: doc.scheduleId ?? null,
+    occurrenceId: doc.occurrenceId ?? null,
+    maintenanceWindowId: doc.maintenanceWindowId ?? null,
+    scheduledStartAtUtc: toNullableDate(doc.scheduledStartAtUtc),
+    scheduledEndAtUtc: toNullableDate(doc.scheduledEndAtUtc),
+    dueAtUtc: toNullableDate(doc.dueAtUtc),
     createdBy: doc.createdBy,
     startedBy: doc.startedBy ?? null,
     completedBy: doc.completedBy ?? null,
@@ -386,4 +404,11 @@ function toRecord(doc: MaintenanceActivityEntry): MaintenanceActivityRecord {
       doc.updatedAt instanceof Date ? doc.updatedAt : new Date(doc.updatedAt),
     auditSequence: doc.auditSequence ?? 1,
   };
+}
+
+function toNullableDate(value: Date | string | null | undefined): Date | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return value instanceof Date ? value : new Date(value);
 }
