@@ -38,9 +38,9 @@ describe('SreAgentTokenGuard', () => {
     );
   });
 
-  it('allows matching bearer token', () => {
+  it('allows matching bearer token and trims configured secret whitespace', () => {
     const config = {
-      get: jest.fn().mockReturnValue('sre-agent-service-token-secret-01'),
+      get: jest.fn().mockReturnValue('  sre-agent-service-token-secret-01 \n'),
     } as unknown as ConfigService;
     const guard = new SreAgentTokenGuard(config);
 

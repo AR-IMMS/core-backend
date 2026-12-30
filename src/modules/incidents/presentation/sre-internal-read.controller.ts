@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Controller,
   Get,
   Inject,
@@ -10,9 +9,11 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -24,7 +25,6 @@ import {
   ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
   type AssetGraphQueriesPort,
   type AssetId,
-  type AssetRef,
   type AssetReference,
   type AssetTopologyAssetQueries,
   type AssetTopologyBatchQueries,
@@ -37,9 +37,10 @@ import {
   serializeIncidentSummary,
 } from '../application/incident-serializer';
 import {
-  IncidentNotFoundError,
-  IncidentValidationError,
-} from '../domain/incident.errors';
+  decodeIncidentCursor,
+  encodeIncidentCursor,
+  mapDomainError,
+} from './incident-http.helpers';
 import {
   IncidentParamsDto,
   incidentParamsSchema,
@@ -48,8 +49,6 @@ import {
   parseIncidentRequest,
 } from './incidents.schemas';
 import { SreAgentTokenGuard } from './sre-agent-token.guard';
-
-const CANONICAL_ASSET_REF_RE = /^(site|room|rack|asset|workload):.+$/;
 
 const searchAssetsQuerySchema = z.strictObject({
   search: z.string().trim().min(1).max(120),
@@ -77,6 +76,7 @@ class BlastRadiusQueryDto extends createZodDto(blastRadiusQuerySchema) {}
  * altering RBAC policies on public human-facing controllers.
  */
 @ApiTags('Internal SRE')
+@ApiBearerAuth('SreAgentToken')
 @ApiUnauthorizedResponse({
   description: 'SRE Agent service token is missing or invalid.',
 })
@@ -98,6 +98,32 @@ export class SreInternalReadController {
   @ApiOperation({
     summary: 'Internal read-only Incident list for SRE Agent',
   })
+  @ApiQuery({ name: 'cursor', required: false, type: String })
+  @ApiQuery({
+    name: 'page_size',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+  })
+  @ApiQuery({ name: 'status', required: false, type: String })
+  @ApiQuery({ name: 'severity', required: false, type: String })
+  @ApiQuery({ name: 'site_id', required: false, type: String })
+  @ApiQuery({ name: 'room_id', required: false, type: String })
+  @ApiQuery({ name: 'rack_id', required: false, type: String })
+  @ApiQuery({ name: 'asset_ref', required: false, type: String })
+  @ApiQuery({ name: 'from', required: false, type: String })
+  @ApiQuery({ name: 'to', required: false, type: String })
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({
+    name: 'sort',
+    required: false,
+    enum: [
+      'incident_id_asc',
+      'opened_at_desc',
+      'opened_at_asc',
+      'updated_at_desc',
+      'severity_desc',
+    ],
+  })
   @ApiOkResponse({ description: 'Filtered Incidents for SRE investigation.' })
   @ApiBadRequestResponse({ description: 'Invalid query parameters.' })
   async listIncidents(@Query() rawQuery: ListIncidentsQueryDto) {
@@ -106,23 +132,41 @@ export class SreInternalReadController {
       rawQuery,
       'Invalid Incident list query',
     );
-    const page = await this.lifecycle.listIncidents({
-      pageSize: query.page_size,
-      status: query.status,
-      severity: query.severity,
-      siteId: query.site_id,
-      roomId: query.room_id,
-      rackId: query.rack_id,
-      assetRef: query.asset_ref,
-      from: query.from ? new Date(query.from) : undefined,
-      to: query.to ? new Date(query.to) : undefined,
-      search: query.search,
-      sort: query.sort,
-    });
-    return createPaginatedResult(page.incidents.map(serializeIncidentSummary), {
-      type: 'cursor',
-      next_cursor: null,
-    });
+    const cursor = query.cursor
+      ? decodeIncidentCursor(query.cursor, query.sort)
+      : undefined;
+    try {
+      const page = await this.lifecycle.listIncidents({
+        afterIncidentId:
+          cursor?.sort === 'incident_id_asc' ? cursor.incidentId : undefined,
+        cursor,
+        pageSize: query.page_size,
+        status: query.status,
+        severity: query.severity,
+        siteId: query.site_id,
+        roomId: query.room_id,
+        rackId: query.rack_id,
+        assetRef: query.asset_ref,
+        from: query.from ? new Date(query.from) : undefined,
+        to: query.to ? new Date(query.to) : undefined,
+        search: query.search,
+        sort: query.sort,
+      });
+      const nextCursor =
+        page.nextCursor ??
+        (page.nextCursorIncidentId
+          ? { sort: query.sort, incidentId: page.nextCursorIncidentId }
+          : null);
+      return createPaginatedResult(
+        page.incidents.map(serializeIncidentSummary),
+        {
+          type: 'cursor',
+          next_cursor: nextCursor ? encodeIncidentCursor(nextCursor) : null,
+        },
+      );
+    } catch (error) {
+      throw mapDomainError(error);
+    }
   }
 
   @Get('incidents/:incident_id')
@@ -144,19 +188,19 @@ export class SreInternalReadController {
         detail.blastRadiusAssetRefs,
       );
     } catch (error) {
-      if (error instanceof IncidentNotFoundError) {
-        throw new NotFoundException({ message: error.message });
-      }
-      if (error instanceof IncidentValidationError) {
-        throw new BadRequestException({ message: error.message });
-      }
-      throw error;
+      throw mapDomainError(error);
     }
   }
 
   @Get('assets')
   @ApiOperation({
     summary: 'Internal read-only Asset search by name for SRE Agent',
+  })
+  @ApiQuery({ name: 'search', required: true, type: String })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 20, default: 10 },
   })
   @ApiOkResponse({ description: 'Matching canonical Assets.' })
   @ApiBadRequestResponse({ description: 'Invalid search query.' })
@@ -206,6 +250,12 @@ export class SreInternalReadController {
   @ApiOperation({
     summary: 'Internal read-only blast radius query for SRE Agent',
   })
+  @ApiQuery({ name: 'asset_ref', required: true, type: String })
+  @ApiQuery({
+    name: 'depth',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 6, default: 2 },
+  })
   @ApiOkResponse({ description: 'Impacted nodes within BFS depth.' })
   @ApiNotFoundResponse({ description: 'Graph node was not found.' })
   async getBlastRadius(@Query() rawQuery: BlastRadiusQueryDto) {
@@ -215,40 +265,10 @@ export class SreInternalReadController {
       'Invalid blast-radius query',
     );
 
-    let result = CANONICAL_ASSET_REF_RE.test(query.asset_ref)
-      ? await this.assetGraphQueries.computeBlastRadius(
-          query.asset_ref as AssetRef,
-          query.depth,
-        )
-      : null;
-
-    const candidate = query.asset_ref.startsWith('node:')
-      ? query.asset_ref.slice('node:'.length).trim()
-      : query.asset_ref;
-
-    if (!result && candidate) {
-      const resolved = await this.assetGraphQueries.resolveTelemetryTarget({
-        asset_ref: query.asset_ref,
-        node_id: candidate,
-        host_name: candidate,
-      });
-      if (resolved.link_status === 'LINKED' && resolved.asset_ref) {
-        result = await this.assetGraphQueries.computeBlastRadius(
-          resolved.asset_ref,
-          query.depth,
-        );
-      }
-    }
-
-    if (!result && candidate && this.assetBatchQueries.searchAssetIdsByName) {
-      const matched = await this.findAssetByNameFallback(candidate);
-      if (matched) {
-        result = await this.assetGraphQueries.computeBlastRadius(
-          `asset:${matched.id}` as AssetRef,
-          query.depth,
-        );
-      }
-    }
+    const result = await this.assetGraphQueries.resolveAndComputeBlastRadius(
+      query.asset_ref,
+      query.depth,
+    );
 
     if (!result) {
       throw new NotFoundException(
