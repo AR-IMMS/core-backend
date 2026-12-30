@@ -49,6 +49,7 @@ import { MongoIncidentStore } from './infrastructure/mongodb/mongo-incident.stor
 import { RestateInvestigationSignalAdapter } from './infrastructure/restate/restate-investigation-signal.adapter';
 import { AiChatController } from './presentation/ai-chat.controller';
 import { IncidentsController } from './presentation/incidents.controller';
+import { SreInternalReadController } from './presentation/sre-internal-read.controller';
 import { IncidentInvestigationIngressService } from './presentation/restate/incident-investigation-ingress.service';
 import { IncidentInvestigationWorkflow } from './presentation/restate/incident-investigation.workflow';
 import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
@@ -69,7 +70,11 @@ import { SreAgentTokenGuard } from './presentation/sre-agent-token.guard';
       { name: AI_CHAT_RUN_MODEL, schema: AiChatRunSchema },
     ]),
   ],
-  controllers: [IncidentsController, AiChatController],
+  controllers: [
+    IncidentsController,
+    AiChatController,
+    SreInternalReadController,
+  ],
   providers: [
     MongoIncidentStore,
     { provide: INCIDENT_STORE, useExisting: MongoIncidentStore },
