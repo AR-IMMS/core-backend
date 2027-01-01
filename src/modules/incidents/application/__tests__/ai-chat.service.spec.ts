@@ -190,7 +190,7 @@ describe('AiChatService', () => {
     return { service, store, outboxEvents };
   }
 
-  it('creates a session, writes audit outbox event, and dispatches to sre-agent with callback URL', async () => {
+  it('creates a session, writes audit outbox event, and dispatches to /v1/chat/stream by default', async () => {
     const fetchMock = jest.fn().mockResolvedValue({
       status: 202,
       text: () => Promise.resolve(''),
@@ -220,14 +220,216 @@ describe('AiChatService', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('http://sre-agent:18090/v1/chat');
+    expect(url).toBe('http://sre-agent:18090/v1/chat/stream');
+    expect((init.headers as Record<string, string>).Accept).toBe(
+      'text/event-stream',
+    );
     const body = JSON.parse(
       typeof init.body === 'string' ? init.body : '{}',
+    ) as Record<string, unknown>;
+    expect(body.allowed_permissions).toEqual(['incident:read']);
+  });
+
+  it('falls back to legacy /v1/chat callback when /v1/chat/stream returns 404', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        status: 404,
+        text: () => Promise.resolve('Not Found'),
+      })
+      .mockResolvedValueOnce({
+        status: 202,
+        text: () => Promise.resolve(''),
+      });
+    global.fetch = fetchMock;
+
+    const { service } = createHarness();
+    const result = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'Kiểm tra fallback',
+    });
+
+    expect(result.status).toBe('QUEUED');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe(
+      'http://sre-agent:18090/v1/chat/stream',
+    );
+    const [legacyUrl, legacyInit] = fetchMock.mock.calls[1] as [
+      string,
+      RequestInit,
+    ];
+    expect(legacyUrl).toBe('http://sre-agent:18090/v1/chat');
+    const body = JSON.parse(
+      typeof legacyInit.body === 'string' ? legacyInit.body : '{}',
     ) as Record<string, unknown>;
     expect(body.event_callback_url).toBe(
       `http://core-backend:18080/api/v1/ai/runs/${result.run_id}/events`,
     );
-    expect(body.allowed_permissions).toEqual(['incident:read']);
+  });
+
+  it('relays SSE token/thinking deltas live without persisting them and handles split UTF-8 chunks', async () => {
+    const encoder = new TextEncoder();
+    const fullSse = [
+      'event: run_start\n',
+      'data: {"event":"run_start","summary":"Analyzing","payload":{"intent":"incident_history"},"timestamp":"2026-12-30T00:00:01Z"}\n\n',
+      ': keepalive\n\n',
+      'event: thinking.delta\n',
+      'data: {"event":"thinking.delta","summary":"","payload":{"turn":1,"delta":"Đang kiểm tra lịch sử."},"timestamp":"2026-12-30T00:00:01Z"}\n\n',
+      'event: tool_start\n',
+      'data: {"event":"tool_start","summary":"Calling tool","payload":{"call_id":"c1","tool":"list_node_incidents","args_preview":{"asset_ref":"node:a"}},"timestamp":"2026-12-30T00:00:01Z"}\n\n',
+      'event: tool_end\n',
+      'data: {"event":"tool_end","summary":"Done","payload":{"call_id":"c1","tool":"list_node_incidents","ok":true,"duration_ms":42,"result_summary":"Tìm thấy 1 sự cố"},"timestamp":"2026-12-30T00:00:02Z"}\n\n',
+      'event: answer.delta\n',
+      'data: {"event":"answer.delta","summary":"","payload":{"turn":2,"delta":"Có 1 sự cố trên node:a."},"timestamp":"2026-12-30T00:00:02Z"}\n\n',
+      'event: answer.final\n',
+      'data: {"event":"answer.final","summary":"Hoàn tất","payload":{"answer":"Có 1 sự cố trên node:a.","detected_intent":"incident_history"},"timestamp":"2026-12-30T00:00:03Z"}\n\n',
+    ].join('');
+    const bytes = encoder.encode(fullSse);
+
+    // Delay stream start until after SSE subscriber attaches so live deltas are observed.
+    let releaseStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await streamGate;
+        // Split right through multi-byte Vietnamese UTF-8 and SSE frame delimiters.
+        for (let i = 0; i < bytes.length; i += 7) {
+          controller.enqueue(bytes.slice(i, i + 7));
+          await Promise.resolve();
+        }
+        controller.close();
+      },
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      body: stream,
+      text: () => Promise.resolve(''),
+    });
+
+    const { service } = createHarness();
+    const created = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'node:a có sự cố gì?',
+    });
+
+    const sse$ = await service.streamSession(created.session_id, 'user-1', '0');
+    const seen: Array<{ id?: string | number; type?: string; data?: unknown }> =
+      [];
+    const done = new Promise<void>((resolve) => {
+      const sub = sse$.subscribe((msg) => {
+        seen.push(msg);
+        if (msg.type === 'answer.final') {
+          sub.unsubscribe();
+          resolve();
+        }
+      });
+    });
+    // Allow replay promise microtask to finish before emitting live frames.
+    await Promise.resolve();
+    await Promise.resolve();
+    releaseStream();
+    await done;
+
+    const eventTypes = seen.map((m) => m.type);
+    expect(eventTypes).toEqual([
+      'run.accepted',
+      'run_start',
+      'thinking.delta',
+      'tool_start',
+      'tool_end',
+      'answer.delta',
+      'answer.final',
+    ]);
+
+    const thinkingMsg = seen.find((m) => m.type === 'thinking.delta')!;
+    const deltaMsg = seen.find((m) => m.type === 'answer.delta')!;
+    expect(thinkingMsg.id).toBeUndefined();
+    expect(deltaMsg.id).toBeUndefined();
+    expect(
+      (thinkingMsg.data as { payload: { delta: string } }).payload.delta,
+    ).toBe('Đang kiểm tra lịch sử.');
+    expect(
+      (deltaMsg.data as { payload: { delta: string } }).payload.delta,
+    ).toBe('Có 1 sự cố trên node:a.');
+
+    const run = await service.getRun(created.run_id, 'user-1');
+    expect(run.status).toBe('COMPLETED');
+    expect(run.answer).toBe('Có 1 sự cố trên node:a.');
+    // Only durable milestones are stored in MongoDB — zero delta spam.
+    expect(run.events.map((e) => e.event)).toEqual([
+      'run.accepted',
+      'run_start',
+      'tool_start',
+      'tool_end',
+      'answer.final',
+    ]);
+    expect(run.events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
+
+    // Reconnect replay after seq=2 returns persisted milestones cleanly.
+    const replay$ = await service.streamSession(
+      created.session_id,
+      'user-1',
+      '2',
+    );
+    const replayed = await firstValueFrom(replay$.pipe(take(3), toArray()));
+    expect(replayed.map((m) => m.id)).toEqual(['3', '4', '5']);
+    expect(replayed.map((m) => m.type)).toEqual([
+      'tool_start',
+      'tool_end',
+      'answer.final',
+    ]);
+    service.onModuleDestroy();
+  });
+
+  it('marks run FAILED when SSE stream closes before terminal event', async () => {
+    const encoder = new TextEncoder();
+    const truncated = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'event: run_start\ndata: {"event":"run_start","summary":"Start","payload":{},"timestamp":"2026-12-30T00:00:01Z"}\n\n',
+          ),
+        );
+        controller.close();
+      },
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      body: truncated,
+      text: () => Promise.resolve(''),
+    });
+
+    const { service } = createHarness();
+    const created = await service.submitChat({
+      ownerId: 'user-1',
+      ownerRole: 'OPERATOR',
+      allowedPermissions: ['incident:read'],
+      message: 'Interrupted stream',
+    });
+
+    // Wait briefly for background stream pump to finish and record synthetic run.failed.
+    for (let i = 0; i < 20; i++) {
+      const r = await service.getRun(created.run_id, 'user-1');
+      if (r.status === 'FAILED') break;
+      await new Promise((res) => setTimeout(res, 10));
+    }
+
+    const run = await service.getRun(created.run_id, 'user-1');
+    expect(run.status).toBe('FAILED');
+    expect(run.events.map((e) => e.event)).toEqual([
+      'run.accepted',
+      'run_start',
+      'run.failed',
+    ]);
+    service.onModuleDestroy();
   });
 
   it('enforces owner isolation across submitChat, getRun, and streamSession', async () => {

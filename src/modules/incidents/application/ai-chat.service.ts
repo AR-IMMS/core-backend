@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  type OnModuleDestroy,
   Optional,
   type MessageEvent,
 } from '@nestjs/common';
@@ -62,13 +63,32 @@ export interface IncomingAiChatEvent {
   readonly timestamp: string;
 }
 
+const EPHEMERAL_EVENTS = new Set(['answer.delta', 'thinking.delta']);
+const DEFAULT_STREAM_TIMEOUT_MS = 90_000;
+const MIN_STREAM_TIMEOUT_MS = 10_000;
+const MAX_STREAM_TIMEOUT_MS = 300_000;
+
+interface EphemeralAiChatEvent {
+  readonly runId: string;
+  readonly sessionId: string;
+  readonly event: string;
+  readonly summary: string;
+  readonly payload: Record<string, unknown>;
+  readonly timestamp: string;
+}
+
+type SessionStreamItem =
+  | { readonly kind: 'persisted'; readonly record: AiChatRunEventRecord }
+  | { readonly kind: 'ephemeral'; readonly event: EphemeralAiChatEvent };
+
 @Injectable()
-export class AiChatService {
+export class AiChatService implements OnModuleDestroy {
   private readonly logger = new Logger(AiChatService.name);
   private readonly sessionStreams = new Map<
     string,
-    Subject<AiChatRunEventRecord>
+    Subject<SessionStreamItem>
   >();
+  private readonly activeStreams = new Set<AbortController>();
 
   constructor(
     @Inject(AI_CHAT_STORE) private readonly store: AiChatStorePort,
@@ -82,6 +102,13 @@ export class AiChatService {
     @Inject(ConfigService)
     private readonly config?: ConfigService,
   ) {}
+
+  onModuleDestroy(): void {
+    for (const controller of this.activeStreams) {
+      controller.abort();
+    }
+    this.activeStreams.clear();
+  }
 
   async submitChat(cmd: SubmitAiChatCommand): Promise<SubmitAiChatResult> {
     const timestamp = this.now();
@@ -290,9 +317,26 @@ export class AiChatService {
 
     // Idempotency guard: ignore duplicate callbacks once the run is terminal.
     if (run.status === 'COMPLETED' || run.status === 'FAILED') {
+      if (EPHEMERAL_EVENTS.has(incoming.event)) {
+        return { accepted: true, seq: 0 };
+      }
       const lastSeq =
         run.events.length > 0 ? run.events[run.events.length - 1].seq : 0;
       return { accepted: true, seq: lastSeq };
+    }
+
+    // Live-only token/thinking deltas bypass MongoDB to avoid write amplification
+    // and keep Last-Event-ID sequence numbers anchored on durable milestones.
+    if (EPHEMERAL_EVENTS.has(incoming.event)) {
+      this.emitEphemeralToSession(run.sessionId, {
+        runId: run.runId,
+        sessionId: run.sessionId,
+        event: incoming.event,
+        summary: incoming.summary,
+        payload: incoming.payload,
+        timestamp: incoming.timestamp,
+      });
+      return { accepted: true, seq: 0 };
     }
 
     const updatedAt = this.now();
@@ -500,23 +544,30 @@ export class AiChatService {
 
       // Subscribe to live events BEFORE replay starts to eliminate the replay->live gap.
       const liveSub = subject.subscribe({
-        next: (event) => {
+        next: (item) => {
           if (closed) {
             return;
           }
           if (replaying) {
+            if (item.kind === 'ephemeral') {
+              return;
+            }
             if (buffered.length >= MAX_SSE_BUFFER) {
               buffered.shift();
               this.logger.warn(
                 `SSE replay buffer exceeded ${MAX_SSE_BUFFER} events for session ${sessionId}; dropping oldest`,
               );
             }
-            buffered.push(event);
+            buffered.push(item.record);
             return;
           }
-          if (event.seq > highestSeenSeq) {
-            highestSeenSeq = event.seq;
-            subscriber.next(toSseMessage(event));
+          if (item.kind === 'ephemeral') {
+            subscriber.next(toEphemeralSseMessage(item.event));
+            return;
+          }
+          if (item.record.seq > highestSeenSeq) {
+            highestSeenSeq = item.record.seq;
+            subscriber.next(toSseMessage(item.record));
           }
         },
         error: (err: unknown) => subscriber.error(err),
@@ -595,10 +646,10 @@ export class AiChatService {
     return this.store.listSessionsByOwner(ownerId, limit);
   }
 
-  private getOrCreateSubject(sessionId: string): Subject<AiChatRunEventRecord> {
+  private getOrCreateSubject(sessionId: string): Subject<SessionStreamItem> {
     let subject = this.sessionStreams.get(sessionId);
     if (!subject) {
-      subject = new Subject<AiChatRunEventRecord>();
+      subject = new Subject<SessionStreamItem>();
       this.sessionStreams.set(sessionId, subject);
     }
     return subject;
@@ -607,8 +658,37 @@ export class AiChatService {
   private emitToSession(sessionId: string, event: AiChatRunEventRecord): void {
     const subject = this.sessionStreams.get(sessionId);
     if (subject) {
-      subject.next(event);
+      subject.next({ kind: 'persisted', record: event });
     }
+  }
+
+  private emitEphemeralToSession(
+    sessionId: string,
+    event: EphemeralAiChatEvent,
+  ): void {
+    const subject = this.sessionStreams.get(sessionId);
+    if (subject) {
+      subject.next({ kind: 'ephemeral', event });
+    }
+  }
+
+  private resolveStreamTimeoutMs(): number {
+    const raw = this.config?.get<string | number>(
+      'SRE_AGENT_CHAT_STREAM_TIMEOUT_MS',
+    );
+    const parsed =
+      typeof raw === 'number'
+        ? raw
+        : typeof raw === 'string'
+          ? Number.parseInt(raw.trim(), 10)
+          : Number.NaN;
+    if (!Number.isFinite(parsed)) {
+      return DEFAULT_STREAM_TIMEOUT_MS;
+    }
+    return Math.min(
+      MAX_STREAM_TIMEOUT_MS,
+      Math.max(MIN_STREAM_TIMEOUT_MS, parsed),
+    );
   }
 
   private async dispatchToSreAgent(
@@ -626,6 +706,87 @@ export class AiChatService {
       };
     }
 
+    const cleanBase = baseUrl.replace(/\/+$/, '');
+    const streamUrl = `${cleanBase}/v1/chat/stream`;
+    const controller = new AbortController();
+    const connectTimer = setTimeout(() => controller.abort(), 10_000);
+
+    try {
+      const response = await fetch(streamUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          run_id: run.runId,
+          session_id: run.sessionId,
+          message: cmd.message,
+          history,
+          actor_id: cmd.ownerId,
+          actor_role: cmd.ownerRole,
+          allowed_permissions: cmd.allowedPermissions,
+          context_hints: cmd.contextHints ?? {},
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(connectTimer);
+
+      // Rolling-deploy compatibility: fall back to callback endpoint when sre-agent
+      // does not yet expose /v1/chat/stream.
+      if (response.status === 404) {
+        return await this.dispatchLegacyCallbackToSreAgent(
+          cleanBase,
+          token,
+          run,
+          cmd,
+          history,
+        );
+      }
+
+      if (response.status === 200 && response.body) {
+        const streamTimeoutMs = this.resolveStreamTimeoutMs();
+        const streamTimer = setTimeout(
+          () => controller.abort(),
+          streamTimeoutMs,
+        );
+        this.activeStreams.add(controller);
+        void this.pumpSreChatStream(
+          run.runId,
+          response.body,
+          controller,
+          streamTimer,
+        );
+        return { ok: true };
+      }
+
+      if (response.status === 202) {
+        return { ok: true };
+      }
+
+      const detail = await response.text().catch(() => '');
+      return {
+        ok: false,
+        error: `sre-agent returned ${response.status}: ${detail.slice(0, 300)}`,
+      };
+    } catch (error) {
+      clearTimeout(connectTimer);
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Failed to dispatch AI chat run ${run.runId}: ${message}`,
+      );
+      return { ok: false, error: message };
+    }
+  }
+
+  private async dispatchLegacyCallbackToSreAgent(
+    cleanBase: string,
+    token: string,
+    run: AiChatRunRecord,
+    cmd: SubmitAiChatCommand,
+    history: readonly { role: 'user' | 'assistant'; content: string }[],
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
     const callbackBase = this.config
       ?.get<string>('CORE_CALLBACK_BASE_URL')
       ?.trim();
@@ -633,7 +794,7 @@ export class AiChatService {
       ? `${callbackBase.replace(/\/+$/, '')}/api/v1/ai/runs/${run.runId}/events`
       : null;
 
-    const url = `${baseUrl.replace(/\/+$/, '')}/v1/chat`;
+    const url = `${cleanBase}/v1/chat`;
     try {
       const response = await fetch(url, {
         method: 'POST',
@@ -667,9 +828,133 @@ export class AiChatService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(
-        `Failed to dispatch AI chat run ${run.runId}: ${message}`,
+        `Failed to dispatch AI chat run ${run.runId} (legacy): ${message}`,
       );
       return { ok: false, error: message };
+    }
+  }
+
+  private async pumpSreChatStream(
+    runId: string,
+    body: ReadableStream<Uint8Array>,
+    controller: AbortController,
+    streamTimer: ReturnType<typeof setTimeout>,
+  ): Promise<void> {
+    const reader = body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let sawTerminal = false;
+
+    const processFrame = async (rawBlock: string): Promise<void> => {
+      const lines = rawBlock.split(/\r?\n/);
+      let eventName = '';
+      const dataLines: string[] = [];
+      for (const line of lines) {
+        if (line.length === 0 || line.startsWith(':')) {
+          continue;
+        }
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).replace(/^ /, ''));
+        }
+      }
+      if (dataLines.length === 0) {
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(dataLines.join('\n'));
+      } catch {
+        this.logger.warn(`Ignoring malformed SSE frame JSON for run ${runId}`);
+        return;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return;
+      }
+      const obj = parsed as Record<string, unknown>;
+      const resolvedEvent =
+        typeof obj.event === 'string' && obj.event.trim()
+          ? obj.event.trim()
+          : eventName;
+      if (!resolvedEvent) {
+        return;
+      }
+      const incoming: IncomingAiChatEvent = {
+        event: resolvedEvent,
+        summary: typeof obj.summary === 'string' ? obj.summary : '',
+        payload:
+          obj.payload &&
+          typeof obj.payload === 'object' &&
+          !Array.isArray(obj.payload)
+            ? (obj.payload as Record<string, unknown>)
+            : {},
+        timestamp:
+          typeof obj.timestamp === 'string' && obj.timestamp.trim()
+            ? obj.timestamp.trim()
+            : this.now().toISOString(),
+      };
+      if (
+        incoming.event === 'answer.final' ||
+        incoming.event === 'run.failed'
+      ) {
+        sawTerminal = true;
+      }
+      await this.ingestRunEvent(runId, incoming);
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? '';
+        for (const block of parts) {
+          await processFrame(block);
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim().length > 0) {
+        await processFrame(buffer);
+      }
+      if (!sawTerminal) {
+        await this.ingestRunEvent(runId, {
+          event: 'run.failed',
+          summary: 'Luồng phản hồi từ SRE Agent kết thúc sớm.',
+          payload: { error: 'SRE Agent stream ended before terminal event' },
+          timestamp: this.now().toISOString(),
+        });
+      }
+    } catch (error) {
+      if (!sawTerminal) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(
+          `SSE relay interrupted for AI chat run ${runId}: ${message}`,
+        );
+        await this.ingestRunEvent(runId, {
+          event: 'run.failed',
+          summary: 'Mất kết nối luồng phản hồi từ SRE Agent.',
+          payload: { error: message },
+          timestamp: this.now().toISOString(),
+        }).catch((ingestErr: unknown) => {
+          this.logger.warn(
+            `Failed to record stream interruption for run ${runId}: ${
+              ingestErr instanceof Error ? ingestErr.message : String(ingestErr)
+            }`,
+          );
+        });
+      }
+    } finally {
+      clearTimeout(streamTimer);
+      this.activeStreams.delete(controller);
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore release errors on already-closed streams.
+      }
     }
   }
 }
@@ -699,6 +984,20 @@ function toSseMessage(event: AiChatRunEventRecord): MessageEvent {
     type: event.event,
     data: {
       seq: event.seq,
+      run_id: event.runId,
+      session_id: event.sessionId,
+      summary: event.summary,
+      payload: event.payload,
+      timestamp: event.timestamp,
+    },
+  };
+}
+
+function toEphemeralSseMessage(event: EphemeralAiChatEvent): MessageEvent {
+  return {
+    type: event.event,
+    data: {
+      seq: null,
       run_id: event.runId,
       session_id: event.sessionId,
       summary: event.summary,

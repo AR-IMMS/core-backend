@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -117,6 +118,9 @@ export class AiChatController {
   }
 
   @Sse('sessions/:session_id/stream')
+  @Header('Content-Type', 'text/event-stream; charset=utf-8')
+  @Header('Cache-Control', 'no-cache, no-transform')
+  @Header('X-Accel-Buffering', 'no')
   @RawResponse()
   @RequirePermissions('incident:read')
   @ApiOperation({
