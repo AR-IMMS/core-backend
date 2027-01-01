@@ -526,4 +526,61 @@ describe('CorrelateAlertUseCase', () => {
     expect(incidents[0]?.status).toBe('VERIFYING');
     expect(incidents[0]?.recoveryObserved).toBe(true);
   });
+
+  it('resolves asset:<uuid> to human name in title while preserving rootAssetRef', async () => {
+    const { store, outbox, incidents } = createHarness();
+    const uid = '3766e707-1235-42f1-ac15-0903ab9654b6';
+    const assetGraph: jest.Mocked<AssetGraphQueriesPort> = {
+      getSnapshot: jest.fn(),
+      computeBlastRadius: jest.fn(),
+      resolveAndComputeBlastRadius: jest.fn(),
+      resolveTelemetryTarget: jest.fn(),
+      computeUndirectedDistance: jest.fn(),
+      computeCausalDistance: jest.fn().mockResolvedValue(null),
+      resolveLocationScope: jest.fn().mockResolvedValue({
+        site_id: 'site-1',
+        room_id: 'room-1',
+      }),
+    };
+    const batchQueries = {
+      getAssets: jest.fn().mockResolvedValue([
+        {
+          id: uid,
+          name: 'LENOVO CHENIEE 01',
+          asset_type: 'NODE',
+          lifecycle_state: 'ACTIVE',
+          agent_id: null,
+          current_placement: null,
+        },
+      ]),
+    };
+    const adjudicator: PairwiseAdjudicatorPort = {
+      adjudicate: jest.fn(),
+    };
+    const eventBus = new IncidentEventBusService(store);
+    const useCase = new CorrelateAlertUseCase(
+      store,
+      assetGraph,
+      adjudicator,
+      outbox,
+      eventBus,
+      undefined,
+      () => NOW,
+      () => 'id-human-1',
+      batchQueries,
+    );
+
+    const res = await useCase.correlateAlert(
+      makeAlert({
+        assetRef: `asset:${uid}`,
+        labels: { alertname: 'Host CPU Utilization High' },
+      }),
+      DUMMY_CONTEXT,
+    );
+    expect(res.created).toBe(true);
+    expect(incidents[0]?.title).toBe(
+      'Host CPU Utilization High on LENOVO CHENIEE 01',
+    );
+    expect(incidents[0]?.rootAssetRef).toBe(`asset:${uid}`);
+  });
 });
