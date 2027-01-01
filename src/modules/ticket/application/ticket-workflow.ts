@@ -297,14 +297,14 @@ export class TicketWorkflow {
   }
 
   async priorities(actor: string) {
-    await this.actor(actor);
+    await this.readActor(actor);
     if (!this.upstream.priorities)
       throw new TicketOperationError('UNAVAILABLE');
     return this.upstream.priorities();
   }
 
   async stateCatalog(actorId: string) {
-    await this.actor(actorId);
+    await this.readActor(actorId);
     return this.upstream.states();
   }
 
@@ -328,7 +328,12 @@ export class TicketWorkflow {
     pageSize: number,
     after?: string,
   ) {
-    await this.actor(actor, ['ticket:manage'], true);
+    const principal = await this.readActor(actor, ['ticket:manage']);
+    if (
+      principal.actor.role !== 'OPERATOR' &&
+      principal.actor.role !== 'IT_ADMIN'
+    )
+      throw new TicketOperationError('DENIED');
     if (!this.directory) throw new TicketOperationError('UNAVAILABLE');
     const { candidates, identities } = this.directory;
     // Bound database and upstream work even when most mappings do not match.
@@ -379,7 +384,12 @@ export class TicketWorkflow {
   }
 
   async archived(actor: string, after: number, pageSize: number) {
-    await this.actor(actor, ['ticket:manage'], true);
+    const principal = await this.readActor(actor, ['ticket:manage']);
+    if (
+      principal.actor.role !== 'OPERATOR' &&
+      principal.actor.role !== 'IT_ADMIN'
+    )
+      throw new TicketOperationError('DENIED');
     if (!this.store.archived) throw new TicketOperationError('UNAVAILABLE');
     const rows = await this.store.archived(
       this.scope.instanceKey,
@@ -480,8 +490,25 @@ export class TicketWorkflow {
         ticketId,
       )
     )?.active;
-    if (archived && !write) await this.archiveAccess(actor, ticketId);
+    if (archived && !write) await this.readArchiveAccess(actor, ticketId);
     else return (await this.resource(actor, ticketId)).ticket;
+  }
+
+  private async readArchiveAccess(actor: string, ticketId: number) {
+    const principal = await this.readActor(actor, ['ticket:manage']);
+    if (
+      principal.actor.role !== 'OPERATOR' &&
+      principal.actor.role !== 'IT_ADMIN'
+    )
+      throw new TicketOperationError('DENIED');
+    if (
+      (
+        await this.authorization.execute(actor, ticketId, {
+          archivedOperator: true,
+        })
+      ).status !== 'allowed'
+    )
+      throw new TicketOperationError('NOT_FOUND');
   }
 
   private async archiveAccess(actor: string, ticketId: number) {
@@ -642,7 +669,7 @@ export class TicketWorkflow {
   }
 
   async list(actorId: string, input: TicketListInput) {
-    const { actor, mapping } = await this.actor(actorId);
+    const { actor, mapping } = await this.readActor(actorId);
     const stateId = input.state
       ? (await this.upstream.states())[input.state]
       : undefined;
@@ -691,7 +718,9 @@ export class TicketWorkflow {
             ownerId,
             assigneeId,
             visibleTo:
-              actor.role === 'TECHNICIAN' ? mapping.zammadUserId : undefined,
+              actor.role === 'TECHNICIAN' && mapping
+                ? mapping.zammadUserId
+                : undefined,
             search: input.search,
           });
       if (upstreamIds.length < batch) upstreamExhausted = true;
@@ -752,7 +781,7 @@ export class TicketWorkflow {
   }
 
   async summary(actorId: string) {
-    const { actor, mapping } = await this.actor(actorId);
+    const { actor, mapping } = await this.readActor(actorId);
     const states = await this.upstream.states();
     const counts = {
       all_active: 0,
@@ -774,14 +803,15 @@ export class TicketWorkflow {
         if (name === 'OPEN') counts.open++;
         if (name === 'PENDING') counts.pending++;
         if (name === 'CLOSED') counts.closed++;
-        if (ticket.nativeOwnerId === mapping.zammadUserId)
+        if (mapping && ticket.nativeOwnerId === mapping.zammadUserId)
           counts.assigned_to_me++;
-        if (ownerOf(ticket) === mapping.zammadUserId) counts.owned_by_me++;
+        if (mapping && ownerOf(ticket) === mapping.zammadUserId)
+          counts.owned_by_me++;
       }
       after = page.next;
     }
     if (
-      actor.role === 'OPERATOR' &&
+      (actor.role === 'OPERATOR' || actor.role === 'IT_ADMIN') &&
       (await this.iam.hasAllPermissions(actorId, ['ticket:manage']))
     ) {
       let cursor: number | null = 0;
@@ -1539,6 +1569,22 @@ export class TicketWorkflow {
       },
     );
     return (await this.resource(operation.actor, ticketId)).ticket;
+  }
+
+  private async readActor(
+    id: string,
+    permissions: readonly PermissionCode[] = [],
+    oversightAllowed = true,
+  ) {
+    const result = await this.authorization.authorizeReadActor(id);
+    if (
+      !result ||
+      (!oversightAllowed && result.readOnlyOversight) ||
+      (permissions.length &&
+        !(await this.iam.hasAllPermissions(id, permissions)))
+    )
+      throw new TicketOperationError('DENIED');
+    return result;
   }
 
   private async actor(

@@ -65,7 +65,7 @@ export class GetAuthorizedTicket {
       throw new TicketAuthorizationError('INVALID_REQUEST');
     }
     try {
-      const authorized = await this.authorizeActor(authenticatedUserId);
+      const authorized = await this.authorizeReadActor(authenticatedUserId);
       if (!authorized) return { status: 'denied' };
       const { actor, mapping } = authorized;
       const ticket = await this.tickets.getTicket(ticketId);
@@ -75,7 +75,10 @@ export class GetAuthorizedTicket {
       if (ticket.groupId !== this.scope.approvedGroupId)
         return { status: 'denied' };
       if (
-        !(options.archivedOperator && actor.role === 'OPERATOR') &&
+        !(
+          options.archivedOperator &&
+          (actor.role === 'OPERATOR' || actor.role === 'IT_ADMIN')
+        ) &&
         (
           await this.archive?.archive(
             this.scope.instanceKey,
@@ -94,9 +97,10 @@ export class GetAuthorizedTicket {
       ) {
         ownerStatus = 'valid';
       }
-      if (actor.role === 'OPERATOR')
+      if (actor.role === 'OPERATOR' || actor.role === 'IT_ADMIN')
         return { status: 'allowed', ticket, businessOwnerStatus: ownerStatus };
       if (
+        mapping &&
         ownerStatus === 'valid' &&
         owner.kind === 'reference' &&
         (owner.externalUserId === mapping.zammadUserId ||
@@ -114,6 +118,24 @@ export class GetAuthorizedTicket {
         throw error;
       throw new TicketAuthorizationError('DEPENDENCY_FAILURE');
     }
+  }
+  async authorizeReadActor(authenticatedUserId: string) {
+    validateCoreUserId(authenticatedUserId);
+    const actor = await this.iam.getPrincipal(authenticatedUserId);
+    if (
+      !actor ||
+      actor.userId !== authenticatedUserId ||
+      actor.status !== 'ACTIVE'
+    )
+      return null;
+    if (!(await this.iam.hasAllPermissions(actor.userId, ['ticket:read'])))
+      return null;
+    if (actor.role === 'IT_ADMIN')
+      return { actor, mapping: null, readOnlyOversight: true as const };
+    const authorized = await this.authorizeActor(authenticatedUserId);
+    return authorized
+      ? { ...authorized, readOnlyOversight: false as const }
+      : null;
   }
   async authorizeActor(authenticatedUserId: string) {
     validateCoreUserId(authenticatedUserId);

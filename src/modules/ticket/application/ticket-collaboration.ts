@@ -334,7 +334,10 @@ export class TicketCollaboration {
     ticketId: number,
     permission: PermissionCode,
   ) {
-    if (!(await this.permissions.hasAllPermissions(actor, [permission])))
+    if (
+      !(await this.access.authorizeActor(actor)) ||
+      !(await this.permissions.hasAllPermissions(actor, [permission]))
+    )
       throw new TicketOperationError('DENIED');
     return this.ticket(actor, ticketId);
   }

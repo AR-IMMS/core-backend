@@ -125,13 +125,14 @@ describe('internal canonical Ticket authorization', () => {
       status: 'denied',
     });
   });
-  it('denies IT_ADMIN before mapping or Zammad reads despite inherited ticket:read', async () => {
+  it('allows IT_ADMIN read-only oversight without mapping while authorizeActor still denies writes', async () => {
     const f = setup('IT_ADMIN');
-    await expect(f.query.execute('human', 17)).resolves.toEqual({
-      status: 'denied',
+    await expect(f.query.execute('human', 17)).resolves.toMatchObject({
+      status: 'allowed',
     });
     expect(f.mappings.findActiveMapping).not.toHaveBeenCalled();
-    expect(f.tickets.getTicket).not.toHaveBeenCalled();
+    expect(f.tickets.getTicket).toHaveBeenCalledWith(17);
+    await expect(f.query.authorizeActor('human')).resolves.toBeNull();
   });
   it.each(['missing', 'inactive', 'mismatch'])(
     'denies invalid IAM actor: %s',

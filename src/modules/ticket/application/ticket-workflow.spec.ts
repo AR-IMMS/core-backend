@@ -294,8 +294,11 @@ describe('Ticket business workflow', () => {
       PENDING: 13,
       CLOSED: 14,
     });
-    await expect(workflow.stateCatalog(admin)).rejects.toMatchObject({
-      code: 'DENIED',
+    await expect(workflow.stateCatalog(admin)).resolves.toEqual({
+      NEW: 11,
+      OPEN: 12,
+      PENDING: 13,
+      CLOSED: 14,
     });
     await expect(workflow.responsibilityNames(tech, 11)).rejects.toMatchObject({
       code: 'NOT_FOUND',
@@ -317,10 +320,9 @@ describe('Ticket business workflow', () => {
     await expect(workflow.eligibleUsers(tech, '', 10)).rejects.toMatchObject({
       code: 'DENIED',
     });
-    await expect(workflow.eligibleUsers(admin, '', 10)).rejects.toMatchObject({
-      code: 'DENIED',
-    });
     expect(directory.candidates.listCandidates).not.toHaveBeenCalled();
+    const adminUsers = await workflow.eligibleUsers(admin, '', 10);
+    expect(adminUsers.items.map((item) => item.id)).toEqual([actor, tech]);
     await expect(workflow.eligibleUsers(actor, '', 1)).resolves.toEqual({
       items: [
         {
@@ -678,8 +680,12 @@ describe('Ticket business workflow', () => {
       owned_by_me: 0,
       assigned_to_me: 1,
     });
-    await expect(workflow.summary(admin)).rejects.toMatchObject({
-      code: 'DENIED',
+    await expect(workflow.summary(admin)).resolves.toMatchObject({
+      all_active: 3,
+      open: 3,
+      archived: 1,
+      owned_by_me: 0,
+      assigned_to_me: 0,
     });
   });
 
@@ -698,18 +704,25 @@ describe('Ticket business workflow', () => {
     ).toEqual([13]);
   });
 
-  it('denies IT_ADMIN before searching or dispatching a management write', async () => {
+  it('allows IT_ADMIN read-only oversight while denying management and work writes', async () => {
     const { workflow, upstream } = setup();
-    await expect(
-      workflow.list(admin, { after: 0, page_size: 1 }),
-    ).rejects.toMatchObject({ code: 'DENIED' });
+    const listPage = await workflow.list(admin, { after: 0, page_size: 5 });
+    expect(listPage.tickets.length).toBeGreaterThan(0);
+    await expect(workflow.stateCatalog(admin)).resolves.toBeDefined();
+    await expect(workflow.summary(admin)).resolves.toMatchObject({
+      assigned_to_me: 0,
+      owned_by_me: 0,
+    });
     await expect(
       workflow.responsibilities(operation(admin), 10, {
         assignee_user_id: actor,
       }),
     ).rejects.toMatchObject({ code: 'DENIED' });
-    expect(upstream.search).not.toHaveBeenCalled();
+    await expect(
+      workflow.appendArticle(operation(admin), 10, 'Admin cannot comment'),
+    ).rejects.toMatchObject({ code: 'DENIED' });
     expect(upstream.update).not.toHaveBeenCalled();
+    expect(upstream.append).not.toHaveBeenCalled();
   });
 
   it('applies an independent Assignee update and refuses technician self-grants', async () => {
