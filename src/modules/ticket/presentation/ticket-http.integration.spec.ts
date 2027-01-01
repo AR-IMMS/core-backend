@@ -11,7 +11,6 @@ import { CoreZodValidationPipe } from '@platform/http/validation/zod-validation.
 import { HumanPermissionGuard } from '@modules/iam/presentation/human-permission.guard';
 import { PermissionCatalogService } from '@modules/iam/application/permission-catalog.service';
 import { getRolePermissions } from '@modules/iam/domain/role-permissions';
-import { GetAuthorizedTicket } from '../application/get-authorized-ticket';
 import { TicketWorkflow } from '../application/ticket-workflow';
 import { TicketOperationError } from '../application/ticket-journal';
 import { TicketExtrasController } from './ticket-extras.controller';
@@ -38,6 +37,23 @@ const fixture = {
 
 describe('Public Ticket HTTP contract', () => {
   const execute = jest.fn();
+  const list = jest.fn();
+  const readModels = jest.fn();
+  const summary = jest.fn();
+  const getLinks = jest.fn();
+  const articlePage = jest.fn();
+  const timeline = jest.fn();
+  const projection = {
+    ticket: fixture,
+    state: 'OPEN',
+    pending_until: null,
+    business_owner: null,
+    assignee: null,
+    opened_by: null,
+    asset_summary: { count: 0, primary_name: null },
+    has_incident: false,
+    is_archived: false,
+  };
   const responsibilities = jest.fn();
   const transition = jest.fn();
   const create = jest.fn();
@@ -67,10 +83,16 @@ describe('Public Ticket HTTP contract', () => {
           provide: TicketEvidence,
           useValue: { write: writeEvidence, content },
         },
-        { provide: GetAuthorizedTicket, useValue: { execute } },
         {
           provide: TicketWorkflow,
           useValue: {
+            detail: execute,
+            list,
+            readModels,
+            summary,
+            getLinks,
+            articlePage,
+            timeline,
             responsibilities,
             transition,
             create,
@@ -112,7 +134,10 @@ describe('Public Ticket HTTP contract', () => {
     });
     await app.init();
   });
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => {
+    jest.resetAllMocks();
+    readModels.mockResolvedValue([]);
+  });
   afterAll(() => app.close());
 
   function api() {
@@ -369,9 +394,8 @@ describe('Public Ticket HTTP contract', () => {
 
   it('uses the trusted request actor and returns only public detail fields', async () => {
     execute.mockResolvedValue({
-      status: 'allowed',
-      ticket: fixture,
-      businessOwnerStatus: 'valid',
+      ...projection,
+      description: 'Initial description',
     });
     const result = await api()
       .get('/api/v1/tickets/10')
@@ -386,6 +410,15 @@ describe('Public Ticket HTTP contract', () => {
       priority_id: 2,
       created_at: fixture.createdAt,
       updated_at: fixture.updatedAt,
+      state: 'OPEN',
+      pending_until: null,
+      business_owner: null,
+      assignee: null,
+      opened_by: null,
+      asset_summary: { count: 0, primary_name: null },
+      has_incident: false,
+      is_archived: false,
+      description: 'Initial description',
     });
     expect(execute).toHaveBeenCalledWith(actor, 10);
   });
@@ -401,12 +434,126 @@ describe('Public Ticket HTTP contract', () => {
     },
   );
 
+  it('serves enriched list search, articles, links, summary and timeline with the existing guard', async () => {
+    const root = '/api/v1/tickets';
+    list.mockResolvedValue({ tickets: [fixture], next: null });
+    readModels.mockResolvedValue([
+      { ...projection, state: 'PENDING', pending_until: fixture.updatedAt },
+    ]);
+    summary.mockResolvedValue({ all_active: 1 });
+    getLinks.mockResolvedValue({
+      incidentId: null,
+      assetIds: [],
+      maintenanceIds: [],
+      incident: null,
+      assets: [],
+      maintenanceActivities: [],
+    });
+    articlePage.mockResolvedValue({
+      articles: [
+        {
+          id: 1,
+          type: 'note',
+          internal: true,
+          text: 'Text',
+          createdAt: fixture.createdAt,
+          isInitialDescription: true,
+          author: null,
+        },
+      ],
+      next: null,
+    });
+    const position = {
+      occurredAt: fixture.updatedAt,
+      eventId: '55520a7c-aaaa-440a-8bed-2dc60509baa9',
+    };
+    timeline.mockResolvedValue({ entries: [], next: position });
+    const active = () => 'Bearer technician-fixture';
+    for (const search of ['#42003', 'srv-api-prod-01', 'PostgreSQL']) {
+      const result = await api()
+        .get(root)
+        .query({ search })
+        .set('Authorization', active())
+        .expect(200);
+      expect(result.body).toMatchObject({
+        items: [
+          {
+            ticket_id: 10,
+            state: 'PENDING',
+            pending_until: fixture.updatedAt,
+            is_archived: false,
+          },
+        ],
+        pagination: { next_cursor: null },
+      });
+      expect(list).toHaveBeenLastCalledWith(
+        actor,
+        expect.objectContaining({ search }),
+      );
+    }
+    for (const search of ['foo*', 'title:secret', 'a OR b"', '%']) {
+      await api()
+        .get(root)
+        .query({ search })
+        .set('Authorization', active())
+        .expect(400);
+    }
+    await api()
+      .get(root + '/summary')
+      .expect(403);
+    await api()
+      .get(root + '/summary')
+      .set('Authorization', active())
+      .expect(200, { all_active: 1 })
+      .expect('Cache-Control', 'no-store');
+    const articles = await api()
+      .get(root + '/10/articles')
+      .set('Authorization', active())
+      .expect(200);
+    expect(articles.body).toMatchObject({
+      items: [{ article_id: 1, is_initial_description: true, author: null }],
+    });
+    await api()
+      .get(root + '/10/links')
+      .set('Authorization', active())
+      .expect(200, {
+        incident_id: null,
+        asset_ids: [],
+        maintenance_activity_ids: [],
+        incident: null,
+        assets: [],
+        maintenance_activities: [],
+      });
+    const cursor = Buffer.from(
+      position.occurredAt + '|' + position.eventId,
+    ).toString('base64url');
+    await api()
+      .get(root + '/10/timeline')
+      .query({ cursor, page_size: 1 })
+      .set('Authorization', active())
+      .expect(200)
+      .expect('Cache-Control', 'no-store');
+    expect(timeline).toHaveBeenCalledWith(actor, 10, position, 1);
+    await api()
+      .get(root + '/10/timeline')
+      .query({ cursor: 'invalid' })
+      .set('Authorization', active())
+      .expect(400);
+    const swagger = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().build(),
+    );
+    for (const route of [root + '/summary', root + '/{ticket_id}/timeline']) {
+      expect(swagger.paths[route].get).toMatchObject({
+        'x-required-permissions': ['ticket:read'],
+      });
+    }
+  });
+
   it('requires an authenticated principal and hides both inaccessible and missing Tickets', async () => {
     // This harness exercises the permission guard without the session guard.
     await api().get('/api/v1/tickets/10').expect(403);
-    execute
-      .mockResolvedValueOnce({ status: 'denied' })
-      .mockResolvedValueOnce({ status: 'not_found' });
+    execute.mockRejectedValue(new TicketOperationError('NOT_FOUND'));
     const denied = await api()
       .get('/api/v1/tickets/10')
       .set('Authorization', 'Bearer fixture')

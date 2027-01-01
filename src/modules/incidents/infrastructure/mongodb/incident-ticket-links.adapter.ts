@@ -28,15 +28,23 @@ export class IncidentTicketLinksAdapter implements IncidentTicketLinksPort {
     );
   }
 
+  async linkedIncidentSummary(_actor: string, incidentId: string) {
+    const incident = await this.store.findById(incidentId);
+    if (
+      !incident ||
+      incident.status === 'CANDIDATE' ||
+      incident.status === 'DISMISSED'
+    )
+      return null;
+    const { title, severity, status } = incident;
+    return { id: incident.incidentId, title, severity, status };
+  }
+
   async linkedIncidentVisible(
     _actor: string,
     incidentId: string,
   ): Promise<boolean> {
-    const incident = await this.store.findById(incidentId);
-    if (!incident) {
-      return false;
-    }
-    return incident.status !== 'CANDIDATE' && incident.status !== 'DISMISSED';
+    return (await this.linkedIncidentSummary(_actor, incidentId)) !== null;
   }
 
   async attachTicket(

@@ -58,6 +58,19 @@ export class MongoIdentityMappingStore
       throw new IdentityMappingError('MAPPING_UNAVAILABLE');
     }
   }
+  async findActiveMappingsByExternalIds(ids: readonly number[]) {
+    if (!ids.length) return [];
+    const rows = await this.model
+      .find({
+        instanceKey: this.scope.instanceKey,
+        approvedGroupId: this.scope.approvedGroupId,
+        status: 'ACTIVE',
+        zammadUserId: { $in: [...ids] },
+      })
+      .lean()
+      .exec();
+    return rows.map((row) => validateIdentityMapping(row));
+  }
   async findActiveMappingByExternalId(
     zammadUserId: number,
   ): Promise<IdentityMapping | null> {

@@ -4,6 +4,10 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import {
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
+  ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
+  ASSET_TOPOLOGY_RACK_QUERIES_PORT,
+  type AssetTopologyBatchQueries,
+  type AssetTopologyRackQueries,
   type AssetTopologyAssetQueries,
 } from '@modules/asset-topology';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
@@ -72,6 +76,9 @@ import { TicketEvidence } from './application/ticket-evidence';
 import { PrivateTicketEvidenceFiles } from './infrastructure/private-ticket-evidence-files';
 import { TicketJournal } from './application/ticket-journal';
 import { TicketWorkflow } from './application/ticket-workflow';
+import { TicketCollaboration } from './application/ticket-collaboration';
+import { TicketCollaborationController } from './presentation/ticket-collaboration.controller';
+import { ZammadTicketCollaborationAdapter } from './infrastructure/zammad-ticket-collaboration.adapter';
 import { TicketCommandsAdapter } from './application/ticket-commands.adapter';
 import { TICKET_COMMANDS_PORT } from './contracts';
 import {
@@ -98,9 +105,64 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
     TicketIdentityAdminController,
     TicketExtrasController,
     TicketController,
+    TicketCollaborationController,
     TicketWorkflowController,
   ],
   providers: [
+    {
+      provide: ZammadTicketWorkflowAdapter,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        new ZammadTicketWorkflowAdapter(
+          readConfig(config),
+          Number(config.getOrThrow<string>('ZAMMAD_TICKET_CUSTOMER_ID')),
+        ),
+    },
+    {
+      provide: ZammadTicketCollaborationAdapter,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        new ZammadTicketCollaborationAdapter(readConfig(config)),
+    },
+    {
+      provide: TicketCollaboration,
+      inject: [
+        GetAuthorizedTicket,
+        IAM_HUMAN_ACCESS_PORT,
+        IAM_HUMAN_DIRECTORY_PORT,
+        ZammadTicketCollaborationAdapter,
+        ZammadTicketWorkflowAdapter,
+        MongoTicketJournalStore,
+        UNIT_OF_WORK_PORT,
+        OUTBOX_WRITER_PORT,
+        ConfigService,
+      ],
+      useFactory: (
+        access: GetAuthorizedTicket,
+        iam: HumanAccessPort,
+        identities: HumanDirectoryPort,
+        collaboration: ZammadTicketCollaborationAdapter,
+        workflow: ZammadTicketWorkflowAdapter,
+        store: MongoTicketJournalStore,
+        uow: UnitOfWorkPort,
+        outbox: OutboxWriterPort,
+        config: ConfigService,
+      ) =>
+        new TicketCollaboration(
+          access,
+          iam,
+          identities,
+          collaboration,
+          workflow,
+          new TicketJournal(store, uow, outbox),
+          {
+            instanceKey: config.getOrThrow<string>('ZAMMAD_INSTANCE_KEY'),
+            approvedGroupId: Number(
+              config.getOrThrow<string>('ZAMMAD_EXPECTED_GROUP_ID'),
+            ),
+          },
+        ),
+    },
     {
       provide: TicketNotifications,
       inject: [GetAuthorizedTicket, MongoTicketJournalStore, ConfigService],
@@ -176,6 +238,9 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
           incidents.linkedIncidentVisible
             ? incidents.linkedIncidentVisible(actor, incidentId)
             : incidents.confirmedIncident(actor, incidentId),
+        linkedIncidentSummary: incidents.linkedIncidentSummary?.bind(incidents),
+        maintenanceActivitySummary:
+          maintenance.maintenanceActivitySummary?.bind(maintenance),
         attachTicket: (incidentId, ticketId, actor) =>
           incidents.attachTicket
             ? incidents.attachTicket(incidentId, ticketId, actor)
@@ -203,6 +268,10 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
         ConfigService,
         IAM_HUMAN_DIRECTORY_PORT,
         IDENTITY_MAPPING_DIRECTORY,
+        ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
+        ASSET_TOPOLOGY_RACK_QUERIES_PORT,
+        ZammadTicketWorkflowAdapter,
+        ZammadTicketCollaborationAdapter,
         { token: TICKET_WORKFLOW_LINKS_PORT, optional: true },
       ],
       useFactory: (
@@ -216,15 +285,16 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
         config: ConfigService,
         identities: HumanDirectoryPort,
         candidates: IdentityMappingDirectory,
+        assetBatch: AssetTopologyBatchQueries,
+        racks: AssetTopologyRackQueries,
+        upstream: ZammadTicketWorkflowAdapter,
+        collaboration: ZammadTicketCollaborationAdapter,
         integrations?: TicketWorkflowLinksPort,
       ) =>
         new TicketWorkflow(
           query,
           iam,
-          new ZammadTicketWorkflowAdapter(
-            readConfig(config),
-            Number(config.getOrThrow<string>('ZAMMAD_TICKET_CUSTOMER_ID')),
-          ),
+          upstream,
           tickets,
           new TicketJournal(store, uow, outbox),
           store,
@@ -238,6 +308,8 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
           Number(config.getOrThrow<string>('ZAMMAD_SERVICE_USER_ID')),
           integrations,
           { identities, candidates },
+          { assetBatch, racks },
+          collaboration,
         ),
     },
     {

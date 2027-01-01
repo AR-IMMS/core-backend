@@ -9,6 +9,21 @@ export class MaintenanceTicketLinksAdapter implements MaintenanceTicketLinksPort
     @Inject(MAINTENANCE_STORE) private readonly store: MaintenanceStorePort,
   ) {}
 
+  async maintenanceActivitySummary(
+    _actor: string,
+    activityId: string,
+    ticketId: number,
+  ) {
+    const activity = await this.store.findById(activityId);
+    if (!activity || activity.ticketId !== ticketId) return null;
+    return {
+      id: activity.activityId,
+      title: activity.title,
+      status: activity.status,
+      scheduled_start_at: activity.scheduledStartAtUtc?.toISOString() ?? null,
+    };
+  }
+
   async maintenanceActivity(
     _actor: string,
     activityId: string,

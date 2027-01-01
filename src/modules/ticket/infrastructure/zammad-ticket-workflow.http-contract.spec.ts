@@ -261,6 +261,54 @@ describe('Zammad workflow HTTP contract', () => {
     }
   });
 
+  it('matches ticket numbers and hostnames as structured filters and sends an explicit null deadline on close', async () => {
+    const inputs: unknown[] = [];
+    const fixture = await server((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        inputs.push(JSON.parse(Buffer.concat(chunks).toString()) as unknown);
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(req.method === 'PUT' ? '{"id":7}' : '[{"id":7}]');
+      });
+    });
+    try {
+      for (const search of ['#42003', 'srv-api-prod-01']) {
+        await expect(
+          fixture.adapter.search({ after: 0, limit: 4, search }),
+        ).resolves.toEqual([7]);
+      }
+      await expect(
+        fixture.adapter.search({
+          after: 0,
+          limit: 4,
+          search: 'title:(private*)',
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_UPSTREAM_RESPONSE' });
+      await fixture.adapter.update(7, { state_id: 4, pending_time: null });
+      expect(inputs).toHaveLength(3);
+      const [numberSearch, hostnameSearch] = inputs as {
+        condition: { conditions: unknown[] };
+      }[];
+      expect(numberSearch.condition.conditions).toContainEqual({
+        operator: 'OR',
+        conditions: [
+          { name: 'ticket.title', operator: 'contains', value: '#42003' },
+          { name: 'ticket.number', operator: 'contains', value: '42003' },
+        ],
+      });
+      expect(hostnameSearch.condition.conditions).toContainEqual({
+        name: 'ticket.title',
+        operator: 'contains',
+        value: 'srv-api-prod-01',
+      });
+      expect(inputs[2]).toEqual({ state_id: 4, pending_time: null });
+    } finally {
+      fixture.close();
+    }
+  });
+
   it('does not retry or follow a redirect after a mutation', async () => {
     let calls = 0;
     const fixture = await server((_req, res) => {

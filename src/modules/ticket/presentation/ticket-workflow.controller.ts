@@ -39,6 +39,9 @@ import {
   ticketDetail,
   ticketRequest,
   detailResponse,
+  enrichedTicket,
+  enrichedTicketResponse,
+  identityResponse,
   ticketProblem,
 } from './ticket.controller';
 import {
@@ -49,6 +52,7 @@ import {
   ReviewedDraftDto,
   TicketArticleDto,
   TicketArticleQueryDto,
+  TicketTimelineQueryDto,
   TicketInformationDto,
   TicketLinksDto,
   TicketListQueryDto,
@@ -81,12 +85,100 @@ const linksResponse: SchemaObject = {
     maintenance_activity_ids: { type: 'array', items: responseText },
   },
 };
+function summaryObject(
+  fields: Record<string, SchemaObject>,
+  nullable = false,
+): SchemaObject {
+  return {
+    type: 'object',
+    nullable,
+    required: Object.keys(fields),
+    properties: fields,
+  };
+}
+const nullableText = { ...responseText, nullable: true } as const;
+const dateTime = { type: 'string', format: 'date-time' } as const;
+const enrichedLinksResponse = summaryObject({
+  incident_id: nullableText,
+  asset_ids: { type: 'array', items: responseText },
+  maintenance_activity_ids: { type: 'array', items: responseText },
+  incident: summaryObject(
+    {
+      id: responseText,
+      title: responseText,
+      severity: responseText,
+      status: responseText,
+    },
+    true,
+  ),
+  assets: {
+    type: 'array',
+    items: summaryObject({
+      id: responseText,
+      name: responseText,
+      asset_type: responseText,
+      lifecycle_state: responseText,
+      rack_label: nullableText,
+      u_slot: nullableText,
+    }),
+  },
+  maintenance_activities: {
+    type: 'array',
+    items: summaryObject({
+      id: responseText,
+      title: responseText,
+      status: responseText,
+      scheduled_start_at: { ...dateTime, nullable: true },
+    }),
+  },
+});
+const timelineValue: SchemaObject = {
+  anyOf: [nullableText, { type: 'integer' }, { type: 'boolean' }],
+};
+const timelineResponse = summaryObject({
+  id: responseText,
+  action: {
+    type: 'string',
+    enum: [
+      'created',
+      'status_changed',
+      'responsibilities_changed',
+      'updated',
+      'links_changed',
+      'closed',
+      'reopened',
+      'archived',
+      'restored',
+    ],
+  },
+  actor: identityResponse,
+  changes: {
+    type: 'array',
+    items: summaryObject({
+      field: responseText,
+      from: timelineValue,
+      to: timelineValue,
+    }),
+  },
+  note: nullableText,
+  occurred_at: dateTime,
+});
 const articleResponse: SchemaObject = {
   type: 'object',
-  required: ['article_id', 'type', 'internal', 'body_text', 'created_at'],
+  required: [
+    'article_id',
+    'type',
+    'internal',
+    'body_text',
+    'created_at',
+    'author',
+    'is_initial_description',
+  ],
   properties: {
     article_id: integer,
     type: responseText,
+    author: identityResponse,
+    is_initial_description: { type: 'boolean' },
     internal: { type: 'boolean' },
     body_text: { ...responseText, nullable: true },
     created_at: { type: 'string', format: 'date-time' },
@@ -216,6 +308,21 @@ export function nextCursor(next: number | null) {
   return next === null ? null : Buffer.from(String(next)).toString('base64url');
 }
 
+function timelineCursor(value: string | undefined) {
+  if (!value) return null;
+  const decoded = Buffer.from(value, 'base64url').toString();
+  const [occurredAt, eventId, extra] = decoded.split('|');
+  if (
+    extra !== undefined ||
+    !occurredAt ||
+    !z.iso.datetime().safeParse(occurredAt).success ||
+    !z.uuid().safeParse(eventId).success ||
+    Buffer.from(decoded).toString('base64url') !== value
+  )
+    throw new BadRequestException('Invalid timeline cursor');
+  return { occurredAt, eventId };
+}
+
 function linksView(links: {
   incidentId: string | null;
   assetIds: readonly string[];
@@ -239,7 +346,7 @@ export class TicketWorkflowController {
   @ticketOperation({
     summary: 'List currently visible Tickets',
     permission: 'ticket:read',
-    data: detailResponse,
+    data: enrichedTicketResponse,
     paginated: true,
   })
   @ApiQuery({
@@ -251,6 +358,7 @@ export class TicketWorkflowController {
   @ApiQuery({ name: 'business_owner_user_id', required: false, type: String })
   @ApiQuery({ name: 'assignee_user_id', required: false, type: String })
   @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'tag', required: false, type: String })
   async list(
     @CurrentHumanPrincipal() actor: TicketActorDto,
     @Query() query: TicketListQueryDto,
@@ -263,7 +371,10 @@ export class TicketWorkflowController {
         priority_id: query.priority_id ? Number(query.priority_id) : undefined,
       }),
     );
-    return createPaginatedResult(result.tickets.map(ticketDetail), {
+    const data = await ticketRequest(() =>
+      this.workflow.readModels(actor.userId, result.tickets),
+    );
+    return createPaginatedResult(data.map(enrichedTicket), {
       type: 'cursor',
       next_cursor: nextCursor(result.next),
     });
@@ -415,6 +526,39 @@ export class TicketWorkflowController {
     );
   }
 
+  @Get(':ticket_id/timeline')
+  @Header('Cache-Control', 'no-store')
+  @ticketOperation({
+    summary: 'Read completed Ticket activity',
+    permission: 'ticket:read',
+    resource: true,
+    data: timelineResponse,
+    paginated: true,
+  })
+  async timeline(
+    @CurrentHumanPrincipal() actor: TicketActorDto,
+    @Param() params: TicketParamsDto,
+    @Query() query: TicketTimelineQueryDto,
+  ) {
+    const result = await ticketRequest(() =>
+      this.workflow.timeline(
+        actor.userId,
+        Number(params.ticket_id),
+        timelineCursor(query.cursor),
+        Number(query.page_size ?? 20),
+      ),
+    );
+    const next = result.next;
+    return createPaginatedResult(result.entries, {
+      type: 'cursor',
+      next_cursor: next
+        ? Buffer.from(next.occurredAt + '|' + next.eventId).toString(
+            'base64url',
+          )
+        : null,
+    });
+  }
+
   @Get(':ticket_id/articles')
   @Header('Cache-Control', 'no-store')
   @ticketOperation({
@@ -443,6 +587,8 @@ export class TicketWorkflowController {
         type: article.type,
         internal: article.internal,
         body_text: article.text,
+        author: article.author,
+        is_initial_description: article.isInitialDescription,
         created_at: article.createdAt,
       })),
       { type: 'cursor', next_cursor: nextCursor(result.next) },
@@ -534,17 +680,21 @@ export class TicketWorkflowController {
       'Returns visible links, with Incident and Maintenance references included only when the owning provider validates them for the current actor.',
     permission: 'ticket:read',
     resource: true,
-    data: linksResponse,
+    data: enrichedLinksResponse,
   })
   async links(
     @CurrentHumanPrincipal() actor: TicketActorDto,
     @Param() params: TicketParamsDto,
   ) {
-    return linksView(
-      await ticketRequest(() =>
-        this.workflow.getLinks(actor.userId, Number(params.ticket_id)),
-      ),
+    const links = await ticketRequest(() =>
+      this.workflow.getLinks(actor.userId, Number(params.ticket_id)),
     );
+    return {
+      ...linksView(links),
+      incident: links.incident,
+      assets: links.assets,
+      maintenance_activities: links.maintenanceActivities,
+    };
   }
 
   @Patch(':ticket_id/links')

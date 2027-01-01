@@ -183,7 +183,10 @@ function setup(
         businessOwner: update.arimms_business_owner
           ? { kind: 'reference', externalUserId: update.arimms_business_owner }
           : before.businessOwner,
-        pendingUntil: update.pending_time ?? before.pendingUntil,
+        pendingUntil:
+          update.pending_time === null
+            ? undefined
+            : (update.pending_time ?? before.pendingUntil),
       });
     }),
     append: jest.fn(async (ticketId, body, marker) => {
@@ -220,7 +223,7 @@ function setup(
           ? {
               id,
               name: id,
-              assetTypeId: 'fixture-type' as AssetTypeId,
+              assetTypeId: 'type-node' as AssetTypeId,
               lifecycleState: 'ACTIVE',
               currentPlacement: null,
             }
@@ -268,6 +271,7 @@ function setup(
     workflow,
     upstream,
     tickets,
+    ticketRead,
     fixture,
     iam,
     journal,
@@ -275,6 +279,9 @@ function setup(
     byCore,
     auth,
     directory,
+    store,
+    archives,
+    rows,
   };
 }
 
@@ -287,8 +294,11 @@ describe('Ticket business workflow', () => {
       PENDING: 13,
       CLOSED: 14,
     });
-    await expect(workflow.stateCatalog(admin)).rejects.toMatchObject({
-      code: 'DENIED',
+    await expect(workflow.stateCatalog(admin)).resolves.toEqual({
+      NEW: 11,
+      OPEN: 12,
+      PENDING: 13,
+      CLOSED: 14,
     });
     await expect(workflow.responsibilityNames(tech, 11)).rejects.toMatchObject({
       code: 'NOT_FOUND',
@@ -310,10 +320,9 @@ describe('Ticket business workflow', () => {
     await expect(workflow.eligibleUsers(tech, '', 10)).rejects.toMatchObject({
       code: 'DENIED',
     });
-    await expect(workflow.eligibleUsers(admin, '', 10)).rejects.toMatchObject({
-      code: 'DENIED',
-    });
     expect(directory.candidates.listCandidates).not.toHaveBeenCalled();
+    const adminUsers = await workflow.eligibleUsers(admin, '', 10);
+    expect(adminUsers.items.map((item) => item.id)).toEqual([actor, tech]);
     await expect(workflow.eligibleUsers(actor, '', 1)).resolves.toEqual({
       items: [
         {
@@ -458,6 +467,228 @@ describe('Ticket business workflow', () => {
       setup().workflow.linkMaintenanceActivity(operation(), 10, 'activity-1'),
     ).rejects.toMatchObject({ code: 'UNAVAILABLE' });
   });
+  it('uses a scoped receipt for service-authored notes and falls back to mapped native authors', async () => {
+    const { workflow, rows, fixture, store } = setup();
+    const initial = {
+      id: 1,
+      ticketId: 10,
+      createdAt: fixture.createdAt,
+      internal: true,
+      type: 'note',
+      text: 'Initial description',
+      subject: null,
+      createdBy: 6,
+    };
+    rows.push(
+      initial,
+      { ...initial, id: 2, text: 'Core note' },
+      { ...initial, id: 3, text: 'Zammad note', createdBy: 5 },
+      { ...initial, id: 4, text: 'Legacy note' },
+      { ...initial, id: 5, text: 'Unmapped note', createdBy: 99 },
+    );
+    store.articleReceipts = jest.fn(async () => [
+      {
+        id: 'receipt',
+        actor,
+        instance: scope.instanceKey,
+        group: 2,
+        action: 'article_added',
+        fingerprint: 'fixture',
+        stage: 'succeeded' as const,
+        occurredAt: fixture.createdAt,
+        eventId: 'event-1',
+        result: { ticketId: 10, articleId: 2, changes: [] },
+      },
+    ]);
+    const page = await workflow.articlePage(tech, 10, 0, 3);
+    expect(
+      page.articles.map(({ id, isInitialDescription, author }) => [
+        id,
+        isInitialDescription,
+        author?.user_id,
+      ]),
+    ).toEqual([
+      [1, true, undefined],
+      [2, false, actor],
+      [3, false, tech],
+    ]);
+    expect(page.next).toBe(3);
+    expect(
+      (await workflow.articlePage(tech, 10, 3, 5)).articles.map(
+        ({ author }) => author,
+      ),
+    ).toEqual([null, null]);
+    await expect(workflow.detail(tech, 10)).resolves.toMatchObject({
+      description: 'Initial description',
+      state: 'OPEN',
+      is_archived: false,
+    });
+  });
+
+  it('returns scoped links and excludes context from callers without owning module permissions', async () => {
+    const integrations: TicketWorkflowLinksPort = {
+      confirmedIncident: async () => true,
+      linkedIncidentVisible: async () => true,
+      linkedIncidentSummary: async (_actor, id) => ({
+        id,
+        title: 'Incident',
+        status: 'OPEN',
+        severity: 'HIGH',
+      }),
+      reviewedDraft: async () => null,
+      maintenanceActivity: async () => true,
+      maintenanceActivitySummary: async (_actor, id) => ({
+        id,
+        title: 'Maintenance',
+        status: 'PLANNED',
+        scheduled_start_at: null,
+      }),
+    };
+    const { workflow, store, iam, fixture } = setup(integrations);
+    const links = {
+      incidentId: 'incident-1',
+      assetIds: ['asset-1'],
+      maintenanceIds: ['maintenance-1'],
+    };
+    jest.mocked(store.links).mockResolvedValue(links);
+    store.contextsFor = jest.fn(async () => new Map([[10, links]]));
+    await expect(
+      workflow.readModels(actor, [
+        { ...fixture, stateId: 13, pendingUntil: fixture.updatedAt },
+      ]),
+    ).resolves.toMatchObject([
+      {
+        state: 'PENDING',
+        pending_until: fixture.updatedAt,
+        assignee: { user_id: tech },
+        business_owner: { user_id: actor },
+        asset_summary: { count: 1, primary_name: 'asset-1' },
+        has_incident: true,
+        is_archived: false,
+      },
+    ]);
+    await expect(workflow.getLinks(actor, 10)).resolves.toMatchObject({
+      incidentId: 'incident-1',
+      incident: { title: 'Incident' },
+      assets: [{ name: 'asset-1', asset_type: 'NODE' }],
+      maintenanceIds: ['maintenance-1'],
+      maintenanceActivities: [{ title: 'Maintenance' }],
+    });
+    await expect(workflow.getLinks(tech, 10)).resolves.toMatchObject({
+      incidentId: null,
+      incident: null,
+      maintenanceIds: [],
+      maintenanceActivities: [],
+    });
+    jest
+      .mocked(iam.hasAllPermissions)
+      .mockImplementation(async (_id, permissions) =>
+        permissions.includes('ticket:read'),
+      );
+    await expect(workflow.getLinks(actor, 10)).resolves.toMatchObject({
+      assetIds: [],
+      assets: [],
+      incidentId: null,
+      maintenanceIds: [],
+    });
+  });
+
+  it('projects timeline status transitions and denies reads outside Ticket visibility', async () => {
+    const { workflow, store, fixture } = setup();
+    store.timelineReceipts = jest.fn(async () =>
+      [1, 2].map((n) => ({
+        id: 'receipt' + n,
+        actor,
+        instance: scope.instanceKey,
+        group: 2,
+        action: 'progressed',
+        fingerprint: 'fixture',
+        stage: 'succeeded' as const,
+        occurredAt: fixture.createdAt,
+        eventId: 'event-' + n,
+        result: {
+          ticketId: 10,
+          changes: [
+            { field: 'state_id', before: 11, after: 12 },
+            { field: 'incident_id', after: 'private-reference' },
+          ],
+        },
+      })),
+    );
+    await expect(workflow.timeline(tech, 10, null, 1)).resolves.toMatchObject({
+      entries: [
+        {
+          id: 'event-1',
+          action: 'status_changed',
+          actor: { user_id: actor },
+          changes: [{ field: 'state', from: 'NEW', to: 'OPEN' }],
+          note: null,
+        },
+      ],
+      next: { occurredAt: fixture.createdAt, eventId: 'event-1' },
+    });
+    await expect(workflow.timeline(tech, 11, null, 1)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(store.timelineReceipts).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes PENDING directly only for the current owner and clears the deadline', async () => {
+    const { workflow, upstream, tickets, fixture } = setup();
+    const pending = {
+      ...fixture,
+      stateId: 13,
+      pendingUntil: new Date(Date.now() + 60000).toISOString(),
+    };
+    tickets.set(10, pending);
+    await expect(
+      workflow.close(operation(tech), 10, 'Not authorized'),
+    ).rejects.toMatchObject({ code: 'DENIED' });
+    expect(upstream.update).not.toHaveBeenCalled();
+    await expect(
+      workflow.close(operation(), 10, 'Verified outcome'),
+    ).resolves.toMatchObject({ stateId: 14 });
+    expect(upstream.update).toHaveBeenCalledWith(10, {
+      state_id: 14,
+      pending_time: null,
+    });
+    expect(tickets.get(10)?.pendingUntil).toBeUndefined();
+    await expect(
+      workflow.close(operation(), 10, 'Already closed'),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('counts the full active workspace per role and excludes archived tickets from live counts', async () => {
+    const { workflow } = setup();
+    await workflow.archive(
+      operation(),
+      13,
+      'Archive for summary verification',
+      true,
+    );
+    await expect(workflow.summary(actor)).resolves.toMatchObject({
+      all_active: 3,
+      open: 3,
+      archived: 1,
+      owned_by_me: 2,
+      assigned_to_me: 1,
+    });
+    await expect(workflow.summary(tech)).resolves.toMatchObject({
+      all_active: 1,
+      open: 1,
+      archived: 0,
+      owned_by_me: 0,
+      assigned_to_me: 1,
+    });
+    await expect(workflow.summary(admin)).resolves.toMatchObject({
+      all_active: 3,
+      open: 3,
+      archived: 1,
+      owned_by_me: 0,
+      assigned_to_me: 0,
+    });
+  });
+
   it('emits only an authorized next cursor after skipping unrelated and imported candidates', async () => {
     const { workflow, upstream } = setup();
     const page = await workflow.list(tech, { after: 0, page_size: 1 });
@@ -473,18 +704,25 @@ describe('Ticket business workflow', () => {
     ).toEqual([13]);
   });
 
-  it('denies IT_ADMIN before searching or dispatching a management write', async () => {
+  it('allows IT_ADMIN read-only oversight while denying management and work writes', async () => {
     const { workflow, upstream } = setup();
-    await expect(
-      workflow.list(admin, { after: 0, page_size: 1 }),
-    ).rejects.toMatchObject({ code: 'DENIED' });
+    const listPage = await workflow.list(admin, { after: 0, page_size: 5 });
+    expect(listPage.tickets.length).toBeGreaterThan(0);
+    await expect(workflow.stateCatalog(admin)).resolves.toBeDefined();
+    await expect(workflow.summary(admin)).resolves.toMatchObject({
+      assigned_to_me: 0,
+      owned_by_me: 0,
+    });
     await expect(
       workflow.responsibilities(operation(admin), 10, {
         assignee_user_id: actor,
       }),
     ).rejects.toMatchObject({ code: 'DENIED' });
-    expect(upstream.search).not.toHaveBeenCalled();
+    await expect(
+      workflow.appendArticle(operation(admin), 10, 'Admin cannot comment'),
+    ).rejects.toMatchObject({ code: 'DENIED' });
     expect(upstream.update).not.toHaveBeenCalled();
+    expect(upstream.append).not.toHaveBeenCalled();
   });
 
   it('applies an independent Assignee update and refuses technician self-grants', async () => {
@@ -816,5 +1054,211 @@ describe('Core archive visibility', () => {
     await expect(
       workflow.archive(operation(), 999, 'reason', true),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('Historical identity preservation and linked asset search', () => {
+  it('keeps INACTIVE historical names for opened_by, article author, and timeline actor while keeping active responsibilities null', async () => {
+    const { fixture, iam, byCore, auth, upstream, ticketRead, journal } =
+      setup();
+    const deactivatedTech = {
+      userId: tech,
+      username: 'former-tech',
+      email: 'former-tech@example.test',
+      displayName: 'Former Tech',
+      role: 'TECHNICIAN' as const,
+      status: 'INACTIVE' as const,
+    };
+    const activeOperator = {
+      userId: actor,
+      username: 'operator01',
+      email: 'operator01@example.test',
+      displayName: 'Operator 01',
+      role: 'OPERATOR' as const,
+      status: 'ACTIVE' as const,
+    };
+    const store = {
+      links: jest.fn(async () => null),
+      contextsFor: jest.fn(async () => new Map()),
+      creationReceipts: jest.fn(async () => [
+        {
+          id: 'r-create',
+          actor: tech,
+          instance: scope.instanceKey,
+          group: scope.approvedGroupId,
+          action: 'created',
+          fingerprint: 'fp1',
+          stage: 'succeeded' as const,
+          occurredAt: fixture.createdAt,
+          eventId: '00000000-0000-4000-8000-000000000010',
+          result: { ticketId: 10, articleId: 1, changes: [] },
+        },
+      ]),
+      articleReceipts: jest.fn(async () => [
+        {
+          id: 'r-art',
+          actor: tech,
+          instance: scope.instanceKey,
+          group: scope.approvedGroupId,
+          action: 'article_added',
+          fingerprint: 'fp2',
+          stage: 'succeeded' as const,
+          occurredAt: fixture.createdAt,
+          eventId: '00000000-0000-4000-8000-000000000011',
+          result: { ticketId: 10, articleId: 2, changes: [] },
+        },
+      ]),
+      timelineReceipts: jest.fn(async () => [
+        {
+          id: 'r-tl',
+          actor: tech,
+          instance: scope.instanceKey,
+          group: scope.approvedGroupId,
+          action: 'progressed',
+          fingerprint: 'fp3',
+          stage: 'succeeded' as const,
+          occurredAt: fixture.createdAt,
+          eventId: '00000000-0000-4000-8000-000000000012',
+          result: {
+            ticketId: 10,
+            changes: [{ field: 'state_id', before: 11, after: 12 }],
+          },
+        },
+      ]),
+    } as unknown as TicketJournalStore;
+    byCore.set(tech, {
+      ...scope,
+      coreUserId: tech,
+      zammadUserId: 5,
+      status: 'ACTIVE',
+      revision: 1,
+      approvedByCoreUserId: admin,
+      approvalReference: 'test-fixture',
+      validatedAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const directory = {
+      candidates: { listCandidates: jest.fn(async () => []) },
+      identities: {
+        getIdentity: jest.fn(async (id: string) =>
+          id === tech ? deactivatedTech : id === actor ? activeOperator : null,
+        ),
+        listActiveByRoles: jest.fn(async () => []),
+      },
+    };
+    (upstream.articles as jest.Mock).mockResolvedValueOnce([
+      {
+        id: 2,
+        ticketId: 10,
+        createdAt: fixture.createdAt,
+        internal: true,
+        type: 'note',
+        text: 'Historical note',
+        subject: 'AR-IMMS operation m',
+        createdBy: 6,
+      },
+    ]);
+    const workflow = new TicketWorkflow(
+      auth,
+      iam,
+      upstream,
+      ticketRead,
+      journal,
+      store,
+      { getAsset: jest.fn(async () => null) },
+      scope,
+      6,
+      undefined,
+      directory,
+    );
+
+    const [model] = await workflow.readModels(actor, [fixture]);
+    expect(model.business_owner).toMatchObject({ display_name: 'Operator 01' });
+    expect(model.assignee).toBeNull();
+    expect(model.opened_by).toMatchObject({
+      user_id: tech,
+      display_name: 'Former Tech',
+    });
+
+    const articles = await workflow.articlePage(actor, 10, 0, 10);
+    expect(articles.articles[0].author).toMatchObject({
+      user_id: tech,
+      display_name: 'Former Tech',
+    });
+
+    const timeline = await workflow.timeline(actor, 10, null, 10);
+    expect(timeline.entries[0].actor).toMatchObject({
+      user_id: tech,
+      display_name: 'Former Tech',
+    });
+  });
+
+  it('matches linked asset names in list search only when caller has asset:read', async () => {
+    const { fixture, iam, auth, upstream, ticketRead, journal } = setup();
+    (upstream.search as jest.Mock).mockResolvedValue([]);
+    const searchAssetIdsByName = jest.fn(async () => ['asset-02']);
+    const ticketIdsForAssets = jest.fn(async () => [10]);
+    const store = {
+      links: jest.fn(async () => null),
+      ticketIdsForAssets,
+    } as unknown as TicketJournalStore;
+    const topology = {
+      assetBatch: {
+        getAssets: jest.fn(async () => []),
+        searchAssetIdsByName,
+      },
+      racks: {
+        getRack: jest.fn(async () => null),
+        getRoomMap: jest.fn(async () => null),
+        getRackLocationHistory: jest.fn(async () => []),
+      },
+    };
+    const workflow = new TicketWorkflow(
+      auth,
+      iam,
+      upstream,
+      ticketRead,
+      journal,
+      store,
+      { getAsset: jest.fn(async () => null) },
+      scope,
+      6,
+      undefined,
+      undefined,
+      topology,
+    );
+
+    const matched = await workflow.list(actor, {
+      after: 0,
+      page_size: 20,
+      search: 'srv-api-prod-02',
+    });
+    expect(searchAssetIdsByName).toHaveBeenCalledWith('srv-api-prod-02', 50);
+    expect(ticketIdsForAssets).toHaveBeenCalledWith(
+      scope.instanceKey,
+      scope.approvedGroupId,
+      ['asset-02'],
+      0,
+      200,
+    );
+    expect(matched.tickets.map((t) => t.externalTicketId)).toEqual([
+      fixture.externalTicketId,
+    ]);
+
+    (iam.hasAllPermissions as jest.Mock).mockImplementation(
+      async (_id: string, codes: readonly string[]) =>
+        !codes.includes('asset:read'),
+    );
+    searchAssetIdsByName.mockClear();
+    ticketIdsForAssets.mockClear();
+    const deniedAssetSearch = await workflow.list(actor, {
+      after: 0,
+      page_size: 20,
+      search: 'srv-api-prod-02',
+    });
+    expect(searchAssetIdsByName).not.toHaveBeenCalled();
+    expect(ticketIdsForAssets).not.toHaveBeenCalled();
+    expect(deniedAssetSearch.tickets).toEqual([]);
   });
 });

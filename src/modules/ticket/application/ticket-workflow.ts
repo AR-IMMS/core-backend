@@ -3,9 +3,12 @@ import type {
   HumanDirectoryPort,
   PermissionCode,
 } from '@modules/iam';
-import type {
-  AssetId,
-  AssetTopologyAssetQueries,
+import {
+  assetTypeCodeFromId,
+  type AssetId,
+  type AssetTopologyAssetQueries,
+  type AssetTopologyBatchQueries,
+  type AssetTopologyRackQueries,
 } from '@modules/asset-topology';
 import {
   isTicketEligibleRole,
@@ -23,15 +26,19 @@ import {
   type TicketJournalStore,
   type TicketLinks,
   type TicketArchiveRecord,
+  type TicketTimelinePosition,
 } from './ticket-journal';
 import type { ExternalTicket, TicketReadPort } from './ticket-read.port';
 import type {
+  TicketArticle,
   TicketChanges,
   TicketState,
   TicketUpstreamPort,
 } from './ticket-upstream.port';
 import type { TicketWorkflowLinksPort } from './ticket-workflow-links.port';
 import type { IdentityMappingDirectory } from './identity-mapping-read.port';
+import type { TicketCollaborationPort } from './ticket-collaboration.port';
+import { ticketTags } from './ticket-collaboration';
 
 export interface TicketActorOperation {
   readonly actor: string;
@@ -57,6 +64,7 @@ export interface TicketListInput {
   readonly business_owner_user_id?: string;
   readonly assignee_user_id?: string;
   readonly search?: string;
+  readonly tag?: string;
 }
 
 const emptyLinks: TicketLinks = {
@@ -85,17 +93,218 @@ export class TicketWorkflow {
       identities: HumanDirectoryPort;
       candidates: IdentityMappingDirectory;
     },
+    private readonly topology?: {
+      assetBatch: AssetTopologyBatchQueries;
+      racks: AssetTopologyRackQueries;
+    },
+    private readonly collaboration?: Pick<TicketCollaborationPort, 'tags'>,
   ) {}
 
+  private async profiles(ids: readonly string[], includeInactive = false) {
+    const directory = this.directory?.identities;
+    const unique = [...new Set(ids)];
+    const rows =
+      !directory || !unique.length
+        ? []
+        : directory.getIdentities
+          ? await directory.getIdentities(unique)
+          : await Promise.all(unique.map((id) => directory.getIdentity(id)));
+    return new Map(
+      rows.flatMap((row) =>
+        row &&
+        unique.includes(row.userId) &&
+        (includeInactive || row.status === 'ACTIVE') &&
+        isTicketEligibleRole(row.role)
+          ? [
+              [
+                row.userId,
+                {
+                  user_id: row.userId,
+                  display_name: row.displayName?.trim() || row.username,
+                  username: row.username,
+                  role: row.role,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+    );
+  }
+
+  private identityMappings(ids: readonly (number | undefined | null)[]) {
+    return this.authorization.presentationMappings([
+      ...new Set(
+        ids.filter(
+          (id): id is number =>
+            Number.isSafeInteger(id) &&
+            Number(id) > 0 &&
+            id !== this.serviceUserId,
+        ),
+      ),
+    ]);
+  }
+
+  private loadAssets(ids: readonly string[]) {
+    const unique = [...new Set(ids)] as AssetId[];
+    return !unique.length
+      ? Promise.resolve([])
+      : this.topology
+        ? this.topology.assetBatch.getAssets(unique)
+        : Promise.all(unique.map((id) => this.assets.getAsset(id))).then(
+            (rows) => rows.filter((row) => row !== null),
+          );
+  }
+
+  async readModels(
+    actor: string,
+    tickets: readonly ExternalTicket[],
+    isArchived = false,
+  ) {
+    if (!tickets.length) return [];
+    const ids = tickets.map((ticket) => ticket.externalTicketId);
+    const { instanceKey, approvedGroupId } = this.scope;
+    const [
+      states,
+      candidates,
+      receipts,
+      contexts,
+      canReadAssets,
+      canReadIncidents,
+    ] = await Promise.all([
+      this.upstream.states(),
+      this.identityMappings(
+        tickets.flatMap((ticket) => [
+          ownerOf(ticket),
+          ticket.nativeOwnerId,
+          ticket.createdBy,
+        ]),
+      ),
+      this.store.creationReceipts?.(instanceKey, approvedGroupId, ids) ?? [],
+      this.store.contextsFor?.(instanceKey, approvedGroupId, ids) ??
+        new Map<number, TicketLinks>(),
+      this.iam.hasAllPermissions(actor, ['asset:read']),
+      this.iam.hasAllPermissions(actor, ['incident:read']),
+    ]);
+    const [activeProfiles, historicalProfiles, assets] = await Promise.all([
+      this.profiles(candidates.map((row) => row.coreUserId)),
+      this.profiles(
+        [
+          ...candidates.map((row) => row.coreUserId),
+          ...receipts.map((receipt) => receipt.actor),
+        ],
+        true,
+      ),
+      this.loadAssets(
+        canReadAssets
+          ? [...contexts.values()].flatMap((links) => links.assetIds)
+          : [],
+      ),
+    ]);
+    const mapped = new Map(
+      candidates.map((row) => [
+        row.zammadUserId,
+        activeProfiles.get(row.coreUserId),
+      ]),
+    );
+    const historicalMapped = new Map(
+      candidates.map((row) => [
+        row.zammadUserId,
+        historicalProfiles.get(row.coreUserId),
+      ]),
+    );
+    const assetNames = new Map(
+      assets.map((asset) => [String(asset.id), asset.name]),
+    );
+    const creation = new Map(
+      [...receipts].reverse().map((row) => [row.result?.ticketId, row]),
+    );
+    const incidentIds = canReadIncidents
+      ? [
+          ...new Set(
+            [...contexts.values()].flatMap((links) =>
+              links.incidentId ? [links.incidentId] : [],
+            ),
+          ),
+        ]
+      : [];
+    const visibleIncidents = new Set(
+      (
+        await Promise.all(
+          incidentIds.map(async (id) =>
+            (await this.incidentVisible(actor, id)) ? id : null,
+          ),
+        )
+      ).filter((id) => id !== null),
+    );
+    return tickets.map((ticket) => {
+      const links = contexts.get(ticket.externalTicketId);
+      const owner = ownerOf(ticket);
+      const creator = creation.get(ticket.externalTicketId);
+      const names = (links?.assetIds ?? []).flatMap((id) => {
+        const name = assetNames.get(id);
+        return name ? [name] : [];
+      });
+      return {
+        ticket,
+        state: this.stateName(states, ticket.stateId),
+        pending_until: ticket.pendingUntil ?? null,
+        business_owner: owner === null ? null : (mapped.get(owner) ?? null),
+        assignee: mapped.get(ticket.nativeOwnerId) ?? null,
+        opened_by: creator
+          ? (historicalProfiles.get(creator.actor) ?? null)
+          : (historicalMapped.get(ticket.createdBy ?? 0) ?? null),
+        asset_summary: { count: names.length, primary_name: names[0] ?? null },
+        has_incident:
+          !!links?.incidentId && visibleIncidents.has(links.incidentId),
+        is_archived: isArchived,
+      };
+    });
+  }
+
+  async detail(actor: string, id: number) {
+    const { ticket } = await this.resource(actor, id);
+    const [[model], articles, tags] = await Promise.all([
+      this.readModels(actor, [ticket]),
+      this.upstream.articles(id),
+      this.collaboration?.tags(id) ?? [],
+    ]);
+    await this.resource(actor, id);
+    const initial = this.initialArticle(articles);
+    return {
+      ...model,
+      description: initial?.text ?? null,
+      tags: ticketTags(tags),
+    };
+  }
+
+  private initialArticle(articles: readonly TicketArticle[]) {
+    const first = articles[0];
+    return first && (first.type === 'note' || !first.internal) ? first : null;
+  }
+
+  private stateName(states: Readonly<Record<TicketState, number>>, id: number) {
+    return (
+      (Object.keys(states) as TicketState[]).find(
+        (state) => states[state] === id,
+      ) ?? null
+    );
+  }
+
+  private async incidentVisible(actor: string, id: string) {
+    return this.integrations?.linkedIncidentVisible
+      ? this.integrations.linkedIncidentVisible(actor, id)
+      : ((await this.integrations?.confirmedIncident(actor, id)) ?? false);
+  }
+
   async priorities(actor: string) {
-    await this.actor(actor);
+    await this.readActor(actor);
     if (!this.upstream.priorities)
       throw new TicketOperationError('UNAVAILABLE');
     return this.upstream.priorities();
   }
 
   async stateCatalog(actorId: string) {
-    await this.actor(actorId);
+    await this.readActor(actorId);
     return this.upstream.states();
   }
 
@@ -119,7 +328,12 @@ export class TicketWorkflow {
     pageSize: number,
     after?: string,
   ) {
-    await this.actor(actor, ['ticket:manage'], true);
+    const principal = await this.readActor(actor, ['ticket:manage']);
+    if (
+      principal.actor.role !== 'OPERATOR' &&
+      principal.actor.role !== 'IT_ADMIN'
+    )
+      throw new TicketOperationError('DENIED');
     if (!this.directory) throw new TicketOperationError('UNAVAILABLE');
     const { candidates, identities } = this.directory;
     // Bound database and upstream work even when most mappings do not match.
@@ -170,7 +384,12 @@ export class TicketWorkflow {
   }
 
   async archived(actor: string, after: number, pageSize: number) {
-    await this.actor(actor, ['ticket:manage'], true);
+    const principal = await this.readActor(actor, ['ticket:manage']);
+    if (
+      principal.actor.role !== 'OPERATOR' &&
+      principal.actor.role !== 'IT_ADMIN'
+    )
+      throw new TicketOperationError('DENIED');
     if (!this.store.archived) throw new TicketOperationError('UNAVAILABLE');
     const rows = await this.store.archived(
       this.scope.instanceKey,
@@ -271,8 +490,25 @@ export class TicketWorkflow {
         ticketId,
       )
     )?.active;
-    if (archived && !write) await this.archiveAccess(actor, ticketId);
+    if (archived && !write) await this.readArchiveAccess(actor, ticketId);
     else return (await this.resource(actor, ticketId)).ticket;
+  }
+
+  private async readArchiveAccess(actor: string, ticketId: number) {
+    const principal = await this.readActor(actor, ['ticket:manage']);
+    if (
+      principal.actor.role !== 'OPERATOR' &&
+      principal.actor.role !== 'IT_ADMIN'
+    )
+      throw new TicketOperationError('DENIED');
+    if (
+      (
+        await this.authorization.execute(actor, ticketId, {
+          archivedOperator: true,
+        })
+      ).status !== 'allowed'
+    )
+      throw new TicketOperationError('NOT_FOUND');
   }
 
   private async archiveAccess(actor: string, ticketId: number) {
@@ -359,9 +595,14 @@ export class TicketWorkflow {
         ticket.nativeOwnerId !== assignee
       )
         throw new TicketOperationError('UNRESOLVED');
-      await this.verifyArticle(ticketId, marker, payload.description);
+      const articleId = await this.verifyArticle(
+        ticketId,
+        marker,
+        payload.description,
+      );
       return {
         ticketId,
+        articleId,
         links,
         notification: notificationFor('created', ticket),
         changes: [
@@ -428,7 +669,7 @@ export class TicketWorkflow {
   }
 
   async list(actorId: string, input: TicketListInput) {
-    const { actor, mapping } = await this.actor(actorId);
+    const { actor, mapping } = await this.readActor(actorId);
     const stateId = input.state
       ? (await this.upstream.states())[input.state]
       : undefined;
@@ -440,21 +681,56 @@ export class TicketWorkflow {
       : undefined;
     if (ownerId === null || assigneeId === null)
       return { tickets: [], next: null };
+    let assetTicketIds: number[] = [];
+    if (
+      input.search &&
+      this.topology?.assetBatch.searchAssetIdsByName &&
+      this.store.ticketIdsForAssets &&
+      (await this.iam.hasAllPermissions(actorId, ['asset:read']))
+    ) {
+      const matchedAssetIds =
+        await this.topology.assetBatch.searchAssetIdsByName(input.search, 50);
+      if (matchedAssetIds.length > 0) {
+        assetTicketIds = [
+          ...(await this.store.ticketIdsForAssets(
+            this.scope.instanceKey,
+            this.scope.approvedGroupId,
+            matchedAssetIds,
+            input.after,
+            200,
+          )),
+        ].sort((a, b) => a - b);
+      }
+    }
+    const assetMatchedIds = new Set(assetTicketIds);
     const tickets: ExternalTicket[] = [];
     let after = input.after;
+    let upstreamExhausted = false;
     const batch = Math.min(25, input.page_size + 1);
-    for (let page = 0; page < 8; page++) {
-      const ids = await this.upstream.search({
-        after,
-        limit: batch,
-        stateId,
-        priorityId: input.priority_id,
-        ownerId,
-        assigneeId,
-        visibleTo:
-          actor.role === 'TECHNICIAN' ? mapping.zammadUserId : undefined,
-        search: input.search,
-      });
+    for (;;) {
+      const upstreamIds = upstreamExhausted
+        ? []
+        : await this.upstream.search({
+            after,
+            limit: batch,
+            stateId,
+            priorityId: input.priority_id,
+            ownerId,
+            assigneeId,
+            visibleTo:
+              actor.role === 'TECHNICIAN' && mapping
+                ? mapping.zammadUserId
+                : undefined,
+            search: input.search,
+          });
+      if (upstreamIds.length < batch) upstreamExhausted = true;
+      const pendingAssetIds = assetTicketIds.filter((id) => id > after);
+      const ids =
+        pendingAssetIds.length > 0
+          ? [...new Set([...upstreamIds, ...pendingAssetIds])]
+              .sort((a, b) => a - b)
+              .slice(0, batch)
+          : upstreamIds;
       for (const id of ids) {
         const result = await this.authorization.execute(actorId, id);
         if (result.status !== 'allowed') continue;
@@ -466,9 +742,22 @@ export class TicketWorkflow {
           (ownerId !== undefined && ownerOf(ticket) !== ownerId) ||
           (assigneeId !== undefined && ticket.nativeOwnerId !== assigneeId) ||
           (input.search &&
-            !ticket.title.toLowerCase().includes(input.search.toLowerCase()))
+            !assetMatchedIds.has(ticket.externalTicketId) &&
+            !ticket.title.toLowerCase().includes(input.search.toLowerCase()) &&
+            !(
+              /^#?\d+$/.test(input.search) &&
+              ticket.number.includes(input.search.replace(/^#/, ''))
+            ))
         )
           continue;
+        if (input.tag) {
+          if (!this.collaboration)
+            throw new TicketOperationError('UNAVAILABLE');
+          if (
+            !ticketTags(await this.collaboration.tags(id)).includes(input.tag)
+          )
+            continue;
+        }
         if (tickets.length === input.page_size)
           return {
             tickets,
@@ -476,10 +765,197 @@ export class TicketWorkflow {
           };
         tickets.push(ticket);
       }
-      if (ids.length < batch) return { tickets, next: null };
-      after = ids[ids.length - 1];
+      const moreAssetIds = pendingAssetIds.some(
+        (id) => ids.length > 0 && id > ids[ids.length - 1],
+      );
+      if (
+        (upstreamExhausted && !moreAssetIds) ||
+        (ids.length < batch && upstreamExhausted)
+      )
+        return { tickets, next: null };
+      if (!ids.length) return { tickets, next: null };
+      const next = ids[ids.length - 1];
+      if (next <= after) throw new TicketOperationError('UNAVAILABLE');
+      after = next;
     }
-    throw new TicketOperationError('UNAVAILABLE');
+  }
+
+  async summary(actorId: string) {
+    const { actor, mapping } = await this.readActor(actorId);
+    const states = await this.upstream.states();
+    const counts = {
+      all_active: 0,
+      new: 0,
+      open: 0,
+      pending: 0,
+      closed: 0,
+      archived: 0,
+      assigned_to_me: 0,
+      owned_by_me: 0,
+    };
+    let after: number | null = 0;
+    while (after !== null) {
+      const page = await this.list(actorId, { after, page_size: 25 });
+      for (const ticket of page.tickets) {
+        counts.all_active++;
+        const name = this.stateName(states, ticket.stateId);
+        if (name === 'NEW') counts.new++;
+        if (name === 'OPEN') counts.open++;
+        if (name === 'PENDING') counts.pending++;
+        if (name === 'CLOSED') counts.closed++;
+        if (mapping && ticket.nativeOwnerId === mapping.zammadUserId)
+          counts.assigned_to_me++;
+        if (mapping && ownerOf(ticket) === mapping.zammadUserId)
+          counts.owned_by_me++;
+      }
+      after = page.next;
+    }
+    if (
+      (actor.role === 'OPERATOR' || actor.role === 'IT_ADMIN') &&
+      (await this.iam.hasAllPermissions(actorId, ['ticket:manage']))
+    ) {
+      let cursor: number | null = 0;
+      while (cursor !== null) {
+        const page = await this.archived(actorId, cursor, 25);
+        counts.archived += page.items.length;
+        cursor = page.next;
+      }
+    }
+    return counts;
+  }
+
+  async timeline(
+    actor: string,
+    ticketId: number,
+    position: TicketTimelinePosition | null,
+    limit: number,
+  ) {
+    const canReadArchive = await this.iam.hasAllPermissions(actor, [
+      'ticket:manage',
+    ]);
+    await this.resource(actor, ticketId, canReadArchive);
+    if (!this.store.timelineReceipts)
+      throw new TicketOperationError('UNAVAILABLE');
+    const [receipts, states] = await Promise.all([
+      this.store.timelineReceipts(
+        this.scope.instanceKey,
+        this.scope.approvedGroupId,
+        ticketId,
+        position,
+        limit + 1,
+      ),
+      this.upstream.states(),
+    ]);
+    const page = receipts.slice(0, limit);
+    const responsibilityIds = page.flatMap((receipt) =>
+      (receipt.result?.changes ?? []).flatMap(({ field, before, after }) =>
+        field === 'business_owner' || field === 'assignee'
+          ? [before, after].filter(
+              (value): value is number => typeof value === 'number',
+            )
+          : [],
+      ),
+    );
+    const [mappings, canReadAssets, canReadIncident, canReadMaintenance] =
+      await Promise.all([
+        this.identityMappings(responsibilityIds),
+        this.iam.hasAllPermissions(actor, ['asset:read']),
+        this.iam.hasAllPermissions(actor, ['incident:read']),
+        this.iam.hasAllPermissions(actor, ['maintenance:read']),
+      ]);
+    const identities = await this.profiles(
+      [
+        ...page.map((receipt) => receipt.actor),
+        ...mappings.map((mapping) => mapping.coreUserId),
+      ],
+      true,
+    );
+    const names = new Map(
+      mappings.map(
+        (mapping) =>
+          [
+            mapping.zammadUserId,
+            identities.get(mapping.coreUserId)?.display_name,
+          ] as const,
+      ),
+    );
+    const linkVisibility: Readonly<Record<string, boolean>> = {
+      asset_ids: canReadAssets,
+      incident_id: canReadIncident,
+      maintenance_activity_ids: canReadMaintenance,
+    };
+    await this.resource(actor, ticketId, canReadArchive);
+    const last = page.at(-1);
+    return {
+      entries: page.map((receipt) => {
+        const changes = receipt.result?.changes ?? [];
+        const note = changes.find(({ field }) =>
+          ['closure_outcome', 'reopen_reason', 'reason'].includes(field),
+        )?.after;
+        const action =
+          receipt.action === 'progressed'
+            ? 'status_changed'
+            : receipt.action === 'created_from_reviewed_draft'
+              ? 'created'
+              : ['information_changed', 'tags_changed'].includes(receipt.action)
+                ? 'updated'
+                : [
+                      'maintenance_linked',
+                      'related_ticket_added',
+                      'related_ticket_removed',
+                    ].includes(receipt.action)
+                  ? 'links_changed'
+                  : receipt.action;
+        return {
+          id: receipt.eventId,
+          action,
+          occurred_at: receipt.occurredAt,
+          actor: identities.get(receipt.actor) ?? null,
+          changes: changes.flatMap(({ field, before, after }) => {
+            if (field === 'state_id')
+              return [
+                {
+                  field: 'state',
+                  from:
+                    typeof before === 'number'
+                      ? this.stateName(states, before)
+                      : null,
+                  to:
+                    typeof after === 'number'
+                      ? this.stateName(states, after)
+                      : null,
+                },
+              ];
+            if (field === 'business_owner' || field === 'assignee') {
+              return [
+                {
+                  field,
+                  from:
+                    typeof before === 'number'
+                      ? (names.get(before) ?? null)
+                      : null,
+                  to:
+                    typeof after === 'number'
+                      ? (names.get(after) ?? null)
+                      : null,
+                },
+              ];
+            }
+            // Current permissions allow the change marker. Historical cross-module IDs remain private.
+            if (field === 'related_ticket_id' || linkVisibility[field] === true)
+              return [{ field, from: null, to: null }];
+            return ['title', 'priority_id', 'archived', 'tags'].includes(field)
+              ? [{ field, from: before ?? null, to: after ?? null }]
+              : [];
+          }),
+          note: typeof note === 'string' ? note : null,
+        };
+      }),
+      next:
+        last && receipts.length > limit
+          ? { occurredAt: last.occurredAt, eventId: last.eventId }
+          : null,
+    };
   }
 
   async responsibilities(
@@ -661,6 +1137,8 @@ export class TicketWorkflow {
           validOwner && ownerOf(before) === actor.mapping.zammadUserId;
         if (action === 'closed' && !currentOwner)
           throw new TicketOperationError('DENIED');
+        if (action === 'closed' && !reason?.trim())
+          throw new TicketOperationError('INVALID');
         if (
           action === 'reopened' &&
           !currentOwner &&
@@ -669,7 +1147,8 @@ export class TicketWorkflow {
           throw new TicketOperationError('DENIED');
         const valid =
           action === 'closed'
-            ? before.stateId === states.OPEN
+            ? before.stateId === states.OPEN ||
+              before.stateId === states.PENDING
             : action === 'reopened'
               ? before.stateId === states.CLOSED
               : target === 'PENDING'
@@ -685,10 +1164,15 @@ export class TicketWorkflow {
         return {
           update: {
             state_id: states[target],
-            ...(pendingUntil ? { pending_time: pendingUntil } : {}),
+            ...(pendingUntil
+              ? { pending_time: pendingUntil }
+              : action === 'closed'
+                ? { pending_time: null }
+                : {}),
           },
           verify: (after) =>
             after.stateId === states[target] &&
+            (action !== 'closed' || !after.pendingUntil) &&
             (!pendingUntil ||
               (!!after.pendingUntil &&
                 Math.abs(
@@ -722,13 +1206,45 @@ export class TicketWorkflow {
     limit: number,
   ) {
     await this.resource(actorId, ticketId);
-    const articles = (await this.upstream.articles(ticketId)).filter(
+    const all = await this.upstream.articles(ticketId);
+    const initial = this.initialArticle(all);
+    const articles = all.filter(
       (article) =>
         article.id > after && (article.type === 'note' || !article.internal),
     );
+    const page = articles.slice(0, limit);
+    const [receipts, mappings] = await Promise.all([
+      this.store.articleReceipts?.(
+        this.scope.instanceKey,
+        this.scope.approvedGroupId,
+        ticketId,
+        page.map(({ id }) => id),
+      ) ?? [],
+      this.identityMappings(page.map(({ createdBy }) => createdBy)),
+    ]);
+    const profiles = await this.profiles(
+      [
+        ...receipts.map((row) => row.actor),
+        ...mappings.map((row) => row.coreUserId),
+      ],
+      true,
+    );
+    const native = new Map(
+      mappings.map((row) => [row.zammadUserId, row.coreUserId]),
+    );
+    const journal = new Map(
+      receipts.map((row) => [row.result?.articleId, row.actor]),
+    );
     await this.resource(actorId, ticketId);
     return {
-      articles: articles.slice(0, limit),
+      articles: page.map((article) => ({
+        ...article,
+        isInitialDescription: article.id === initial?.id,
+        author:
+          profiles.get(
+            journal.get(article.id) ?? native.get(article.createdBy) ?? '',
+          ) ?? null,
+      })),
       next: articles.length > limit ? articles[limit - 1].id : null,
     };
   }
@@ -769,7 +1285,7 @@ export class TicketWorkflow {
     return result;
   }
 
-  async getLinks(actor: string, ticketId: number) {
+  async getLinks(actor: string, ticketId: number, includeSummaries = true) {
     await this.resource(actor, ticketId);
     const links =
       (await this.store.links(
@@ -777,51 +1293,95 @@ export class TicketWorkflow {
         this.scope.approvedGroupId,
         ticketId,
       )) ?? emptyLinks;
-    const canReadAssets = await this.iam.hasAllPermissions(actor, [
-      'asset:read',
-    ]);
-    const assetIds = canReadAssets
-      ? (
-          await Promise.all(
-            links.assetIds.map(async (id) =>
-              (await this.assets.getAsset(id as AssetId)) ? id : null,
-            ),
-          )
-        ).filter((id): id is string => id !== null)
-      : [];
-    await this.resource(actor, ticketId);
-    const isIncidentVisible = this.integrations
-      ? this.integrations.linkedIncidentVisible
-        ? (id: string) => this.integrations!.linkedIncidentVisible!(actor, id)
-        : (id: string) => this.integrations!.confirmedIncident(actor, id)
-      : null;
-    const incidentId =
-      links.incidentId &&
-      isIncidentVisible &&
-      (await isIncidentVisible(links.incidentId))
-        ? links.incidentId
+    const [canReadAssets, canReadIncident, canReadMaintenance] =
+      await Promise.all([
+        this.iam.hasAllPermissions(actor, ['asset:read']),
+        this.iam.hasAllPermissions(actor, ['incident:read']),
+        this.iam.hasAllPermissions(actor, ['maintenance:read']),
+      ]);
+    const assetRows = await this.loadAssets(
+      canReadAssets ? links.assetIds : [],
+    );
+    const rackIds = [
+      ...new Set(
+        (includeSummaries ? assetRows : []).flatMap((asset) =>
+          asset.currentPlacement ? [asset.currentPlacement.rackId] : [],
+        ),
+      ),
+    ];
+    const racks = new Map(
+      await Promise.all(
+        rackIds.map(
+          async (id) => [id, await this.topology?.racks.getRack(id)] as const,
+        ),
+      ),
+    );
+    const assets = (includeSummaries ? assetRows : []).map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      asset_type: assetTypeCodeFromId(asset.assetTypeId),
+      lifecycle_state: asset.lifecycleState,
+      rack_label: asset.currentPlacement
+        ? (racks.get(asset.currentPlacement.rackId)?.name ?? null)
+        : null,
+      u_slot: asset.currentPlacement
+        ? 'U' + asset.currentPlacement.uPosition
+        : null,
+    }));
+    const requestedIncident = canReadIncident ? links.incidentId : null;
+    const incident =
+      requestedIncident && includeSummaries
+        ? ((await this.integrations?.linkedIncidentSummary?.(
+            actor,
+            requestedIncident,
+          )) ?? null)
         : null;
-    const liveMaintenanceIds =
-      (await this.integrations?.listMaintenanceActivityIds?.(ticketId)) ?? [];
-    const mergedMaintenanceIds = [
-      ...new Set([...links.maintenanceIds, ...liveMaintenanceIds]),
-    ].sort();
-    const maintenanceIds = this.integrations
-      ? (
-          await Promise.all(
-            mergedMaintenanceIds.map(async (id) =>
-              (await this.integrations?.maintenanceActivity(
-                actor,
-                id,
-                ticketId,
-              ))
-                ? id
-                : null,
-            ),
-          )
-        ).filter((id): id is string => id !== null)
+    const incidentId =
+      requestedIncident &&
+      (incident ||
+        ((!includeSummaries || !this.integrations?.linkedIncidentSummary) &&
+          (await this.incidentVisible(actor, requestedIncident))))
+        ? requestedIncident
+        : null;
+    const upstreamIds = canReadMaintenance
+      ? ((await this.integrations?.listMaintenanceActivityIds?.(ticketId)) ??
+        [])
       : [];
-    return { assetIds, incidentId, maintenanceIds };
+    const ids = canReadMaintenance
+      ? [...new Set([...links.maintenanceIds, ...upstreamIds])].sort()
+      : [];
+    const resolved = await Promise.all(
+      ids.map(async (id) => {
+        if (
+          !includeSummaries ||
+          !this.integrations?.maintenanceActivitySummary
+        ) {
+          const visible = await this.integrations?.maintenanceActivity(
+            actor,
+            id,
+            ticketId,
+          );
+          return visible ? { id, summary: null } : null;
+        }
+        const summary = await this.integrations.maintenanceActivitySummary(
+          actor,
+          id,
+          ticketId,
+        );
+        return summary ? { id, summary } : null;
+      }),
+    );
+    await this.resource(actor, ticketId);
+    return {
+      assetIds: assetRows.map(({ id }) => id),
+      incidentId,
+      maintenanceIds: resolved.flatMap((item) => (item ? [item.id] : [])),
+      assets,
+      incident,
+      maintenanceActivities: resolved.flatMap((item) =>
+        item?.summary ? [item.summary] : [],
+      ),
+    };
   }
 
   async setLinks(
@@ -871,7 +1431,12 @@ export class TicketWorkflow {
           });
       },
     );
-    return this.getLinks(operation.actor, ticketId);
+    const { assetIds, incidentId, maintenanceIds } = await this.getLinks(
+      operation.actor,
+      ticketId,
+      false,
+    );
+    return { assetIds, incidentId, maintenanceIds };
   }
 
   /** Future Maintenance workflow callers must supply an owning-module contract. */
@@ -922,7 +1487,12 @@ export class TicketWorkflow {
           });
       },
     );
-    return this.getLinks(operation.actor, ticketId);
+    const { assetIds, incidentId, maintenanceIds } = await this.getLinks(
+      operation.actor,
+      ticketId,
+      false,
+    );
+    return { assetIds, incidentId, maintenanceIds };
   }
 
   private async change(
@@ -1001,6 +1571,22 @@ export class TicketWorkflow {
     return (await this.resource(operation.actor, ticketId)).ticket;
   }
 
+  private async readActor(
+    id: string,
+    permissions: readonly PermissionCode[] = [],
+    oversightAllowed = true,
+  ) {
+    const result = await this.authorization.authorizeReadActor(id);
+    if (
+      !result ||
+      (!oversightAllowed && result.readOnlyOversight) ||
+      (permissions.length &&
+        !(await this.iam.hasAllPermissions(id, permissions)))
+    )
+      throw new TicketOperationError('DENIED');
+    return result;
+  }
+
   private async actor(
     id: string,
     permissions: readonly PermissionCode[] = [],
@@ -1017,8 +1603,14 @@ export class TicketWorkflow {
     return result;
   }
 
-  private async resource(actor: string, ticketId: number) {
-    const result = await this.authorization.execute(actor, ticketId);
+  private async resource(
+    actor: string,
+    ticketId: number,
+    archivedOperator = false,
+  ) {
+    const result = await (archivedOperator
+      ? this.authorization.execute(actor, ticketId, { archivedOperator: true })
+      : this.authorization.execute(actor, ticketId));
     if (result.status !== 'allowed')
       throw new TicketOperationError('NOT_FOUND');
     return result;

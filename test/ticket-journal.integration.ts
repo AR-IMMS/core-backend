@@ -44,6 +44,7 @@ async function run() {
     };
     const result = {
       ticketId: 77,
+      articleId: 501,
       notification: { kind: 'created' as const, recipients: [4, 5] },
       links: {
         incidentId: 'confirmed-test',
@@ -78,6 +79,35 @@ async function run() {
     assert.deepEqual(await recoveredStore.links(instance, 2, 77), result.links);
     assert.equal(calls, 1);
     assert.equal(await facts.countDocuments({ instance }), 1);
+    assert.equal(
+      (await store.articleReceipts(instance, 2, 77, [501]))[0].actor,
+      'synthetic',
+    );
+    assert.equal(
+      (await store.creationReceipts(instance, 2, [77]))[0].result?.articleId,
+      501,
+    );
+    assert.deepEqual(await store.articleReceipts(instance, 3, 77, [501]), []);
+    assert.deepEqual(
+      (await store.contextsFor(instance, 2, [77])).get(77)?.assetIds,
+      result.links.assetIds,
+    );
+    const [createdEntry] = await store.timelineReceipts(
+      instance,
+      2,
+      77,
+      null,
+      2,
+    );
+    assert.equal(createdEntry.action, 'created');
+    assert.deepEqual(
+      await store.timelineReceipts(instance, 2, 77, createdEntry, 2),
+      [],
+    );
+    assert.deepEqual(
+      await store.timelineReceipts(instance, 2, 78, null, 2),
+      [],
+    );
     await recovered.run(input, prepare);
     assert.equal(await facts.countDocuments({ instance }), 1);
     const inbox = await store.notificationCandidates(recipient, 20);

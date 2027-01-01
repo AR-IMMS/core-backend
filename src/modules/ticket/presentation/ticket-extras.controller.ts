@@ -44,8 +44,8 @@ import {
   TicketActorDto,
   EmptyTicketQueryDto,
   TicketParamsDto,
-  detailResponse,
-  ticketDetail,
+  enrichedTicketResponse,
+  enrichedTicket,
   ticketRequest,
 } from './ticket.controller';
 import {
@@ -244,15 +244,57 @@ export class TicketExtrasController {
     });
   }
 
+  @Get('summary')
+  @Header('Cache-Control', 'no-store')
+  @ticketOperation({
+    summary: 'Count all Tickets visible to the caller',
+    permission: 'ticket:read',
+    data: {
+      type: 'object',
+      required: [
+        'all_active',
+        'new',
+        'open',
+        'pending',
+        'closed',
+        'archived',
+        'assigned_to_me',
+        'owned_by_me',
+      ],
+      properties: Object.fromEntries(
+        [
+          'all_active',
+          'new',
+          'open',
+          'pending',
+          'closed',
+          'archived',
+          'assigned_to_me',
+          'owned_by_me',
+        ].map((key) => [key, { type: 'integer', minimum: 0 }]),
+      ),
+    },
+  })
+  async summary(
+    @CurrentHumanPrincipal() actor: TicketActorDto,
+    @Query() query: EmptyTicketQueryDto,
+  ) {
+    void query;
+    return ticketRequest(() => this.workflow.summary(actor.userId));
+  }
+
   @Get('archived')
   @Header('Cache-Control', 'no-store')
   @ticketOperation({
     summary: 'List archived Tickets for an authorized Operator',
     permission: 'ticket:manage',
     data: {
-      ...detailResponse,
-      required: [...(detailResponse.required ?? []), 'archive'],
-      properties: { ...detailResponse.properties, archive: archiveSchema },
+      ...enrichedTicketResponse,
+      required: [...(enrichedTicketResponse.required ?? []), 'archive'],
+      properties: {
+        ...enrichedTicketResponse.properties,
+        archive: archiveSchema,
+      },
     },
     paginated: true,
   })
@@ -266,10 +308,15 @@ export class TicketExtrasController {
         cursor(query.cursor),
         Number(query.page_size ?? 20),
       );
+      const models = await this.workflow.readModels(
+        actor.userId,
+        result.items.map(({ ticket }) => ticket),
+        true,
+      );
       return createPaginatedResult(
-        result.items.map((item) => ({
-          ...ticketDetail(item.ticket),
-          archive: archiveView(item.record),
+        models.map((model, index) => ({
+          ...enrichedTicket(model),
+          archive: archiveView(result.items[index].record),
         })),
         { type: 'cursor', next_cursor: nextCursor(result.next) },
       );

@@ -277,6 +277,24 @@ import { AccountSetupController } from './presentation/account-setup.controller'
             status,
           };
         },
+        async getIdentities(userIds) {
+          if (!userIds.length) return [];
+          const rows = await userModel
+            .find({ userId: { $in: [...userIds] } })
+            .select('userId username email displayName role status')
+            .lean()
+            .exec();
+          return rows.map(
+            ({ userId, username, email, displayName, role, status }) => ({
+              userId,
+              username,
+              email,
+              displayName,
+              role,
+              status,
+            }),
+          );
+        },
         async listActiveByRoles(roles) {
           if (roles.length === 0) return [];
           const rows = await userModel

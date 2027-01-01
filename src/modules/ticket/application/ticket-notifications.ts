@@ -12,6 +12,7 @@ export const ticketNotificationKinds = [
   'reopened',
   'article_added',
   'evidence_added',
+  'mentioned',
 ] as const;
 
 export type TicketNotificationKind = (typeof ticketNotificationKinds)[number];

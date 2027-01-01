@@ -1,6 +1,9 @@
 import type { IdentityMapping } from '../domain/identity-mapping';
 /** Resolves configuration only. Caller must separately validate live IAM/Zammad access. */
 export interface IdentityMappingReadPort {
+  findActiveMappingsByExternalIds?(
+    ids: readonly number[],
+  ): Promise<readonly IdentityMapping[]>;
   findActiveMappingByExternalId(
     zammadUserId: number,
   ): Promise<IdentityMapping | null>;

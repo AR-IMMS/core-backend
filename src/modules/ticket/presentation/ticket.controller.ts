@@ -3,7 +3,6 @@ import {
   Get,
   Header,
   HttpException,
-  NotFoundException,
   Param,
   Query,
 } from '@nestjs/common';
@@ -19,7 +18,7 @@ import {
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { CurrentHumanPrincipal, RequirePermissions } from '@modules/iam';
-import { GetAuthorizedTicket } from '../application/get-authorized-ticket';
+import { TicketWorkflow } from '../application/ticket-workflow';
 import type { ExternalTicket } from '../application/ticket-read.port';
 import { TicketOperationError } from '../application/ticket-journal';
 
@@ -51,6 +50,62 @@ export const detailResponse: SchemaObject = {
   required: Object.keys(detailProperties),
   properties: detailProperties,
 };
+
+export const identityResponse: SchemaObject = {
+  type: 'object',
+  nullable: true,
+  required: ['user_id', 'display_name', 'username', 'role'],
+  properties: {
+    user_id: { type: 'string', format: 'uuid' },
+    display_name: { type: 'string' },
+    username: { type: 'string' },
+    role: { type: 'string', enum: ['OPERATOR', 'TECHNICIAN'] },
+  },
+};
+const enrichedProperties: Record<string, SchemaObject> = {
+  state: {
+    type: 'string',
+    enum: ['NEW', 'OPEN', 'PENDING', 'CLOSED', null],
+    nullable: true,
+  },
+  pending_until: { type: 'string', format: 'date-time', nullable: true },
+  business_owner: identityResponse,
+  assignee: identityResponse,
+  opened_by: identityResponse,
+  asset_summary: {
+    type: 'object',
+    required: ['count', 'primary_name'],
+    properties: {
+      count: { type: 'integer', minimum: 0 },
+      primary_name: { type: 'string', nullable: true },
+    },
+  },
+  has_incident: { type: 'boolean' },
+  is_archived: { type: 'boolean' },
+};
+export const enrichedTicketResponse: SchemaObject = {
+  type: 'object',
+  required: [
+    ...Object.keys(detailProperties),
+    ...Object.keys(enrichedProperties),
+  ],
+  properties: { ...detailProperties, ...enrichedProperties },
+};
+const detailWithDescription: SchemaObject = {
+  ...enrichedTicketResponse,
+  required: [...(enrichedTicketResponse.required ?? []), 'description', 'tags'],
+  properties: {
+    ...enrichedTicketResponse.properties,
+    description: { type: 'string', nullable: true },
+    tags: { type: 'array', items: { type: 'string' } },
+  },
+};
+export function enrichedTicket(
+  model: Awaited<ReturnType<TicketWorkflow['readModels']>>[number],
+) {
+  const { ticket, ...presentation } = model;
+  return { ...ticketDetail(ticket), ...presentation };
+}
 
 const problemSchema: SchemaObject = {
   type: 'object',
@@ -143,7 +198,7 @@ export async function ticketRequest<T>(
 @ApiBearerAuth('HumanAccessToken')
 @Controller('tickets')
 export class TicketController {
-  constructor(private readonly query: GetAuthorizedTicket) {}
+  constructor(private readonly workflow: TicketWorkflow) {}
 
   @Get(':ticket_id')
   @Header('Cache-Control', 'no-store')
@@ -158,7 +213,7 @@ export class TicketController {
       type: 'object',
       required: ['data', 'meta'],
       properties: {
-        data: detailResponse,
+        data: detailWithDescription,
         meta: {
           type: 'object',
           properties: {
@@ -182,10 +237,8 @@ export class TicketController {
     // The global strict pipe validates the empty query before this method runs.
     void query;
     const result = await ticketRequest(() =>
-      this.query.execute(actor.userId, Number(params.ticket_id)),
+      this.workflow.detail(actor.userId, Number(params.ticket_id)),
     );
-    if (result.status !== 'allowed')
-      throw new NotFoundException('Ticket not found');
-    return ticketDetail(result.ticket);
+    return enrichedTicket(result);
   }
 }

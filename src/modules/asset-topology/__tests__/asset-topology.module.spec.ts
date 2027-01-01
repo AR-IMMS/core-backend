@@ -65,6 +65,10 @@ describe('AssetTopologyModule', () => {
       MODULE_METADATA.PROVIDERS,
       AssetTopologyModule,
     ) as unknown[];
+    const exports = Reflect.getMetadata(
+      MODULE_METADATA.EXPORTS,
+      AssetTopologyModule,
+    ) as unknown[];
     expect(providers).toContain(GetAssetUseCase);
     expect(providers).toContain(RackQueryUseCase);
     expect(providers).toContainEqual({
@@ -75,6 +79,7 @@ describe('AssetTopologyModule', () => {
       provide: ASSET_TOPOLOGY_RACK_QUERIES_PORT,
       useExisting: RackQueryUseCase,
     });
+    expect(exports).toContain(ASSET_TOPOLOGY_RACK_QUERIES_PORT);
   });
 
   it('does not register a partial backend consumer contract provider', () => {

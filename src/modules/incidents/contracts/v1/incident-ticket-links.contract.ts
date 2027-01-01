@@ -5,7 +5,18 @@ export const INCIDENT_TICKET_LINKS_PORT = Symbol('INCIDENT_TICKET_LINKS_PORT');
  * Public contract allowing TicketModule to verify Incident confirmation
  * and load reviewed Ticket Drafts without importing internal stores.
  */
+export interface LinkedIncidentSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly severity: string;
+  readonly status: string;
+}
+
 export interface IncidentTicketLinksPort {
+  linkedIncidentSummary?(
+    actor: string,
+    incidentId: string,
+  ): Promise<LinkedIncidentSummary | null>;
   confirmedIncident(actor: string, incidentId: string): Promise<boolean>;
   /** Returns true for confirmed Incidents including historical VERIFYING/RESOLVED/CLOSED states. */
   linkedIncidentVisible?(actor: string, incidentId: string): Promise<boolean>;

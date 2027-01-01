@@ -13,6 +13,9 @@ export interface HumanDirectoryEntry {
 
 export interface HumanDirectoryPort {
   getIdentity(userId: string): Promise<HumanDirectoryEntry | null>;
+  getIdentities?(
+    userIds: readonly string[],
+  ): Promise<readonly HumanDirectoryEntry[]>;
   listActiveByRoles(
     roles: readonly RoleCode[],
   ): Promise<readonly HumanDirectoryEntry[]>;

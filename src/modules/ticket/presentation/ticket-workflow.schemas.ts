@@ -1,5 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  normalizeTicketTag,
+  ticketTagPattern,
+} from '../application/ticket-collaboration';
 
 const positive = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const uuid = z.uuid();
@@ -93,21 +97,36 @@ export const paginationQuery = {
     .optional(),
   page_size: integerQuery(25).optional(),
 };
+export const ticketTagSchema = z
+  .string()
+  .max(80)
+  .transform(normalizeTicketTag)
+  .pipe(z.string().regex(ticketTagPattern));
 export const listTicketSchema = z.strictObject({
   ...paginationQuery,
   state: z.enum(['NEW', 'OPEN', 'PENDING', 'CLOSED']).optional(),
   priority_id: integerQuery(Number.MAX_SAFE_INTEGER).optional(),
   business_owner_user_id: uuid.optional(),
   assignee_user_id: uuid.optional(),
+  tag: ticketTagSchema.optional(),
   search: z
     .string()
     .trim()
     .min(1)
     .max(80)
-    .regex(/^[\p{L}\p{N} ]+$/u)
+    .regex(/^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} #_.-]+$/u)
     .optional(),
 });
 export class TicketListQueryDto extends createZodDto(listTicketSchema) {}
+export class TicketTimelineQueryDto extends createZodDto(
+  z.strictObject({
+    ...paginationQuery,
+    cursor: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,96}$/)
+      .optional(),
+  }),
+) {}
 export class TicketArticleQueryDto extends createZodDto(
   z.strictObject(paginationQuery),
 ) {}
