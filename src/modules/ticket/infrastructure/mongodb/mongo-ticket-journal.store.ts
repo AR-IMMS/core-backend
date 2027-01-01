@@ -63,6 +63,10 @@ export class MongoTicketJournalStore
       { unique: true },
     );
     await this.receipts.createIndex({ id: 1 }, { unique: true });
+    await this.contexts.createIndex(
+      { instance: 1, group: 1, assetIds: 1, ticketId: 1 },
+      { name: 'ix_ticket_context_assets' },
+    );
     await this.receipts.createIndex(
       {
         instance: 1,
@@ -260,6 +264,36 @@ export class MongoTicketJournalStore
       })
       .toArray();
     return new Map(rows.map((row) => [row.ticketId, row]));
+  }
+
+  async ticketIdsForAssets(
+    instance: string,
+    group: number,
+    assetIds: readonly string[],
+    after: number,
+    limit = 200,
+  ) {
+    if (!assetIds.length) return [];
+    const rows = await this.contexts
+      .find(
+        {
+          instance,
+          group,
+          ticketId: { $gt: after },
+          assetIds: { $in: [...assetIds] },
+        },
+        { projection: { ticketId: 1, _id: 0 } },
+      )
+      .sort({ ticketId: 1 })
+      .limit(limit)
+      .toArray();
+    return [
+      ...new Set(
+        rows
+          .map((row) => row.ticketId)
+          .filter((id) => Number.isSafeInteger(id) && id > after),
+      ),
+    ].sort((a, b) => a - b);
   }
 
   creationReceipts(instance: string, group: number, ids: readonly number[]) {

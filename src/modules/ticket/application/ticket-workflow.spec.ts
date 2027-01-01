@@ -271,6 +271,7 @@ function setup(
     workflow,
     upstream,
     tickets,
+    ticketRead,
     fixture,
     iam,
     journal,
@@ -1040,5 +1041,211 @@ describe('Core archive visibility', () => {
     await expect(
       workflow.archive(operation(), 999, 'reason', true),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('Historical identity preservation and linked asset search', () => {
+  it('keeps INACTIVE historical names for opened_by, article author, and timeline actor while keeping active responsibilities null', async () => {
+    const { fixture, iam, byCore, auth, upstream, ticketRead, journal } =
+      setup();
+    const deactivatedTech = {
+      userId: tech,
+      username: 'former-tech',
+      email: 'former-tech@example.test',
+      displayName: 'Former Tech',
+      role: 'TECHNICIAN' as const,
+      status: 'INACTIVE' as const,
+    };
+    const activeOperator = {
+      userId: actor,
+      username: 'operator01',
+      email: 'operator01@example.test',
+      displayName: 'Operator 01',
+      role: 'OPERATOR' as const,
+      status: 'ACTIVE' as const,
+    };
+    const store = {
+      links: jest.fn(async () => null),
+      contextsFor: jest.fn(async () => new Map()),
+      creationReceipts: jest.fn(async () => [
+        {
+          id: 'r-create',
+          actor: tech,
+          instance: scope.instanceKey,
+          group: scope.approvedGroupId,
+          action: 'created',
+          fingerprint: 'fp1',
+          stage: 'succeeded' as const,
+          occurredAt: fixture.createdAt,
+          eventId: '00000000-0000-4000-8000-000000000010',
+          result: { ticketId: 10, articleId: 1, changes: [] },
+        },
+      ]),
+      articleReceipts: jest.fn(async () => [
+        {
+          id: 'r-art',
+          actor: tech,
+          instance: scope.instanceKey,
+          group: scope.approvedGroupId,
+          action: 'article_added',
+          fingerprint: 'fp2',
+          stage: 'succeeded' as const,
+          occurredAt: fixture.createdAt,
+          eventId: '00000000-0000-4000-8000-000000000011',
+          result: { ticketId: 10, articleId: 2, changes: [] },
+        },
+      ]),
+      timelineReceipts: jest.fn(async () => [
+        {
+          id: 'r-tl',
+          actor: tech,
+          instance: scope.instanceKey,
+          group: scope.approvedGroupId,
+          action: 'progressed',
+          fingerprint: 'fp3',
+          stage: 'succeeded' as const,
+          occurredAt: fixture.createdAt,
+          eventId: '00000000-0000-4000-8000-000000000012',
+          result: {
+            ticketId: 10,
+            changes: [{ field: 'state_id', before: 11, after: 12 }],
+          },
+        },
+      ]),
+    } as unknown as TicketJournalStore;
+    byCore.set(tech, {
+      ...scope,
+      coreUserId: tech,
+      zammadUserId: 5,
+      status: 'ACTIVE',
+      revision: 1,
+      approvedByCoreUserId: admin,
+      approvalReference: 'test-fixture',
+      validatedAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const directory = {
+      candidates: { listCandidates: jest.fn(async () => []) },
+      identities: {
+        getIdentity: jest.fn(async (id: string) =>
+          id === tech ? deactivatedTech : id === actor ? activeOperator : null,
+        ),
+        listActiveByRoles: jest.fn(async () => []),
+      },
+    };
+    (upstream.articles as jest.Mock).mockResolvedValueOnce([
+      {
+        id: 2,
+        ticketId: 10,
+        createdAt: fixture.createdAt,
+        internal: true,
+        type: 'note',
+        text: 'Historical note',
+        subject: 'AR-IMMS operation m',
+        createdBy: 6,
+      },
+    ]);
+    const workflow = new TicketWorkflow(
+      auth,
+      iam,
+      upstream,
+      ticketRead,
+      journal,
+      store,
+      { getAsset: jest.fn(async () => null) },
+      scope,
+      6,
+      undefined,
+      directory,
+    );
+
+    const [model] = await workflow.readModels(actor, [fixture]);
+    expect(model.business_owner).toMatchObject({ display_name: 'Operator 01' });
+    expect(model.assignee).toBeNull();
+    expect(model.opened_by).toMatchObject({
+      user_id: tech,
+      display_name: 'Former Tech',
+    });
+
+    const articles = await workflow.articlePage(actor, 10, 0, 10);
+    expect(articles.articles[0].author).toMatchObject({
+      user_id: tech,
+      display_name: 'Former Tech',
+    });
+
+    const timeline = await workflow.timeline(actor, 10, null, 10);
+    expect(timeline.entries[0].actor).toMatchObject({
+      user_id: tech,
+      display_name: 'Former Tech',
+    });
+  });
+
+  it('matches linked asset names in list search only when caller has asset:read', async () => {
+    const { fixture, iam, auth, upstream, ticketRead, journal } = setup();
+    (upstream.search as jest.Mock).mockResolvedValue([]);
+    const searchAssetIdsByName = jest.fn(async () => ['asset-02']);
+    const ticketIdsForAssets = jest.fn(async () => [10]);
+    const store = {
+      links: jest.fn(async () => null),
+      ticketIdsForAssets,
+    } as unknown as TicketJournalStore;
+    const topology = {
+      assetBatch: {
+        getAssets: jest.fn(async () => []),
+        searchAssetIdsByName,
+      },
+      racks: {
+        getRack: jest.fn(async () => null),
+        getRoomMap: jest.fn(async () => null),
+        getRackLocationHistory: jest.fn(async () => []),
+      },
+    };
+    const workflow = new TicketWorkflow(
+      auth,
+      iam,
+      upstream,
+      ticketRead,
+      journal,
+      store,
+      { getAsset: jest.fn(async () => null) },
+      scope,
+      6,
+      undefined,
+      undefined,
+      topology,
+    );
+
+    const matched = await workflow.list(actor, {
+      after: 0,
+      page_size: 20,
+      search: 'srv-api-prod-02',
+    });
+    expect(searchAssetIdsByName).toHaveBeenCalledWith('srv-api-prod-02', 50);
+    expect(ticketIdsForAssets).toHaveBeenCalledWith(
+      scope.instanceKey,
+      scope.approvedGroupId,
+      ['asset-02'],
+      0,
+      200,
+    );
+    expect(matched.tickets.map((t) => t.externalTicketId)).toEqual([
+      fixture.externalTicketId,
+    ]);
+
+    (iam.hasAllPermissions as jest.Mock).mockImplementation(
+      async (_id: string, codes: readonly string[]) =>
+        !codes.includes('asset:read'),
+    );
+    searchAssetIdsByName.mockClear();
+    ticketIdsForAssets.mockClear();
+    const deniedAssetSearch = await workflow.list(actor, {
+      after: 0,
+      page_size: 20,
+      search: 'srv-api-prod-02',
+    });
+    expect(searchAssetIdsByName).not.toHaveBeenCalled();
+    expect(ticketIdsForAssets).not.toHaveBeenCalled();
+    expect(deniedAssetSearch.tickets).toEqual([]);
   });
 });

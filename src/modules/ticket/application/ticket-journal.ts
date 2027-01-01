@@ -101,6 +101,13 @@ export interface TicketJournalStore {
     group: number,
     ids: readonly number[],
   ): Promise<ReadonlyMap<number, TicketLinks>>;
+  ticketIdsForAssets?(
+    instance: string,
+    group: number,
+    assetIds: readonly string[],
+    after: number,
+    limit?: number,
+  ): Promise<readonly number[]>;
   creationReceipts?(
     instance: string,
     group: number,
