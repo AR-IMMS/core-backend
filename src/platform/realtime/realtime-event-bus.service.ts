@@ -97,30 +97,55 @@ export class RealtimeEventBusService implements PlatformRealtimePublisherPort {
     const topicSet = new Set<RealtimeTopic>(uniqueTopics);
     let highestSeenSeq = parsedSeq ?? 0;
 
+    const earliestBufferedSeq =
+      this.memoryBuffer.length > 0 ? this.memoryBuffer[0].seq : null;
+    const isCursorEvicted =
+      parsedSeq !== null &&
+      ((earliestBufferedSeq !== null && parsedSeq < earliestBufferedSeq - 1) ||
+        parsedSeq > this.localSeq);
+
+    const resyncEvents: MessageEvent[] = isCursorEvicted
+      ? [
+          {
+            type: 'system.resync_required',
+            data: {
+              topics: uniqueTopics,
+              reason: 'cursor_evicted',
+              requested_seq: parsedSeq,
+              timestamp: new Date().toISOString(),
+            },
+          },
+        ]
+      : [];
+
     const replayEvents =
-      parsedSeq !== null
+      parsedSeq !== null && !isCursorEvicted
         ? this.memoryBuffer.filter(
             (entry) =>
               entry.seq > parsedSeq && topicSet.has(entry.envelope.topic),
           )
         : [];
 
-    const replay$ = from(
-      replayEvents.map((entry) => {
+    const replay$ = from([
+      ...resyncEvents,
+      ...replayEvents.map((entry) => {
         if (entry.seq > highestSeenSeq) {
           highestSeenSeq = entry.seq;
         }
         return toSseMessage(entry.seq, entry.envelope);
       }),
-    );
+    ]);
 
     const incoming$ = this.live$.pipe(
       filter(
         (entry) =>
-          entry.seq > highestSeenSeq && topicSet.has(entry.envelope.topic),
+          (isCursorEvicted || entry.seq > highestSeenSeq) &&
+          topicSet.has(entry.envelope.topic),
       ),
       map((entry) => {
-        highestSeenSeq = entry.seq;
+        if (entry.seq > highestSeenSeq) {
+          highestSeenSeq = entry.seq;
+        }
         return toSseMessage(entry.seq, entry.envelope);
       }),
     );

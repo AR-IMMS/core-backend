@@ -19,6 +19,10 @@ import {
   type UnitOfWorkPort,
 } from '@platform/events';
 import {
+  REALTIME_EVENT_PUBLISHER_PORT,
+  type PlatformRealtimePublisherPort,
+} from '@platform/realtime';
+import {
   SCHEDULING_EVENT_VERSION,
   SCHEDULING_WINDOW_COMPLETED_EVENT_TYPE,
   SCHEDULING_WINDOW_CREATED_EVENT_TYPE,
@@ -101,6 +105,9 @@ export class MaintenanceWindowUseCases {
     @Optional()
     @Inject(SCHEDULING_WORKFLOW_SIGNAL_PORT)
     private readonly workflowSignal?: SchedulingWorkflowSignalPort,
+    @Optional()
+    @Inject(REALTIME_EVENT_PUBLISHER_PORT)
+    private readonly realtime?: PlatformRealtimePublisherPort,
   ) {}
 
   async getById(windowId: string) {
@@ -299,14 +306,16 @@ export class MaintenanceWindowUseCases {
       }),
     );
 
-    return serializeMaintenanceWindow(saved);
+    const result = serializeMaintenanceWindow(saved);
+    await this.emitRealtime('scheduling.window.created', result);
+    return result;
   }
 
   async activate(windowId: string): Promise<void> {
-    await this.unitOfWork.run(async (context) => {
+    const activated = await this.unitOfWork.run(async (context) => {
       const existing = await this.store.findWindowById(windowId, context);
       if (!existing || existing.status !== 'SCHEDULED') {
-        return;
+        return null;
       }
       const currentNow = this.now();
       const updated = activateMaintenanceWindow(existing, currentNow);
@@ -320,7 +329,14 @@ export class MaintenanceWindowUseCases {
         currentNow,
         context,
       );
+      return saved;
     });
+    if (activated) {
+      await this.emitRealtime(
+        'scheduling.window.activated',
+        serializeMaintenanceWindow(activated),
+      );
+    }
   }
 
   async extend(
@@ -427,7 +443,9 @@ export class MaintenanceWindowUseCases {
       }),
     );
 
-    return serializeMaintenanceWindow(saved);
+    const result = serializeMaintenanceWindow(saved);
+    await this.emitRealtime('scheduling.window.extended', result);
+    return result;
   }
 
   async endEarly(
@@ -627,7 +645,47 @@ export class MaintenanceWindowUseCases {
       });
     }
 
-    return serializeMaintenanceWindow(finalWindow);
+    const result = serializeMaintenanceWindow(finalWindow);
+    await this.emitRealtime(
+      targetStatus === 'COMPLETED'
+        ? 'scheduling.window.completed'
+        : 'scheduling.window.cancelled',
+      result,
+    );
+    return result;
+  }
+
+  private async emitRealtime(
+    type: string,
+    window: ReturnType<typeof serializeMaintenanceWindow>,
+  ): Promise<void> {
+    if (!this.realtime) {
+      return;
+    }
+    try {
+      await this.realtime.publish({
+        event_id: this.generateId(),
+        topic: 'maintenance',
+        type,
+        occurred_at: this.now().toISOString(),
+        entity_id: window.window_id,
+        payload: {
+          window_id: window.window_id,
+          status: window.status,
+          scope_type: window.scope_type,
+          scope_ids: window.scope_ids,
+          starts_at_utc: window.starts_at_utc,
+          ends_at_utc: window.ends_at_utc,
+          suppressed_alert_count: window.suppressed_alert_count,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Realtime publish failed for ${type} on ${window.window_id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   private async evaluateInterval(input: {
