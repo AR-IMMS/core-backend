@@ -171,6 +171,16 @@ export class MongoMaintenanceStore implements MaintenanceStorePort {
     if (filter.maintenanceWindowId) {
       query.maintenanceWindowId = filter.maintenanceWindowId;
     }
+    if (filter.updatedFrom || filter.updatedTo) {
+      const range: Record<string, Date> = {};
+      if (filter.updatedFrom) {
+        range.$gte = filter.updatedFrom;
+      }
+      if (filter.updatedTo) {
+        range.$lte = filter.updatedTo;
+      }
+      query.updatedAt = range;
+    }
 
     const docs = await this.model
       .find(query)

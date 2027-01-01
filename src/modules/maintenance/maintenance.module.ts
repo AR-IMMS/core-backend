@@ -35,6 +35,8 @@ import {
 import { MaintenanceTicketLinksAdapter } from './infrastructure/mongodb/maintenance-ticket-links.adapter';
 import { MongoMaintenanceStore } from './infrastructure/mongodb/mongo-maintenance.store';
 import { MaintenanceController } from './presentation/maintenance.controller';
+import { MaintenanceSreReadController } from './presentation/maintenance-sre-read.controller';
+import { MaintenanceSreTokenGuard } from './presentation/maintenance-sre-token.guard';
 
 @Module({
   imports: [
@@ -55,7 +57,11 @@ import { MaintenanceController } from './presentation/maintenance.controller';
       },
     ]),
   ],
-  controllers: [MaintenanceController, MaintenanceWindowsController],
+  controllers: [
+    MaintenanceController,
+    MaintenanceWindowsController,
+    MaintenanceSreReadController,
+  ],
   providers: [
     MongoMaintenanceStore,
     { provide: MAINTENANCE_STORE, useExisting: MongoMaintenanceStore },
@@ -75,6 +81,7 @@ import { MaintenanceController } from './presentation/maintenance.controller';
     { provide: MAINTENANCE_CLOCK, useValue: () => new Date() },
     { provide: MAINTENANCE_ID_GENERATOR, useValue: randomUUID },
     MaintenanceActivityUseCases,
+    MaintenanceSreTokenGuard,
     MaintenanceActivityCommandsAdapter,
     {
       provide: MAINTENANCE_ACTIVITY_COMMANDS_PORT,
