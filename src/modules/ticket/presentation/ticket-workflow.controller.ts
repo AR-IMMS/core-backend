@@ -358,6 +358,7 @@ export class TicketWorkflowController {
   @ApiQuery({ name: 'business_owner_user_id', required: false, type: String })
   @ApiQuery({ name: 'assignee_user_id', required: false, type: String })
   @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'tag', required: false, type: String })
   async list(
     @CurrentHumanPrincipal() actor: TicketActorDto,
     @Query() query: TicketListQueryDto,

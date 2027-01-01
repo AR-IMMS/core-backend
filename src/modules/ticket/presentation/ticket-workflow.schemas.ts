@@ -1,5 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  normalizeTicketTag,
+  ticketTagPattern,
+} from '../application/ticket-collaboration';
 
 const positive = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const uuid = z.uuid();
@@ -93,12 +97,18 @@ export const paginationQuery = {
     .optional(),
   page_size: integerQuery(25).optional(),
 };
+export const ticketTagSchema = z
+  .string()
+  .max(80)
+  .transform(normalizeTicketTag)
+  .pipe(z.string().regex(ticketTagPattern));
 export const listTicketSchema = z.strictObject({
   ...paginationQuery,
   state: z.enum(['NEW', 'OPEN', 'PENDING', 'CLOSED']).optional(),
   priority_id: integerQuery(Number.MAX_SAFE_INTEGER).optional(),
   business_owner_user_id: uuid.optional(),
   assignee_user_id: uuid.optional(),
+  tag: ticketTagSchema.optional(),
   search: z
     .string()
     .trim()

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ZammadTicketApiClient } from './zammad-ticket-api.client';
 import { TicketReadError } from '../application/ticket-read.port';
 import type {
   NewExternalTicket,
@@ -43,18 +44,20 @@ function ticketFieldIs(field: string, value: number): SearchTerm {
 
 export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   readonly #config: ZammadReadConfig;
+  private readonly http: ZammadTicketApiClient;
 
   constructor(
     config: ZammadReadConfig,
     private readonly customerId: number,
   ) {
     this.#config = parseZammadReadConfig(config);
+    this.http = new ZammadTicketApiClient(config);
     if (!id.safeParse(customerId).success)
       throw new Error('Invalid configured Ticket customer');
   }
 
   async create(ticket: NewExternalTicket) {
-    const result = await this.request('tickets', reference, 'POST', {
+    const result = await this.http.request('tickets', reference, 'POST', {
       title: ticket.title,
       group_id: this.#config.expectedGroupId,
       customer_id: this.customerId,
@@ -68,7 +71,7 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   }
 
   async update(ticketId: number, changes: TicketChanges) {
-    const result = await this.request(
+    const result = await this.http.request(
       `tickets/${ticketId}`,
       reference,
       'PUT',
@@ -79,7 +82,7 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   }
 
   async append(ticketId: number, body: string, marker: string) {
-    const result = await this.request(
+    const result = await this.http.request(
       'ticket_articles',
       reference.extend({ ticket_id: id }),
       'POST',
@@ -94,7 +97,7 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   }
 
   async articles(ticketId: number) {
-    const rows = await this.request(
+    const rows = await this.http.request(
       `ticket_articles/by_ticket/${ticketId}`,
       z.array(article).max(2_000),
     );
@@ -110,7 +113,15 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
           createdAt: record.created_at,
           internal: record.internal,
           type: record.type,
-          text: record.content_type === 'text/plain' ? record.body : null,
+          text:
+            record.content_type === 'text/plain'
+              ? record.body
+              : record.subject?.startsWith('AR-IMMS mention ') &&
+                  /^<a data-mention-user-id="[1-9][0-9]*">Mentioned teammate<\/a>\.?$/.test(
+                    record.body ?? '',
+                  )
+                ? 'Mentioned a teammate.'
+                : null,
           subject: record.subject,
           createdBy: record.created_by_id,
         };
@@ -169,7 +180,7 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
 
     // A selector without a text query reads current Zammad records, including
     // Tickets that have not yet reached its search index.
-    const rows = await this.request(
+    const rows = await this.http.request(
       'tickets/search',
       z.array(reference).max(input.limit),
       'POST',
@@ -188,7 +199,7 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   }
 
   async states() {
-    const rows = await this.request('ticket_states', z.array(state));
+    const rows = await this.http.request('ticket_states', z.array(state));
     function resolve(name: string) {
       const matching = rows.filter(
         (row) => row.name === name && row.active && row.next_state_id === null,
@@ -209,7 +220,7 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
   }
 
   async priorities() {
-    const rows = await this.request(
+    const rows = await this.http.request(
       'ticket_priorities',
       z
         .array(
@@ -261,48 +272,5 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
       content_type: 'text/plain',
       internal: true,
     };
-  }
-
-  private async request<T>(
-    path: string,
-    schema: z.ZodType<T>,
-    method = 'GET',
-    body?: object,
-    expectedStatus = method === 'POST' ? 201 : 200,
-  ): Promise<T> {
-    try {
-      const response = await fetch(`${this.#config.baseUrl}/api/v1/${path}`, {
-        method,
-        headers: {
-          Authorization: `Token token=${this.#config.apiToken}`,
-          Accept: 'application/json',
-          ...(body ? { 'Content-Type': 'application/json' } : {}),
-          ...(method === 'PUT' || expectedStatus === 201
-            ? { 'X-Zammad-Suppress-Notifications': 'true' }
-            : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(this.#config.timeoutMs),
-        redirect: 'error',
-      });
-      if (response.status !== expectedStatus) {
-        await response.body?.cancel();
-        throw new TicketReadError('UPSTREAM_UNAVAILABLE');
-      }
-      if (
-        response.headers.get('content-type')?.split(';')[0].trim() !==
-        'application/json'
-      ) {
-        await response.body?.cancel();
-        throw new TicketReadError('INVALID_UPSTREAM_RESPONSE');
-      }
-      const result = schema.safeParse(await response.json());
-      if (!result.success)
-        throw new TicketReadError('INVALID_UPSTREAM_RESPONSE');
-      return result.data;
-    } catch (error) {
-      if (error instanceof TicketReadError) throw error;
-      throw new TicketReadError('UPSTREAM_UNAVAILABLE');
-    }
   }
 }

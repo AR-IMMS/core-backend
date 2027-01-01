@@ -93,10 +93,11 @@ export const enrichedTicketResponse: SchemaObject = {
 };
 const detailWithDescription: SchemaObject = {
   ...enrichedTicketResponse,
-  required: [...(enrichedTicketResponse.required ?? []), 'description'],
+  required: [...(enrichedTicketResponse.required ?? []), 'description', 'tags'],
   properties: {
     ...enrichedTicketResponse.properties,
     description: { type: 'string', nullable: true },
+    tags: { type: 'array', items: { type: 'string' } },
   },
 };
 export function enrichedTicket(

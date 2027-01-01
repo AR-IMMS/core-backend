@@ -61,7 +61,21 @@ Responses share `{"data":…,"meta":{"request_id":"example-request"}}`. Paginati
 - `GET /api/v1/tickets/summary` counts every visible, unarchived Ticket in `all_active`, including closed Tickets. State, assignment and ownership counters use this same scope. `archived` is zero for Technicians and Operators without archive access.
 - `GET /api/v1/tickets/{ticket_id}/timeline` returns completed Core operations newest first. Page using the returned opaque cursor. Core includes the actor, permitted change details and contextual reason. Archived timeline reads require archive access and use the canonical Ticket ID. The timeline starts with the Core receipts available for that Ticket.
 
-Issue #123 allows collaboration to ship separately. Mentions, Tags and Related Tickets remain in that follow-up scope.
+### Ticket collaboration
+
+| Route | Permission | Behavior |
+| --- | --- | --- |
+| GET `/:id/mentions` | `ticket:read` | Returns mapped active teammates and their mention timestamps. |
+| POST `/:id/mentions` | `ticket:work` | Accepts `{"user_id":"<Core IAM UUID>"}`. The recipient must be active, eligible and able to read the Ticket. Successful verification records a `mentioned` inbox event. |
+| GET `/:id/tags` | `ticket:read` | Returns the normalized labels also included in Ticket detail. |
+| PUT `/:id/tags` | `ticket:work` | Replaces up to 20 normalized labels. For example, `{"tags":["api-latency","database"]}`. Use `GET /?tag=api-latency` to filter the workspace. Labels are trimmed and lowercased, with whitespace replaced by hyphens. Tags outside the supported label format are left in Zammad. |
+| GET `/:id/related-tickets` | `ticket:read` | Returns related Tickets in the configured group that the caller can read. |
+| POST `/:id/related-tickets` | `ticket:manage` | Accepts `{"target_ticket_id":42,"link_type":"normal"}`. The link type is from the current Ticket's view and supports `normal`, `parent` and `child`. |
+| DELETE `/:id/related-tickets/:target_ticket_id` | `ticket:manage` | Removes supported link types for the pair and returns the remaining visible links. Both Tickets must be accessible to the caller. |
+
+All collaboration responses use `Cache-Control: no-store`. Writes require `Idempotency-Key`. When Zammad denies use of `From` for a mention, Core uses a generated internal Article supported by Zammad 7.2.2 and verifies the resulting subscription before adding the inbox event. Retries with a matching key do not send duplicate notifications. If a multi-step tag change times out, reuse the same key for readback. If the desired tag set is still unconfirmed, the API returns `409` and the operation needs reconciliation.
+
+Sources: [Zammad mentions](https://docs.zammad.org/en/latest/api/ticket/mentions.html), [Zammad tags](https://docs.zammad.org/en/latest/api/ticket/tags.html), [Zammad Ticket links](https://docs.zammad.org/en/latest/api/ticket/links.html).
 
 ### Mutation retry and error examples
 
@@ -108,4 +122,4 @@ curl -fsS -H "Authorization: Bearer $CORE_TOKEN" \
 
 Both routes require an active, mapped Operator or Technician with `ticket:read`. Core addresses notifications to the Business Owner and Assignee captured by a verified operation and excludes the initiating actor. The feed omits archived, missing and currently inaccessible Tickets. It returns current Ticket number and title plus event kind, time and read state. Article text and Evidence content remain on their protected APIs.
 
-Core create, responsibility changes, information changes, progress, closure, reopening, internal Articles and Evidence finalization produce notifications when committed. Receipts without recipient snapshots are skipped. Core initializes the partial index `ix_ticket_notification_inbox` on `ticket_operation_receipts` and stores read state per Core user in the receipt. Web and Mobile refresh on open and poll in the foreground. Read state follows the same Core account across clients.
+Core create, responsibility changes, information changes, progress, closure, reopening, internal Articles Evidence finalization and mentions produce notifications when committed. Receipts without recipient snapshots are skipped. Core initializes the partial index `ix_ticket_notification_inbox` on `ticket_operation_receipts` and stores read state per Core user in the receipt. Web and Mobile refresh on open and poll in the foreground. Read state follows the same Core account across clients.

@@ -37,6 +37,8 @@ import type {
 } from './ticket-upstream.port';
 import type { TicketWorkflowLinksPort } from './ticket-workflow-links.port';
 import type { IdentityMappingDirectory } from './identity-mapping-read.port';
+import type { TicketCollaborationPort } from './ticket-collaboration.port';
+import { ticketTags } from './ticket-collaboration';
 
 export interface TicketActorOperation {
   readonly actor: string;
@@ -62,6 +64,7 @@ export interface TicketListInput {
   readonly business_owner_user_id?: string;
   readonly assignee_user_id?: string;
   readonly search?: string;
+  readonly tag?: string;
 }
 
 const emptyLinks: TicketLinks = {
@@ -94,6 +97,7 @@ export class TicketWorkflow {
       assetBatch: AssetTopologyBatchQueries;
       racks: AssetTopologyRackQueries;
     },
+    private readonly collaboration?: Pick<TicketCollaborationPort, 'tags'>,
   ) {}
 
   private async profiles(ids: readonly string[]) {
@@ -246,13 +250,18 @@ export class TicketWorkflow {
 
   async detail(actor: string, id: number) {
     const { ticket } = await this.resource(actor, id);
-    const [[model], articles] = await Promise.all([
+    const [[model], articles, tags] = await Promise.all([
       this.readModels(actor, [ticket]),
       this.upstream.articles(id),
+      this.collaboration?.tags(id) ?? [],
     ]);
     await this.resource(actor, id);
     const initial = this.initialArticle(articles);
-    return { ...model, description: initial?.text ?? null };
+    return {
+      ...model,
+      description: initial?.text ?? null,
+      tags: ticketTags(tags),
+    };
   }
 
   private initialArticle(articles: readonly TicketArticle[]) {
@@ -665,6 +674,14 @@ export class TicketWorkflow {
             ))
         )
           continue;
+        if (input.tag) {
+          if (!this.collaboration)
+            throw new TicketOperationError('UNAVAILABLE');
+          if (
+            !ticketTags(await this.collaboration.tags(id)).includes(input.tag)
+          )
+            continue;
+        }
         if (tickets.length === input.page_size)
           return {
             tickets,
@@ -792,9 +809,13 @@ export class TicketWorkflow {
             ? 'status_changed'
             : receipt.action === 'created_from_reviewed_draft'
               ? 'created'
-              : receipt.action === 'information_changed'
+              : ['information_changed', 'tags_changed'].includes(receipt.action)
                 ? 'updated'
-                : receipt.action === 'maintenance_linked'
+                : [
+                      'maintenance_linked',
+                      'related_ticket_added',
+                      'related_ticket_removed',
+                    ].includes(receipt.action)
                   ? 'links_changed'
                   : receipt.action;
         return {
@@ -833,9 +854,9 @@ export class TicketWorkflow {
               ];
             }
             // Current permissions allow the change marker. Historical cross-module IDs remain private.
-            if (linkVisibility[field] === true)
+            if (field === 'related_ticket_id' || linkVisibility[field] === true)
               return [{ field, from: null, to: null }];
-            return ['title', 'priority_id', 'archived'].includes(field)
+            return ['title', 'priority_id', 'archived', 'tags'].includes(field)
               ? [{ field, from: before ?? null, to: after ?? null }]
               : [];
           }),

@@ -44,6 +44,7 @@ export interface TicketEvidenceRecord {
 export interface JournalResult {
   readonly ticketId: number;
   readonly articleId?: number;
+  readonly mentionId?: number;
   readonly links?: TicketLinks;
   readonly archive?: TicketArchiveRecord;
   readonly evidence?: TicketEvidenceRecord;
@@ -78,7 +79,10 @@ export const ticketTimelineActions = [
   'progressed',
   'responsibilities_changed',
   'information_changed',
+  'tags_changed',
   'links_changed',
+  'related_ticket_added',
+  'related_ticket_removed',
   'maintenance_linked',
   'closed',
   'reopened',

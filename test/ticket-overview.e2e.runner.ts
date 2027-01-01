@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import type { NextFunction, Request, Response } from 'express';
 import { createConnection, STATES } from 'mongoose';
@@ -16,6 +17,11 @@ import { HumanPermissionGuard } from '@modules/iam/presentation/human-permission
 import { CoreZodValidationPipe } from '@platform/http/validation/zod-validation.pipe';
 import { MongoUnitOfWork } from '@platform/events/infrastructure/mongodb/mongo-unit-of-work';
 import { GetAuthorizedTicket } from '../src/modules/ticket/application/get-authorized-ticket';
+import { TicketCollaboration } from '../src/modules/ticket/application/ticket-collaboration';
+import { TicketNotifications } from '../src/modules/ticket/application/ticket-notifications';
+import { ZammadTicketCollaborationAdapter } from '../src/modules/ticket/infrastructure/zammad-ticket-collaboration.adapter';
+import { TicketCollaborationController } from '../src/modules/ticket/presentation/ticket-collaboration.controller';
+import { TicketNotificationsController } from '../src/modules/ticket/presentation/ticket-notifications.controller';
 import { TicketEvidence } from '../src/modules/ticket/application/ticket-evidence';
 import { TicketJournal } from '../src/modules/ticket/application/ticket-journal';
 import { TicketWorkflow } from '../src/modules/ticket/application/ticket-workflow';
@@ -86,7 +92,40 @@ records.push({
   state_id: 2,
   pending_time: null,
 });
+records.push({
+  ...records[1],
+  id: 9,
+  number: '42005',
+  group_id: 9,
+  title: 'Out of scope',
+});
 const notes = [initial];
+const links = [{ source: 9, target: 7, type: 'normal' }];
+const tags = new Map<number, string[]>();
+const mentions: {
+  id: number;
+  user_id: number;
+  mentionable_type: string;
+  mentionable_id: number;
+  created_at: string;
+}[] = [];
+const upstreamWrites = { mentionHeaders: 0, tag: 0, link: 0 };
+
+function subscribe(userId: number, ticketId: number) {
+  if (
+    !mentions.some(
+      (row) => row.user_id === userId && row.mentionable_id === ticketId,
+    )
+  ) {
+    mentions.push({
+      id: mentions.length + 1,
+      user_id: userId,
+      mentionable_type: 'Ticket',
+      mentionable_id: ticketId,
+      created_at: now,
+    });
+  }
+}
 const token = randomUUID();
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
@@ -95,7 +134,10 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString()) as unknown;
 }
 async function fakeZammad(req: IncomingMessage): Promise<[number, unknown]> {
-  const route = req.url;
+  const { pathname: route, searchParams } = new URL(
+    req.url ?? '/',
+    'http://localhost',
+  );
   if (req.headers.authorization !== 'Token token=' + token)
     return [401, { error: 'unauthorized' }];
   if (route === '/api/v1/ticket_states') {
@@ -121,9 +163,108 @@ async function fakeZammad(req: IncomingMessage): Promise<[number, unknown]> {
       records.filter(({ id }) => id > after).map(({ id }) => ({ id })),
     ];
   }
+  if (route === '/api/v1/mentions') {
+    if (req.method === 'GET')
+      return [
+        200,
+        {
+          mentions: mentions.filter(
+            (row) =>
+              row.mentionable_id === Number(searchParams.get('mentionable_id')),
+          ),
+        },
+      ];
+    const data = (await readBody(req)) as { mentionable_id: number };
+    upstreamWrites.mentionHeaders++;
+    const id = Number(req.headers.from);
+    if (id === 5)
+      return [403, { error: 'No impersonation permission', echo: token }];
+    subscribe(id, data.mentionable_id);
+    return [201, true];
+  }
+  if (route === '/api/v1/tags')
+    return [200, { tags: tags.get(Number(searchParams.get('o_id'))) ?? [] }];
+  if (route === '/api/v1/tags/add' || route === '/api/v1/tags/remove') {
+    const { o_id, item } = (await readBody(req)) as {
+      o_id: number;
+      item: string;
+    };
+    upstreamWrites.tag++;
+    const current = tags.get(o_id) ?? [];
+    if (req.method === 'DELETE')
+      tags.set(
+        o_id,
+        current.filter((tag) => tag !== item),
+      );
+    else tags.set(o_id, [...new Set([...current, item])]);
+    return [req.method === 'DELETE' ? 200 : 201, true];
+  }
+  if (route === '/api/v1/links') {
+    const id = Number(searchParams.get('link_object_value'));
+    return [
+      200,
+      {
+        links: links
+          .filter(({ source, target }) => id === source || id === target)
+          .map(({ source, target, type }) => ({
+            link_object: 'Ticket',
+            link_object_value: id === source ? target : source,
+            link_type:
+              id === target || type === 'normal'
+                ? type
+                : type === 'parent'
+                  ? 'child'
+                  : 'parent',
+          })),
+        assets: { private: token },
+      },
+    ];
+  }
+  if (route === '/api/v1/links/add') {
+    const { link_object_source_number, link_object_target_value, link_type } =
+      (await readBody(req)) as {
+        link_object_source_number: string;
+        link_object_target_value: number;
+        link_type: string;
+      };
+    const source = records.find(
+      (ticket) => ticket.number === link_object_source_number,
+    )?.id;
+    if (!source) return [422, { error: 'Unknown ticket' }];
+    upstreamWrites.link++;
+    links.push({ source, target: link_object_target_value, type: link_type });
+    return [
+      201,
+      { link_object_source_value: source, link_object_target_value },
+    ];
+  }
+  if (route === '/api/v1/links/remove') {
+    const { link_object_source_value, link_object_target_value, link_type } =
+      (await readBody(req)) as {
+        link_object_source_value: number;
+        link_object_target_value: number;
+        link_type: string;
+      };
+    upstreamWrites.link++;
+    const index = links.findIndex(
+      (link) =>
+        link.source === link_object_source_value &&
+        link.target === link_object_target_value &&
+        link.type === link_type,
+    );
+    if (index >= 0) links.splice(index, 1);
+    return [201, []];
+  }
   if (route === '/api/v1/ticket_articles/by_ticket/7') return [200, notes];
   if (route === '/api/v1/ticket_articles' && req.method === 'POST') {
-    const data = (await readBody(req)) as { body: string; subject: string };
+    const data = (await readBody(req)) as {
+      body: string;
+      subject: string;
+      content_type?: string;
+    };
+    const mention = /data-mention-user-id="([1-9][0-9]*)"/.exec(data.body);
+    if (data.content_type === 'text/html' && mention)
+      subscribe(Number(mention[1]), 7);
     const note = { ...initial, ...data, id: notes.length + 1 };
     notes.push(note);
     return [201, note];
@@ -225,37 +366,62 @@ void describe('Ticket overview and activity through HTTP, Zammad transport and M
         scope,
         store,
       );
+      const identityDirectory = {
+        getIdentity: (id: string) => Promise.resolve(profiles.get(id) ?? null),
+        listActiveByRoles: () => Promise.resolve([]),
+        getIdentities: (ids: readonly string[]) =>
+          Promise.resolve(ids.flatMap((id) => profiles.get(id) ?? [])),
+      };
+      const journal = new TicketJournal(
+        store,
+        new MongoUnitOfWork(connection),
+        { append: () => Promise.resolve() },
+      );
+      const collaborationUpstream = new ZammadTicketCollaborationAdapter(
+        upstreamConfig,
+      );
+      const collaboration = new TicketCollaboration(
+        auth,
+        iam,
+        identityDirectory,
+        collaborationUpstream,
+        upstream,
+        journal,
+        scope,
+      );
       const workflow = new TicketWorkflow(
         auth,
         iam,
         upstream,
         reader,
-        new TicketJournal(store, new MongoUnitOfWork(connection), {
-          append: () => Promise.resolve(),
-        }),
+        journal,
         store,
         { getAsset: () => Promise.resolve(null) },
         scope,
         6,
         undefined,
         {
-          identities: {
-            getIdentity: (id) => Promise.resolve(profiles.get(id) ?? null),
-            listActiveByRoles: () => Promise.resolve([]),
-            getIdentities: (ids) =>
-              Promise.resolve(ids.flatMap((id) => profiles.get(id) ?? [])),
-          },
+          identities: identityDirectory,
           candidates: { listCandidates: () => Promise.resolve([]) },
         },
+        undefined,
+        collaborationUpstream,
       );
       const module = await Test.createTestingModule({
         controllers: [
           TicketExtrasController,
           TicketController,
           TicketWorkflowController,
+          TicketCollaborationController,
+          TicketNotificationsController,
         ],
         providers: [
           { provide: TicketWorkflow, useValue: workflow },
+          { provide: TicketCollaboration, useValue: collaboration },
+          {
+            provide: TicketNotifications,
+            useValue: new TicketNotifications(auth, store, scope),
+          },
           { provide: TicketEvidence, useValue: {} },
         ],
       }).compile();
@@ -281,6 +447,13 @@ void describe('Ticket overview and activity through HTTP, Zammad transport and M
         next();
       });
       await app.init();
+      const swagger = SwaggerModule.createDocument(
+        app,
+        new DocumentBuilder().build(),
+      );
+      for (const route of ['mentions', 'tags', 'related-tickets']) {
+        assert.ok(swagger.paths['/api/v1/tickets/{ticket_id}/' + route]?.get);
+      }
     },
     { timeout: 30_000 },
   );
@@ -378,6 +551,159 @@ void describe('Ticket overview and activity through HTTP, Zammad transport and M
             ],
           });
         });
+      const mentionPath = path + '/mentions';
+      const mentionKey = randomUUID();
+      await api
+        .post(mentionPath)
+        .set('Authorization', authHeader(owner))
+        .set('Idempotency-Key', mentionKey)
+        .send({ user_id: outsider })
+        .expect(403);
+      await api
+        .post(mentionPath)
+        .set('Authorization', authHeader(owner))
+        .set('Idempotency-Key', randomUUID())
+        .send({ user_id: randomUUID() })
+        .expect(400);
+      const mentionWrite = () =>
+        api
+          .post(mentionPath)
+          .set('Authorization', authHeader(owner))
+          .set('Idempotency-Key', followupKey)
+          .send({ user_id: technician });
+      const followupKey = randomUUID();
+      const mentioned = await mentionWrite()
+        .expect(201)
+        .expect('Cache-Control', 'no-store');
+      await mentionWrite().expect(201, mentioned.body as object);
+      const receipt = mentioned.body as { mention_id: number };
+      assert.equal(receipt.mention_id, 1);
+      assert.equal(upstreamWrites.mentionHeaders, 1);
+      assert.equal(notes.length, 3);
+      await api
+        .get(mentionPath)
+        .set('Authorization', authHeader(technician))
+        .expect(200)
+        .expect(({ body }) => {
+          assert.partialDeepStrictEqual(body, {
+            mentions: [{ mention_id: 1, user: { user_id: technician } }],
+          });
+        });
+      await api
+        .get('/api/v1/ticket-notifications')
+        .set('Authorization', authHeader(technician))
+        .expect(200)
+        .expect(({ body }) => {
+          assert.partialDeepStrictEqual(body, {
+            unread_count: 1,
+            items: [{ kind: 'mentioned', ticket_id: 7 }],
+          });
+        });
+      await api
+        .get('/api/v1/ticket-notifications')
+        .set('Authorization', authHeader(outsider))
+        .expect(200, { items: [], unread_count: 0 });
+      await api
+        .post(mentionPath)
+        .set('Authorization', authHeader(technician))
+        .set('Idempotency-Key', randomUUID())
+        .send({ user_id: owner })
+        .expect(201);
+      assert.equal(notes.length, 3);
+      assert.equal(upstreamWrites.mentionHeaders, 2);
+
+      const tagKey = randomUUID();
+      for (let i = 0; i < 2; i++) {
+        await api
+          .put(path + '/tags')
+          .set('Authorization', authHeader(technician))
+          .set('Idempotency-Key', tagKey)
+          .send({ tags: [' API Latency ', 'database'] })
+          .expect(200, { tags: ['api-latency', 'database'] });
+      }
+      assert.equal(upstreamWrites.tag, 2);
+      await api
+        .put(path + '/tags')
+        .set('Authorization', authHeader(technician))
+        .set('Idempotency-Key', randomUUID())
+        .send({ tags: ['API Latency', 'api-latency'] })
+        .expect(400);
+      await api
+        .get(path)
+        .set('Authorization', authHeader(owner))
+        .expect(200)
+        .expect(({ body }) => {
+          assert.partialDeepStrictEqual(body, {
+            tags: ['api-latency', 'database'],
+          });
+        });
+      await api
+        .get(root)
+        .query({ tag: 'API Latency' })
+        .set('Authorization', authHeader(owner))
+        .expect(200)
+        .expect(({ body }) => {
+          assert.partialDeepStrictEqual(body, { items: [{ ticket_id: 7 }] });
+        });
+      await api
+        .put(path + '/tags')
+        .set('Authorization', authHeader(owner))
+        .set('Idempotency-Key', randomUUID())
+        .send({ tags: ['database'] })
+        .expect(200, { tags: ['database'] });
+      assert.equal(upstreamWrites.tag, 3);
+      await api
+        .get(path + '/tags')
+        .set('Authorization', authHeader(outsider))
+        .expect(404);
+
+      const relatedPath = path + '/related-tickets';
+      await api
+        .post(relatedPath)
+        .set('Authorization', authHeader(technician))
+        .set('Idempotency-Key', randomUUID())
+        .send({ target_ticket_id: 8 })
+        .expect(403);
+      await api
+        .post(relatedPath)
+        .set('Authorization', authHeader(owner))
+        .set('Idempotency-Key', randomUUID())
+        .send({ target_ticket_id: 9 })
+        .expect(404);
+      assert.equal(upstreamWrites.link, 0);
+      const linkKey = randomUUID();
+      for (let i = 0; i < 2; i++) {
+        await api
+          .post(relatedPath)
+          .set('Authorization', authHeader(owner))
+          .set('Idempotency-Key', linkKey)
+          .send({ target_ticket_id: 8, link_type: 'parent' })
+          .expect(201, {
+            related_tickets: [
+              {
+                ticket_id: 8,
+                number: '42004',
+                title: 'Other visible Ticket',
+                state: 'OPEN',
+                link_type: 'parent',
+              },
+            ],
+          });
+      }
+      await api
+        .get(relatedPath)
+        .set('Authorization', authHeader(technician))
+        .expect(200, { related_tickets: [] });
+      const deleteKey = randomUUID();
+      for (let i = 0; i < 2; i++) {
+        await api
+          .delete(relatedPath + '/8')
+          .set('Authorization', authHeader(owner))
+          .set('Idempotency-Key', deleteKey)
+          .expect(200, { related_tickets: [] });
+      }
+      assert.equal(upstreamWrites.link, 2);
+
       await api
         .post(path + '/close')
         .set('Authorization', authHeader(technician))

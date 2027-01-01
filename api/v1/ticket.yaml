@@ -42,11 +42,15 @@ paths:
                     - type: object
                       required:
                       - description
+                      - tags
                       properties:
                         description:
                           type:
                           - string
                           - 'null'
+                        tags:
+                          type: array
+                          items: { type: string }
                   meta:
                     type: object
                     properties:
@@ -267,6 +271,13 @@ paths:
             format: uuid
             pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
             type: string
+        - name: tag
+          in: query
+          required: false
+          description: Exact normalized Ticket label, for example api-latency.
+          schema:
+            type: string
+            maxLength: 80
         - name: search
           required: false
           in: query
@@ -1643,11 +1654,11 @@ paths:
                       $ref: "#/components/schemas/TicketPriorityMetadata"
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": &a1
+        "400": &path_a1
           $ref: ../baseline.yaml#/components/responses/Problem
-        "401": *a1
-        "403": *a1
-        "503": *a1
+        "401": *path_a1
+        "403": *path_a1
+        "503": *path_a1
   /api/v1/tickets/eligible-users:
     get:
       operationId: TicketExtrasController_eligibleUsers
@@ -1711,10 +1722,10 @@ paths:
                     $ref: ../baseline.yaml#/components/schemas/Meta
                   pagination:
                     $ref: ../baseline.yaml#/components/schemas/CursorPagination
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "503": *path_a1
   /api/v1/tickets/archived:
     get:
       operationId: TicketExtrasController_archived
@@ -1731,7 +1742,7 @@ paths:
           required: false
           schema:
             type: string
-        - &a5
+        - &path_a5
           name: page_size
           in: query
           required: false
@@ -1760,10 +1771,10 @@ paths:
                     $ref: ../baseline.yaml#/components/schemas/Meta
                   pagination:
                     $ref: ../baseline.yaml#/components/schemas/CursorPagination
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "503": *path_a1
   /api/v1/tickets/{ticket_id}/archive:
     post:
       operationId: TicketExtrasController_archive
@@ -1775,14 +1786,14 @@ paths:
       x-required-permissions:
         - ticket:manage
       parameters:
-        - &a2
+        - &path_a2
           name: ticket_id
           in: path
           required: true
           schema:
             type: string
             pattern: ^[1-9][0-9]{0,15}$
-        - &a3
+        - &path_a3
           name: Idempotency-Key
           in: header
           required: true
@@ -1793,7 +1804,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: &a4
+            schema: &path_a4
               type: object
               additionalProperties: false
               required:
@@ -1819,12 +1830,12 @@ paths:
                     $ref: "#/components/schemas/TicketArchiveRecord"
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "409": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "409": *path_a1
+        "503": *path_a1
   /api/v1/tickets/{ticket_id}/restore:
     post:
       operationId: TicketExtrasController_restore
@@ -1836,13 +1847,13 @@ paths:
       x-required-permissions:
         - ticket:manage
       parameters:
-        - *a2
-        - *a3
+        - *path_a2
+        - *path_a3
       requestBody:
         required: true
         content:
           application/json:
-            schema: *a4
+            schema: *path_a4
       responses:
         "200":
           description: Success
@@ -1859,12 +1870,12 @@ paths:
                     $ref: "#/components/schemas/TicketArchiveRecord"
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "409": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "409": *path_a1
+        "503": *path_a1
   /api/v1/tickets/{ticket_id}/evidence:
     get:
       operationId: TicketExtrasController_list
@@ -1876,14 +1887,14 @@ paths:
       x-required-permissions:
         - ticket:read
       parameters:
-        - *a2
+        - *path_a2
         - name: cursor
           in: query
           required: false
-          schema: &a6
+          schema: &path_a6
             type: string
             format: uuid
-        - *a5
+        - *path_a5
       responses:
         "200":
           description: Success
@@ -1917,11 +1928,11 @@ paths:
                         format: uuid
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "503": *path_a1
   /api/v1/tickets/{ticket_id}/evidence/uploads:
     post:
       operationId: TicketExtrasController_authorizeUpload
@@ -1933,7 +1944,7 @@ paths:
       x-required-permissions:
         - ticket:work
       parameters:
-        - *a2
+        - *path_a2
       requestBody:
         required: true
         content:
@@ -1980,8 +1991,8 @@ paths:
                       - grant
                       - expires_at
                     properties:
-                      upload_id: *a6
-                      grant: &a7
+                      upload_id: *path_a6
+                      grant: &path_a7
                         type: string
                         maxLength: 2048
                       expires_at:
@@ -1989,11 +2000,11 @@ paths:
                         format: date-time
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "503": *path_a1
     put:
       operationId: TicketExtrasController_upload
       summary: Upload immutable private staging bytes
@@ -2004,11 +2015,11 @@ paths:
       x-required-permissions:
         - ticket:work
       parameters:
-        - *a2
+        - *path_a2
         - name: X-Evidence-Grant
           in: header
           required: true
-          schema: *a7
+          schema: *path_a7
       requestBody:
         required: true
         content:
@@ -2034,17 +2045,17 @@ paths:
                     required:
                       - upload_id
                     properties:
-                      upload_id: *a6
+                      upload_id: *path_a6
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "409": *a1
-        "413": *a1
-        "415": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "409": *path_a1
+        "413": *path_a1
+        "415": *path_a1
+        "503": *path_a1
   /api/v1/tickets/{ticket_id}/evidence/finalize:
     post:
       operationId: TicketExtrasController_finalize
@@ -2056,8 +2067,8 @@ paths:
       x-required-permissions:
         - ticket:work
       parameters:
-        - *a2
-        - *a3
+        - *path_a2
+        - *path_a3
       requestBody:
         required: true
         content:
@@ -2068,7 +2079,7 @@ paths:
               required:
                 - grant
               properties:
-                grant: *a7
+                grant: *path_a7
       responses:
         "201":
           description: Success
@@ -2085,14 +2096,14 @@ paths:
                     $ref: "#/components/schemas/TicketEvidence"
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "409": *a1
-        "413": *a1
-        "415": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "409": *path_a1
+        "413": *path_a1
+        "415": *path_a1
+        "503": *path_a1
   /api/v1/tickets/{ticket_id}/evidence/{evidence_id}/access:
     post:
       operationId: TicketExtrasController_authorizeRead
@@ -2104,12 +2115,12 @@ paths:
       x-required-permissions:
         - ticket:read
       parameters:
-        - *a2
-        - &a8
+        - *path_a2
+        - &path_a8
           name: evidence_id
           in: path
           required: true
-          schema: *a6
+          schema: *path_a6
       requestBody:
         required: true
         content:
@@ -2141,11 +2152,11 @@ paths:
                     $ref: "#/components/schemas/TicketEvidenceGrant"
                   meta:
                     $ref: ../baseline.yaml#/components/schemas/Meta
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "503": *path_a1
   /api/v1/tickets/{ticket_id}/evidence/{evidence_id}/content:
     post:
       operationId: TicketExtrasController_content
@@ -2157,8 +2168,8 @@ paths:
       x-required-permissions:
         - ticket:read
       parameters:
-        - *a2
-        - *a8
+        - *path_a2
+        - *path_a8
       requestBody:
         required: true
         content:
@@ -2169,7 +2180,7 @@ paths:
               required:
                 - grant
               properties:
-                grant: *a7
+                grant: *path_a7
       responses:
         "200":
           description: Private bytes, no-store and nosniff. PDF is attachment-only.
@@ -2190,11 +2201,11 @@ paths:
               schema:
                 type: string
                 format: binary
-        "400": *a1
-        "401": *a1
-        "403": *a1
-        "404": *a1
-        "503": *a1
+        "400": *path_a1
+        "401": *path_a1
+        "403": *path_a1
+        "404": *path_a1
+        "503": *path_a1
   /api/v1/ticket-notifications:
     get:
       operationId: TicketNotificationsController_list
@@ -2313,7 +2324,7 @@ paths:
                     required:
                     - request_id
                     properties:
-                      request_id: &id001
+                      request_id: &path_id001
                         type: string
         '400':
           description: Invalid request or cursor.
@@ -2394,7 +2405,7 @@ paths:
                     required:
                     - request_id
                     properties:
-                      request_id: *id001
+                      request_id: *path_id001
                   pagination:
                     type: object
                     required:
@@ -2439,8 +2450,723 @@ paths:
             application/problem+json:
               schema:
                 $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+  /api/v1/tickets/{ticket_id}/mentions:
+    get:
+      operationId: TicketCollaborationController_mentions
+      summary: Read Ticket mentions
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:read
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      responses:
+        '200':
+          description: Read Ticket mentions
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TicketMentions'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id:
+                        type: string
+        '400':
+          description: Invalid request or reference.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+    post:
+      operationId: TicketCollaborationController_mention
+      summary: Mention an eligible teammate
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:work
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{16,128}$
+      responses:
+        '201':
+          description: Mention an eligible teammate
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TicketMentionReceipt'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id:
+                        type: string
+        '400':
+          description: Invalid request or reference.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '409':
+          description: Conflict or unresolved outcome. Reuse the same operation key.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - user_id
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+              additionalProperties: false
+  /api/v1/tickets/{ticket_id}/tags:
+    get:
+      operationId: TicketCollaborationController_tags
+      summary: Read normalized Ticket tags
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:read
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      responses:
+        '200':
+          description: Read normalized Ticket tags
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TicketTags'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id:
+                        type: string
+        '400':
+          description: Invalid request or reference.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+    put:
+      operationId: TicketCollaborationController_setTags
+      summary: Replace normalized Ticket tags
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:work
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{16,128}$
+      responses:
+        '200':
+          description: Replace normalized Ticket tags
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TicketTags'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id:
+                        type: string
+        '400':
+          description: Invalid request or reference.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '409':
+          description: Conflict or unresolved outcome. Reuse the same operation key.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - tags
+              properties:
+                tags:
+                  type: array
+                  items:
+                    type: string
+                    maxLength: 80
+                  maxItems: 20
+              additionalProperties: false
+  /api/v1/tickets/{ticket_id}/related-tickets:
+    get:
+      operationId: TicketCollaborationController_related
+      summary: Read related Tickets visible to the caller
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:read
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      responses:
+        '200':
+          description: Read related Tickets visible to the caller
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RelatedTickets'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id:
+                        type: string
+        '400':
+          description: Invalid request or reference.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+    post:
+      operationId: TicketCollaborationController_addRelated
+      summary: Link a visible related Ticket
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:manage
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{16,128}$
+      responses:
+        '201':
+          description: Link a visible related Ticket
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RelatedTickets'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id:
+                        type: string
+        '400':
+          description: Invalid request or reference.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '409':
+          description: Conflict or unresolved outcome. Reuse the same operation key.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - target_ticket_id
+              additionalProperties: false
+              properties:
+                target_ticket_id:
+                  type: integer
+                  minimum: 1
+                link_type:
+                  type: string
+                  enum:
+                  - normal
+                  - parent
+                  - child
+                  default: normal
+  /api/v1/tickets/{ticket_id}/related-tickets/{target_ticket_id}:
+    delete:
+      operationId: TicketCollaborationController_removeRelated
+      summary: Remove links to a visible related Ticket
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:manage
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      - name: target_ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{16,128}$
+      responses:
+        '200':
+          description: Remove links to a visible related Ticket
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RelatedTickets'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id:
+                        type: string
+        '400':
+          description: Invalid request or reference.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '409':
+          description: Conflict or unresolved outcome. Reuse the same operation key.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
 components:
   schemas:
+    TicketMentions:
+      type: object
+      required:
+      - mentions
+      properties:
+        mentions:
+          type: array
+          items:
+            type: object
+            required:
+            - mention_id
+            - user
+            - created_at
+            properties:
+              mention_id:
+                type: integer
+                minimum: 1
+              user:
+                type: object
+                required:
+                - user_id
+                - display_name
+                - username
+                - role
+                properties:
+                  user_id:
+                    type: string
+                    format: uuid
+                  display_name:
+                    type: string
+                  username:
+                    type: string
+                  role:
+                    type: string
+                    enum:
+                    - OPERATOR
+                    - TECHNICIAN
+              created_at:
+                type: string
+                format: date-time
+    TicketMentionReceipt:
+      type: object
+      required:
+      - ticket_id
+      - mention_id
+      - user_id
+      properties:
+        ticket_id:
+          type: integer
+          minimum: 1
+        mention_id:
+          type: integer
+          minimum: 1
+        user_id:
+          type: string
+          format: uuid
+    TicketTags:
+      type: object
+      required:
+      - tags
+      properties:
+        tags:
+          type: array
+          items:
+            type: string
+    RelatedTickets:
+      type: object
+      required:
+      - related_tickets
+      properties:
+        related_tickets:
+          type: array
+          items:
+            type: object
+            required:
+            - ticket_id
+            - number
+            - title
+            - state
+            - link_type
+            properties:
+              ticket_id:
+                type: integer
+                minimum: 1
+              number:
+                type: string
+              title:
+                type: string
+              state:
+                type:
+                - string
+                - 'null'
+                enum:
+                - NEW
+                - OPEN
+                - PENDING
+                - CLOSED
+                - null
+              link_type:
+                type: string
+                enum:
+                - normal
+                - parent
+                - child
     TicketIdentity:
       type:
       - object
@@ -2688,7 +3414,7 @@ components:
         id: { type: string, format: uuid }
         kind:
           type: string
-          enum: [created, responsibilities_changed, information_changed, progressed, closed, reopened, article_added, evidence_added]
+          enum: [created, responsibilities_changed, information_changed, progressed, closed, reopened, article_added, evidence_added, mentioned]
         ticket_id: { type: integer, minimum: 1 }
         ticket_number: { type: string }
         ticket_title: { type: string }
