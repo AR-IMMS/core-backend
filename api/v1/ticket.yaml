@@ -2790,8 +2790,11 @@ paths:
                   type: array
                   items:
                     type: string
-                    maxLength: 80
+                    minLength: 1
+                    maxLength: 40
+                    pattern: '^[a-z0-9][a-z0-9_.-]{0,39}$'
                   maxItems: 20
+                  uniqueItems: true
               additionalProperties: false
   /api/v1/tickets/{ticket_id}/related-tickets:
     get:

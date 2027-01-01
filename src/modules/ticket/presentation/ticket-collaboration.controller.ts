@@ -21,7 +21,10 @@ import {
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { CurrentHumanPrincipal } from '@modules/iam';
-import { TicketCollaboration } from '../application/ticket-collaboration';
+import {
+  TicketCollaboration,
+  ticketTagPattern,
+} from '../application/ticket-collaboration';
 import { relatedTicketTypes } from '../application/ticket-collaboration.port';
 import {
   EmptyTicketQueryDto,
@@ -166,10 +169,14 @@ export class TicketCollaborationController {
   @Header('Cache-Control', 'no-store')
   @ticketOperation({
     summary: 'Replace normalized Ticket tags',
+    description:
+      'Inputs are trimmed, lowercased, whitespace-hyphenated, and must be unique after normalization.',
     permission: 'ticket:work',
     resource: true,
     data: tags,
-    body: z.strictObject({ tags: z.array(z.string().max(80)).max(20) }),
+    body: z.strictObject({
+      tags: z.array(z.string().min(1).max(40).regex(ticketTagPattern)).max(20),
+    }),
   })
   setTags(
     @CurrentHumanPrincipal() actor: TicketActorDto,
