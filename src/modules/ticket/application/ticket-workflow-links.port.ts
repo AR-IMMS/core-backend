@@ -1,5 +1,11 @@
+import type { IncidentTicketLinksPort } from '@modules/incidents';
+import type { MaintenanceTicketLinksPort } from '@modules/maintenance';
+
 /** Owning modules must prove actor access and eligibility through public contracts. */
-export interface TicketWorkflowLinksPort {
+export interface TicketWorkflowLinksPort
+  extends
+    Pick<IncidentTicketLinksPort, 'linkedIncidentSummary'>,
+    Pick<MaintenanceTicketLinksPort, 'maintenanceActivitySummary'> {
   confirmedIncident(actor: string, incidentId: string): Promise<boolean>;
   /** Keeps historical incident links visible after VERIFYING/RESOLVED/CLOSED. */
   linkedIncidentVisible?(actor: string, incidentId: string): Promise<boolean>;

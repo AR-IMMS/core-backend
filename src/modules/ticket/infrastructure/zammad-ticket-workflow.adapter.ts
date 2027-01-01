@@ -143,13 +143,28 @@ export class ZammadTicketWorkflowAdapter implements TicketUpstreamPort {
       });
     }
     if (input.search) {
-      if (!/^[\p{L}\p{N} ]{1,80}$/u.test(input.search))
+      if (
+        input.search.length > 80 ||
+        !/^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} #_.-]+$/u.test(input.search)
+      )
         throw new TicketReadError('INVALID_UPSTREAM_RESPONSE');
-      conditions.push({
+      const title: SearchTerm = {
         name: 'ticket.title',
         operator: 'contains',
         value: input.search,
-      });
+      };
+      const number = input.search.replace(/^#/, '');
+      conditions.push(
+        /^\d+$/.test(number)
+          ? {
+              operator: 'OR',
+              conditions: [
+                title,
+                { name: 'ticket.number', operator: 'contains', value: number },
+              ],
+            }
+          : title,
+      );
     }
 
     // A selector without a text query reads current Zammad records, including

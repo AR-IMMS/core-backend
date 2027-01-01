@@ -15,6 +15,7 @@ export interface ExternalTicket {
   readonly customerId: number;
   readonly stateId: number;
   readonly priorityId: number;
+  readonly createdBy?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly pendingUntil?: string;

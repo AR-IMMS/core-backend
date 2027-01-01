@@ -37,32 +37,16 @@ paths:
                   - meta
                 properties:
                   data:
-                    type: object
-                    required:
-                      - ticket_id
-                      - number
-                      - title
-                      - state_id
-                      - priority_id
-                      - created_at
-                      - updated_at
-                    properties:
-                      ticket_id:
-                        type: integer
-                      number:
-                        type: string
-                      title:
-                        type: string
-                      state_id:
-                        type: integer
-                      priority_id:
-                        type: integer
-                      created_at:
-                        type: string
-                        format: date-time
-                      updated_at:
-                        type: string
-                        format: date-time
+                    allOf:
+                    - $ref: '#/components/schemas/EnrichedTicket'
+                    - type: object
+                      required:
+                      - description
+                      properties:
+                        description:
+                          type:
+                          - string
+                          - 'null'
                   meta:
                     type: object
                     properties:
@@ -290,7 +274,7 @@ paths:
           schema:
             minLength: 1
             maxLength: 80
-            pattern: ^[\p{L}\p{N} ]+$
+            pattern: '^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} #_.-]+$'
             type: string
       responses:
         "200":
@@ -307,32 +291,7 @@ paths:
                   data:
                     type: array
                     items:
-                      type: object
-                      required:
-                        - ticket_id
-                        - number
-                        - title
-                        - state_id
-                        - priority_id
-                        - created_at
-                        - updated_at
-                      properties:
-                        ticket_id:
-                          type: integer
-                        number:
-                          type: string
-                        title:
-                          type: string
-                        state_id:
-                          type: integer
-                        priority_id:
-                          type: integer
-                        created_at:
-                          type: string
-                          format: date-time
-                        updated_at:
-                          type: string
-                          format: date-time
+                      $ref: '#/components/schemas/EnrichedTicket'
                   meta:
                     type: object
                     required:
@@ -1007,28 +966,7 @@ paths:
                   data:
                     type: array
                     items:
-                      type: object
-                      required:
-                        - article_id
-                        - type
-                        - internal
-                        - body_text
-                        - created_at
-                      properties:
-                        article_id:
-                          type: integer
-                          minimum: 1
-                        type:
-                          type: string
-                        internal:
-                          type: boolean
-                        body_text:
-                          type:
-                            - string
-                            - "null"
-                        created_at:
-                          type: string
-                          format: date-time
+                      $ref: '#/components/schemas/TicketArticleRead'
                   meta:
                     type: object
                     required:
@@ -1465,24 +1403,7 @@ paths:
                   - meta
                 properties:
                   data:
-                    type: object
-                    required:
-                      - incident_id
-                      - asset_ids
-                      - maintenance_activity_ids
-                    properties:
-                      incident_id:
-                        type:
-                          - string
-                          - "null"
-                      asset_ids:
-                        type: array
-                        items:
-                          type: string
-                      maintenance_activity_ids:
-                        type: array
-                        items:
-                          type: string
+                    $ref: '#/components/schemas/EnrichedTicketLinks'
                   meta:
                     type: object
                     required:
@@ -2358,8 +2279,408 @@ paths:
         "403": { description: Ticket notification access denied. }
         "404": { description: A notification is missing or inaccessible. }
         "503": { description: Ticket dependency unavailable. }
+  /api/v1/tickets/summary:
+    get:
+      operationId: TicketExtrasController_summary
+      summary: Count all Tickets visible to the caller
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:read
+      responses:
+        '200':
+          description: Count all Tickets visible to the caller
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TicketQueueSummary'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id: &id001
+                        type: string
+        '400':
+          description: Invalid request or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+  /api/v1/tickets/{ticket_id}/timeline:
+    get:
+      operationId: TicketWorkflowController_timeline
+      summary: Read completed Ticket activity
+      tags:
+      - Tickets
+      security:
+      - HumanAccessToken: []
+      x-required-permissions:
+      - ticket:read
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,15}$
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,96}$
+      - name: page_size
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 25
+      responses:
+        '200':
+          description: Read completed Ticket activity
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                - pagination
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TicketTimelineItem'
+                  meta:
+                    type: object
+                    required:
+                    - request_id
+                    properties:
+                      request_id: *id001
+                  pagination:
+                    type: object
+                    required:
+                    - type
+                    - next_cursor
+                    properties:
+                      type:
+                        type: string
+                        enum:
+                        - cursor
+                      next_cursor:
+                        type:
+                        - string
+                        - 'null'
+        '400':
+          description: Invalid request or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '401':
+          description: Human session required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '403':
+          description: Actor or permission denied.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '503':
+          description: Ticket dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
+        '404':
+          description: Ticket not found or inaccessible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../baseline.yaml#/components/schemas/ErrorResponse
 components:
   schemas:
+    TicketIdentity:
+      type:
+      - object
+      - 'null'
+      required:
+      - user_id
+      - display_name
+      - username
+      - role
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        display_name: &id001
+          type: string
+        username: *id001
+        role:
+          type: string
+          enum:
+          - OPERATOR
+          - TECHNICIAN
+    EnrichedTicket:
+      type: object
+      required:
+      - ticket_id
+      - number
+      - title
+      - state_id
+      - priority_id
+      - created_at
+      - updated_at
+      - state
+      - pending_until
+      - business_owner
+      - assignee
+      - opened_by
+      - asset_summary
+      - has_incident
+      - is_archived
+      properties:
+        ticket_id:
+          type: integer
+        number: *id001
+        title: *id001
+        state_id:
+          type: integer
+        priority_id:
+          type: integer
+        created_at: &id002
+          type: string
+          format: date-time
+        updated_at: *id002
+        state:
+          type:
+          - string
+          - 'null'
+          enum:
+          - NEW
+          - OPEN
+          - PENDING
+          - CLOSED
+          - null
+        pending_until: &id004
+          type:
+          - string
+          - 'null'
+          format: date-time
+        business_owner:
+          $ref: '#/components/schemas/TicketIdentity'
+        assignee:
+          $ref: '#/components/schemas/TicketIdentity'
+        opened_by:
+          $ref: '#/components/schemas/TicketIdentity'
+        asset_summary:
+          type: object
+          required:
+          - count
+          - primary_name
+          properties:
+            count: &id005
+              type: integer
+              minimum: 0
+            primary_name: &id003
+              type:
+              - string
+              - 'null'
+        has_incident:
+          type: boolean
+        is_archived:
+          type: boolean
+    TicketArticleRead:
+      type: object
+      required:
+      - article_id
+      - type
+      - internal
+      - body_text
+      - created_at
+      - author
+      - is_initial_description
+      properties:
+        article_id:
+          type: integer
+          minimum: 1
+        type: *id001
+        internal:
+          type: boolean
+        body_text: *id003
+        created_at: *id002
+        author:
+          $ref: '#/components/schemas/TicketIdentity'
+        is_initial_description:
+          type: boolean
+    EnrichedTicketLinks:
+      type: object
+      required:
+      - incident_id
+      - asset_ids
+      - maintenance_activity_ids
+      - incident
+      - assets
+      - maintenance_activities
+      properties:
+        incident_id: *id003
+        asset_ids:
+          type: array
+          items: *id001
+        maintenance_activity_ids:
+          type: array
+          items: *id001
+        incident:
+          type:
+          - object
+          - 'null'
+          required:
+          - id
+          - title
+          - severity
+          - status
+          properties:
+            id: *id001
+            title: *id001
+            severity: *id001
+            status: *id001
+        assets:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - name
+            - asset_type
+            - lifecycle_state
+            - rack_label
+            - u_slot
+            properties:
+              id: *id001
+              name: *id001
+              asset_type: *id001
+              lifecycle_state: *id001
+              rack_label: *id003
+              u_slot: *id003
+        maintenance_activities:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - title
+            - status
+            - scheduled_start_at
+            properties:
+              id: *id001
+              title: *id001
+              status: *id001
+              scheduled_start_at: *id004
+    TicketQueueSummary:
+      type: object
+      required:
+      - all_active
+      - new
+      - open
+      - pending
+      - closed
+      - archived
+      - assigned_to_me
+      - owned_by_me
+      properties:
+        all_active: *id005
+        new: *id005
+        open: *id005
+        pending: *id005
+        closed: *id005
+        archived: *id005
+        assigned_to_me: *id005
+        owned_by_me: *id005
+    TicketTimelineItem:
+      type: object
+      required:
+      - id
+      - action
+      - actor
+      - changes
+      - note
+      - occurred_at
+      properties:
+        id: *id001
+        action:
+          type: string
+          enum:
+          - created
+          - status_changed
+          - responsibilities_changed
+          - updated
+          - links_changed
+          - closed
+          - reopened
+          - archived
+          - restored
+        actor:
+          $ref: '#/components/schemas/TicketIdentity'
+        changes:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - from
+            - to
+            properties:
+              field: *id001
+              from: &id006
+                type:
+                - string
+                - integer
+                - boolean
+                - 'null'
+              to: *id006
+        note: *id003
+        occurred_at: *id002
     TicketNotificationItem:
       type: object
       required: [id, kind, ticket_id, ticket_number, ticket_title, occurred_at, read]
@@ -2397,27 +2718,14 @@ components:
         restored_at: *a2
         restore_reason: *a3
     TicketArchivedListItem:
-      type: object
-      additionalProperties: false
-      required:
-        - ticket_id
-        - number
-        - title
-        - state_id
-        - priority_id
-        - created_at
-        - updated_at
+      allOf:
+      - $ref: '#/components/schemas/EnrichedTicket'
+      - type: object
+        required:
         - archive
-      properties:
-        ticket_id: *a1
-        number: *a3
-        title: *a3
-        state_id: *a1
-        priority_id: *a1
-        created_at: *a2
-        updated_at: *a2
-        archive:
-          $ref: "#/components/schemas/TicketArchiveRecord"
+        properties:
+          archive:
+            $ref: '#/components/schemas/TicketArchiveRecord'
     TicketEvidence:
       type: object
       additionalProperties: false

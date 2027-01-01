@@ -16,7 +16,7 @@ export interface TicketChanges {
   readonly arimms_business_owner?: number;
   readonly owner_id?: number;
   readonly state_id?: number;
-  readonly pending_time?: string;
+  readonly pending_time?: string | null;
 }
 
 export interface TicketArticle {

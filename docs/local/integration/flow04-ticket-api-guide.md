@@ -32,7 +32,7 @@ Paths below are relative to `/api/v1/tickets`. `:id` is the positive decimal can
 | 71, 76 | GET `/:id/articles` | `ticket:read`, O/T | Optional pagination only. Example `/16/articles?page_size=10`. | 200 P(A); 404/503 | READY |
 | 72 | PATCH `/:id/links` | `ticket:manage`, O | At least one of `incident_id` or `asset_ids`. Example `{"asset_ids":[]}` clears related Assets. `{"incident_id":null}` clears primary Incident. A supplied Incident reference requires provider validation. | 200 L; 404/409/503 | PARTIAL, Asset links supported |
 | 73, 76 | GET `/:id/links` | `ticket:read`, O/T | ID only. Example `/16/links`. | 200 L; 404/503 | PARTIAL, owning providers needed for external references |
-| 74 | POST `/:id/close` | `ticket:close`, exact valid current Owner | Required `outcome`. Example `{"outcome":"Sensor replaced and verified."}`. Only OPEN can close. | 200 D; 404/409/503 | READY |
+| 74 | POST `/:id/close` | `ticket:close`, exact valid current Owner | Required `outcome`. Example `{"outcome":"Sensor replaced and verified."}`. The current Business Owner can close from OPEN or PENDING. Closing clears the pending deadline. | 200 D; 404/409/503 | READY |
 | 75 | POST `/:id/reopen` | `ticket:manage`, authorized Owner or Operator | Required `reason`. Example `{"reason":"Alarm recurred."}`. Only CLOSED can reopen. | 200 D; 404/409/503 | READY |
 
 All routes can return 400 invalid input/reference, 401 missing or invalid session and 403 insufficient permission or role. As listed in OpenAPI, scoped resource lookups can return the same 404 for missing or inaccessible data. Use the shared request ID for support. Static schemas document the complete field shapes.
@@ -40,7 +40,7 @@ All routes can return 400 invalid input/reference, 401 missing or invalid sessio
 ### Input and response shapes
 
 - IDs and priority IDs are positive safe integers. Core user and Asset IDs use UUIDs. Asset lists contain at most 20 unique references. Optional Incident, draft and revision strings are 1–128 characters using letters, digits, underscores, dots, colons or hyphens. Unknown fields are rejected. Title is 1–200 characters, description and Article body 1–4,000, and outcome/reason 1–500 after trimming.
-- List filters allow NEW, OPEN, PENDING or CLOSED. Search is 1–80 letters, digits or spaces. Page size is 1–25, default 20. Use the opaque cursor returned by Core unchanged. Ticket lists are ascending canonical ID, Article lists chronological by ID. Neither returns a total. Ticket lists use Zammad structured conditions without a full-text query so newly created Tickets can appear before search indexing. Core revalidates scope, resource authorization and filters before returning each Ticket.
+- List filters allow NEW, OPEN, PENDING or CLOSED. Search is 1–80 characters and accepts letters, combining marks, digits, spaces, `#`, `-`, `_` and `.`. Use `search=%2342003` for a Ticket number or `search=srv-api-prod-01` for a hostname in the title. Page size is 1–25, default 20. Use the opaque cursor returned by Core unchanged. Ticket lists are ascending canonical ID, Article lists chronological by ID. Neither returns a total. Ticket lists use Zammad structured conditions without a full-text query so newly created Tickets can appear before search indexing. Core revalidates scope, resource authorization and filters before returning each Ticket.
 - Progress accepts NEW → OPEN, OPEN → PENDING and PENDING → OPEN. Supply ISO date-time with UTC offset for a future PENDING deadline only. Use dedicated close/reopen routes for terminal changes. In this PoC state IDs are NEW=1, OPEN=2, PENDING=3, CLOSED=4. Clients send string states for progress and should treat IDs as deployment-specific.
 
 Responses share `{"data":…,"meta":{"request_id":"example-request"}}`. Pagination adds `"pagination":{"type":"cursor","next_cursor":null}` at the top level. Each code in the route table uses these sanitized examples:
@@ -52,6 +52,16 @@ Responses share `{"data":…,"meta":{"request_id":"example-request"}}`. Paginati
 | P(A), paged Articles | `[{"article_id":42,"type":"note","internal":true,"body_text":"Checked power and cabling.","created_at":"2026-11-21T08:03:00.000Z"}]` plus pagination. Treat text as plain text; unsupported markup has `body_text:null`. |
 | A+, append receipt | `{"ticket_id":16,"article_id":42}` |
 | L, business links | `{"incident_id":null,"asset_ids":[],"maintenance_activity_ids":[]}`. Incident and Maintenance values are included only when the respective provider validates them. Maintenance attachment is outside PATCH links. |
+
+### Ticket workspace read models
+
+- `GET /api/v1/tickets` and `GET /api/v1/tickets/{ticket_id}` add `state`, `pending_until`, `business_owner`, `assignee`, `opened_by`, `asset_summary`, `has_incident` and `is_archived`. Detail also returns the initial Article as nullable plain-text `description`. The archived list returns the same summary with `is_archived: true` and its existing archive record. An unexpected upstream state has `state: null` and retains its numeric `state_id`.
+- Article responses add `author` and `is_initial_description`. Core attributes its service-authored Articles through completed receipts scoped to the Ticket and Article. Native Zammad authors resolve through the configured IAM mapping. Legacy service-authored Articles and unmapped users have `author: null`. Filter out `is_initial_description: true` from the discussion if the detail already renders `description`.
+- `GET /api/v1/tickets/{ticket_id}/links` keeps the ID fields and adds `incident`, `assets` and `maintenance_activities`. Their summaries and the matching IDs respect the owning module's read permission and visibility.
+- `GET /api/v1/tickets/summary` counts every visible, unarchived Ticket in `all_active`, including closed Tickets. State, assignment and ownership counters use this same scope. `archived` is zero for Technicians and Operators without archive access.
+- `GET /api/v1/tickets/{ticket_id}/timeline` returns completed Core operations newest first. Page using the returned opaque cursor. Core includes the actor, permitted change details and contextual reason. Archived timeline reads require archive access and use the canonical Ticket ID. The timeline starts with the Core receipts available for that Ticket.
+
+Issue #123 allows collaboration to ship separately. Mentions, Tags and Related Tickets remain in that follow-up scope.
 
 ### Mutation retry and error examples
 

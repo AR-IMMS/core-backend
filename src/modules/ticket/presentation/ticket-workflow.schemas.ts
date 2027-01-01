@@ -104,10 +104,19 @@ export const listTicketSchema = z.strictObject({
     .trim()
     .min(1)
     .max(80)
-    .regex(/^[\p{L}\p{N} ]+$/u)
+    .regex(/^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} #_.-]+$/u)
     .optional(),
 });
 export class TicketListQueryDto extends createZodDto(listTicketSchema) {}
+export class TicketTimelineQueryDto extends createZodDto(
+  z.strictObject({
+    ...paginationQuery,
+    cursor: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,96}$/)
+      .optional(),
+  }),
+) {}
 export class TicketArticleQueryDto extends createZodDto(
   z.strictObject(paginationQuery),
 ) {}

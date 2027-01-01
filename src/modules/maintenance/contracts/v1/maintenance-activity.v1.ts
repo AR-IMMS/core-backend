@@ -54,7 +54,19 @@ export const MAINTENANCE_TICKET_LINKS_PORT = Symbol(
  * Public contract allowing TicketModule to verify that a Maintenance Activity
  * exists and is linked to the specified Ticket without accessing internal stores.
  */
+export interface LinkedMaintenanceSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly status: MaintenanceStatus;
+  readonly scheduled_start_at: string | null;
+}
+
 export interface MaintenanceTicketLinksPort {
+  maintenanceActivitySummary?(
+    actor: string,
+    activityId: string,
+    ticketId: number,
+  ): Promise<LinkedMaintenanceSummary | null>;
   maintenanceActivity(
     actor: string,
     activityId: string,

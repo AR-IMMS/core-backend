@@ -158,6 +158,19 @@ export class GetAuthorizedTicket {
     return mapping;
   }
 
+  async presentationMappings(ids: readonly number[]) {
+    if (!ids.length) return [];
+    const rows = this.mappings.findActiveMappingsByExternalIds
+      ? await this.mappings.findActiveMappingsByExternalIds(ids)
+      : await Promise.all(
+          ids.map((id) => this.mappings.findActiveMappingByExternalId(id)),
+        );
+    return rows.filter(
+      (row): row is IdentityMapping =>
+        !!row && ids.includes(row.zammadUserId) && this.inScope(row),
+    );
+  }
+
   private inScope(value: IdentityMapping) {
     const mapping = validateIdentityMapping(value);
     return (

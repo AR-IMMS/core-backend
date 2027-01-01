@@ -69,7 +69,52 @@ export interface TicketReceipt {
   readonly result?: JournalResult;
 }
 
+export const ticketCreationActions = [
+  'created',
+  'created_from_reviewed_draft',
+] as const;
+export const ticketTimelineActions = [
+  ...ticketCreationActions,
+  'progressed',
+  'responsibilities_changed',
+  'information_changed',
+  'links_changed',
+  'maintenance_linked',
+  'closed',
+  'reopened',
+  'archived',
+  'restored',
+] as const;
+
+export interface TicketTimelinePosition {
+  readonly occurredAt: string;
+  readonly eventId: string;
+}
+
 export interface TicketJournalStore {
+  contextsFor?(
+    instance: string,
+    group: number,
+    ids: readonly number[],
+  ): Promise<ReadonlyMap<number, TicketLinks>>;
+  creationReceipts?(
+    instance: string,
+    group: number,
+    ids: readonly number[],
+  ): Promise<readonly TicketReceipt[]>;
+  articleReceipts?(
+    instance: string,
+    group: number,
+    ticketId: number,
+    articleIds: readonly number[],
+  ): Promise<readonly TicketReceipt[]>;
+  timelineReceipts?(
+    instance: string,
+    group: number,
+    ticketId: number,
+    after: TicketTimelinePosition | null,
+    limit: number,
+  ): Promise<readonly TicketReceipt[]>;
   find(id: string): Promise<TicketReceipt | null>;
   claim(receipt: TicketReceipt): Promise<TicketReceipt | null>;
   verify(id: string, result: JournalResult): Promise<void>;

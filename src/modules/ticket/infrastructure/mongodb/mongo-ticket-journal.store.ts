@@ -2,6 +2,9 @@ import type { ClientSession, Connection } from 'mongoose';
 import type { UnitOfWorkContext } from '@platform/events';
 import {
   TicketOperationError,
+  ticketCreationActions,
+  ticketTimelineActions,
+  type TicketTimelinePosition,
   type JournalResult,
   type TicketJournalStore,
   type TicketLinks,
@@ -60,6 +63,19 @@ export class MongoTicketJournalStore
       { unique: true },
     );
     await this.receipts.createIndex({ id: 1 }, { unique: true });
+    await this.receipts.createIndex(
+      {
+        instance: 1,
+        group: 1,
+        'result.ticketId': 1,
+        occurredAt: -1,
+        eventId: -1,
+      },
+      {
+        name: 'ix_ticket_timeline',
+        partialFilterExpression: { stage: 'succeeded' },
+      },
+    );
     await this.receipts.createIndex(
       {
         instance: 1,
@@ -233,6 +249,79 @@ export class MongoTicketJournalStore
     );
     if (!row?.auditSequence) throw new TicketOperationError('UNAVAILABLE');
     return row.auditSequence;
+  }
+
+  async contextsFor(instance: string, group: number, ids: readonly number[]) {
+    const rows = await this.contexts
+      .find({
+        instance,
+        group,
+        ticketId: { $in: [...ids] },
+      })
+      .toArray();
+    return new Map(rows.map((row) => [row.ticketId, row]));
+  }
+
+  creationReceipts(instance: string, group: number, ids: readonly number[]) {
+    return this.receipts
+      .find({
+        instance,
+        group,
+        stage: 'succeeded',
+        action: { $in: [...ticketCreationActions] },
+        'result.ticketId': { $in: [...ids] },
+      })
+      .sort({ occurredAt: 1, eventId: 1 })
+      .toArray();
+  }
+
+  articleReceipts(
+    instance: string,
+    group: number,
+    ticketId: number,
+    articleIds: readonly number[],
+  ) {
+    return this.receipts
+      .find({
+        instance,
+        group,
+        stage: 'succeeded',
+        action: { $in: ['article_added', ...ticketCreationActions] },
+        'result.ticketId': ticketId,
+        'result.articleId': { $in: [...articleIds] },
+      })
+      .toArray();
+  }
+
+  timelineReceipts(
+    instance: string,
+    group: number,
+    ticketId: number,
+    after: TicketTimelinePosition | null,
+    limit: number,
+  ) {
+    return this.receipts
+      .find({
+        instance,
+        group,
+        stage: 'succeeded',
+        action: { $in: [...ticketTimelineActions] },
+        'result.ticketId': ticketId,
+        ...(after
+          ? {
+              $or: [
+                { occurredAt: { $lt: after.occurredAt } },
+                {
+                  occurredAt: after.occurredAt,
+                  eventId: { $lt: after.eventId },
+                },
+              ],
+            }
+          : {}),
+      })
+      .sort({ occurredAt: -1, eventId: -1 })
+      .limit(limit)
+      .toArray();
   }
 
   async links(instance: string, group: number, ticketId: number) {

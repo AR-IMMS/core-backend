@@ -4,6 +4,10 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import {
   ASSET_TOPOLOGY_ASSET_QUERIES_PORT,
+  ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
+  ASSET_TOPOLOGY_RACK_QUERIES_PORT,
+  type AssetTopologyBatchQueries,
+  type AssetTopologyRackQueries,
   type AssetTopologyAssetQueries,
 } from '@modules/asset-topology';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
@@ -176,6 +180,9 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
           incidents.linkedIncidentVisible
             ? incidents.linkedIncidentVisible(actor, incidentId)
             : incidents.confirmedIncident(actor, incidentId),
+        linkedIncidentSummary: incidents.linkedIncidentSummary?.bind(incidents),
+        maintenanceActivitySummary:
+          maintenance.maintenanceActivitySummary?.bind(maintenance),
         attachTicket: (incidentId, ticketId, actor) =>
           incidents.attachTicket
             ? incidents.attachTicket(incidentId, ticketId, actor)
@@ -203,6 +210,8 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
         ConfigService,
         IAM_HUMAN_DIRECTORY_PORT,
         IDENTITY_MAPPING_DIRECTORY,
+        ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
+        ASSET_TOPOLOGY_RACK_QUERIES_PORT,
         { token: TICKET_WORKFLOW_LINKS_PORT, optional: true },
       ],
       useFactory: (
@@ -216,6 +225,8 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
         config: ConfigService,
         identities: HumanDirectoryPort,
         candidates: IdentityMappingDirectory,
+        assetBatch: AssetTopologyBatchQueries,
+        racks: AssetTopologyRackQueries,
         integrations?: TicketWorkflowLinksPort,
       ) =>
         new TicketWorkflow(
@@ -238,6 +249,7 @@ import { ZammadTicketReadAdapter } from './infrastructure/zammad-ticket-read.ada
           Number(config.getOrThrow<string>('ZAMMAD_SERVICE_USER_ID')),
           integrations,
           { identities, candidates },
+          { assetBatch, racks },
         ),
     },
     {
