@@ -45,8 +45,14 @@ function makeFakeContext(nowMs: number) {
 
 describe('MaintenanceWindowWorkflow', () => {
   it('activates immediately when workflow starts past startsAtUtc', async () => {
-    const activate = jest.fn(() => Promise.resolve(undefined));
-    const completeFromTimer = jest.fn(() => Promise.resolve(undefined));
+    const activate = jest.fn((windowId: string) => {
+      void windowId;
+      return Promise.resolve(undefined);
+    });
+    const completeFromTimer = jest.fn((windowId: string) => {
+      void windowId;
+      return Promise.resolve(undefined);
+    });
     const workflow = new MaintenanceWindowWorkflow({
       activate,
       completeFromTimer,
@@ -77,8 +83,14 @@ describe('MaintenanceWindowWorkflow', () => {
   });
 
   it('sleeps until startsAtUtc before activating when started early', async () => {
-    const activate = jest.fn(() => Promise.resolve(undefined));
-    const completeFromTimer = jest.fn(() => Promise.resolve(undefined));
+    const activate = jest.fn((windowId: string) => {
+      void windowId;
+      return Promise.resolve(undefined);
+    });
+    const completeFromTimer = jest.fn((windowId: string) => {
+      void windowId;
+      return Promise.resolve(undefined);
+    });
     const workflow = new MaintenanceWindowWorkflow({
       activate,
       completeFromTimer,
