@@ -18,7 +18,7 @@ describe('Core CORS preflight', () => {
         .set('Access-Control-Request-Method', 'PUT')
         .set(
           'Access-Control-Request-Headers',
-          'content-type,if-match,if-match-source,idempotency-key,x-evidence-grant,traceparent,x-request-id',
+          'content-type,if-match,if-match-source,idempotency-key,x-evidence-grant,traceparent,x-request-id,last-event-id,cache-control',
         );
 
       expect(response.status).toBe(204);
@@ -33,6 +33,8 @@ describe('Core CORS preflight', () => {
       expect(allowedHeaders).toContain('if-match-source');
       expect(allowedHeaders).toContain('idempotency-key');
       expect(allowedHeaders).toContain('x-evidence-grant');
+      expect(allowedHeaders).toContain('last-event-id');
+      expect(allowedHeaders).toContain('cache-control');
       expect(response.headers['access-control-expose-headers']).toContain(
         'ETag',
       );

@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   Post,
   Param,
   Query,
@@ -61,6 +62,7 @@ export class FleetInstallationController {
     private readonly summaryQuery: GetFleetInventorySummaryUseCase,
   ) {}
   @Get()
+  @Header('Cache-Control', 'no-store')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'List canonical Fleet Agents' })
   @ApiOkResponse({ description: 'Cursor-paginated Fleet Agents.' })
@@ -92,6 +94,7 @@ export class FleetInstallationController {
     });
   }
   @Get('summary')
+  @Header('Cache-Control', 'no-store')
   @RequirePermissions('fleet:read')
   @ApiOperation({ summary: 'Get Fleet-managed Agent inventory summary' })
   @ApiOkResponse({ description: 'Fleet-managed Agent inventory summary.' })

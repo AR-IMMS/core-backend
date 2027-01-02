@@ -1,9 +1,51 @@
+import { EventEmitter } from 'node:events';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { HEADERS_METADATA } from '@nestjs/common/constants';
+import type { Request, Response } from 'express';
 import type { AuthenticatedHumanContext } from '@modules/iam';
 import { RealtimeEventBusService } from '@platform/realtime';
-import { firstValueFrom, take, toArray } from 'rxjs';
-import { parseTopics, RealtimeController } from '../realtime.controller';
+import {
+  formatSseFrame,
+  parseTopics,
+  RealtimeController,
+} from '../realtime.controller';
+
+function createMockSseIo(): {
+  req: Request;
+  res: Response;
+  headers: Record<string, string>;
+  chunks: string[];
+  close: () => void;
+} {
+  const reqEmitter = new EventEmitter();
+  const resEmitter = new EventEmitter();
+  const headers: Record<string, string> = {};
+  const chunks: string[] = [];
+  const resObj = Object.assign(resEmitter, {
+    writableEnded: false,
+    status: jest.fn(),
+    setHeader: jest.fn((name: string, value: string): unknown => {
+      headers[name] = value;
+      return resObj;
+    }),
+    flushHeaders: jest.fn(),
+    write: jest.fn((chunk: string) => {
+      chunks.push(chunk);
+      return true;
+    }),
+    end: jest.fn(),
+  });
+  resObj.status.mockReturnValue(resObj);
+  resObj.end.mockImplementation(() => {
+    resObj.writableEnded = true;
+  });
+  return {
+    req: reqEmitter as unknown as Request,
+    res: resObj as unknown as Response,
+    headers,
+    chunks,
+    close: () => reqEmitter.emit('close'),
+  };
+}
 
 describe('RealtimeController & RealtimeEventBusService', () => {
   const principal = (perms: string[]): AuthenticatedHumanContext =>
@@ -13,6 +55,27 @@ describe('RealtimeController & RealtimeEventBusService', () => {
       role: 'OPERATOR',
       effectivePermissions: perms,
     }) as unknown as AuthenticatedHumanContext;
+
+  it('formats heartbeat frames without id: while preserving JetStream id: sequences', () => {
+    const heartbeatFrame = formatSseFrame({
+      type: 'heartbeat',
+      data: { timestamp: '2027-01-02T00:00:00.000Z' },
+    });
+    expect(heartbeatFrame).toContain('event: heartbeat\n');
+    expect(heartbeatFrame).toContain(
+      'data: {"timestamp":"2027-01-02T00:00:00.000Z"}\n\n',
+    );
+    expect(heartbeatFrame).not.toMatch(/^id:/m);
+
+    const eventFrame = formatSseFrame({
+      id: '73',
+      type: 'agent.connectivity_changed',
+      data: { agent_id: 'a-1' },
+    });
+    expect(eventFrame).toBe(
+      'event: agent.connectivity_changed\nid: 73\ndata: {"agent_id":"a-1"}\n\n',
+    );
+  });
 
   it('validates and deduplicates requested topics', () => {
     expect(parseTopics(undefined)).toEqual(['incidents']);
@@ -25,10 +88,14 @@ describe('RealtimeController & RealtimeEventBusService', () => {
 
   it('rejects subscribing to topics without required permission', () => {
     const controller = new RealtimeController(new RealtimeEventBusService());
+    const io = createMockSseIo();
     expect(() =>
-      controller.stream(principal(['incident:read']), {
-        topics: 'incidents,fleet.deployments',
-      }),
+      controller.stream(
+        principal(['incident:read']),
+        { topics: 'incidents,fleet.deployments' },
+        io.req,
+        io.res,
+      ),
     ).toThrow(ForbiddenException);
   });
 
@@ -57,40 +124,47 @@ describe('RealtimeController & RealtimeEventBusService', () => {
     });
 
     const controller = new RealtimeController(bus);
-    const messages = await firstValueFrom(
-      controller
-        .stream(principal(['incident:read']), { topics: 'incidents' }, '1')
-        .pipe(take(1), toArray()),
+    const io = createMockSseIo();
+    controller.stream(
+      principal(['incident:read']),
+      { topics: 'incidents' },
+      io.req,
+      io.res,
+      '1',
     );
-    expect(messages).toHaveLength(1);
-    expect(messages[0]?.id).toBe('3');
-    expect(messages[0]?.type).toBe('incident.confirmed');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    io.close();
+
+    const replayChunk = io.chunks.find((c) =>
+      c.includes('event: incident.confirmed'),
+    );
+    expect(replayChunk).toContain('id: 3\n');
+    expect(
+      io.chunks.some((c) => c.includes('maintenance.window_created')),
+    ).toBe(false);
   });
 
-  it('sets anti-buffering SSE headers and emits an immediate heartbeat frame on connect', async () => {
-    const streamDescriptor = Object.getOwnPropertyDescriptor(
-      RealtimeController.prototype,
-      'stream',
-    );
-    const headers = Reflect.getMetadata(
-      HEADERS_METADATA,
-      streamDescriptor?.value as object,
-    ) as Array<{ name: string; value: string }>;
-    expect(headers).toEqual(
-      expect.arrayContaining([
-        { name: 'Content-Type', value: 'text/event-stream; charset=utf-8' },
-        { name: 'Cache-Control', value: 'no-cache, no-transform' },
-        { name: 'X-Accel-Buffering', value: 'no' },
-      ]),
-    );
-
+  it('sets anti-buffering SSE headers and emits an immediate heartbeat frame without id:', async () => {
     const controller = new RealtimeController(new RealtimeEventBusService());
+    const io = createMockSseIo();
     const t0 = Date.now();
-    const first = await firstValueFrom(
-      controller.stream(principal(['fleet:read']), { topics: 'fleet.agents' }),
+    controller.stream(
+      principal(['fleet:read']),
+      { topics: 'fleet.agents' },
+      io.req,
+      io.res,
     );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    io.close();
+
     expect(Date.now() - t0).toBeLessThan(1000);
-    expect(first.type).toBe('heartbeat');
+    expect(io.headers['Content-Type']).toBe('text/event-stream; charset=utf-8');
+    expect(io.headers['Cache-Control']).toContain('no-store');
+    expect(io.headers['Cache-Control']).toContain('no-transform');
+    expect(io.headers['X-Accel-Buffering']).toBe('no');
+    expect(io.chunks.length).toBeGreaterThanOrEqual(1);
+    expect(io.chunks[0]).toContain('event: heartbeat\n');
+    expect(io.chunks[0]).not.toMatch(/^id:/m);
   });
 
   it('emits system.resync_required when Last-Event-ID is ahead of restarted in-memory seq or evicted', async () => {
@@ -104,20 +178,20 @@ describe('RealtimeController & RealtimeEventBusService', () => {
     });
 
     const controller = new RealtimeController(bus);
-    const first = await firstValueFrom(
-      controller
-        .stream(
-          principal(['maintenance:read']),
-          { topics: 'maintenance' },
-          '999',
-        )
-        .pipe(take(1)),
+    const io = createMockSseIo();
+    controller.stream(
+      principal(['maintenance:read']),
+      { topics: 'maintenance' },
+      io.req,
+      io.res,
+      '999',
     );
-    expect(first.type).toBe('system.resync_required');
-    expect(first.data).toMatchObject({
-      topics: ['maintenance'],
-      reason: 'cursor_evicted',
-      requested_seq: 999,
-    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    io.close();
+
+    expect(io.chunks[0]).toContain('event: system.resync_required\n');
+    expect(io.chunks[0]).not.toMatch(/^id:/m);
+    expect(io.chunks[0]).toContain('"reason":"cursor_evicted"');
+    expect(io.chunks[0]).toContain('"requested_seq":999');
   });
 });
