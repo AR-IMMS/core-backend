@@ -79,6 +79,8 @@ export interface GetAgentRuntimeResponse {
   detectedStacks: DetectedStackInfo[];
   discoveryScannedAt?: Date | undefined;
   recommendedTemplates: RecommendedTemplateRef[];
+  lifecycleStatus: string;
+  staleSince?: Date | undefined;
 }
 
 export interface GetAgentRuntimeResponse_HostTagsEntry {
@@ -763,6 +765,8 @@ function createBaseGetAgentRuntimeResponse(): GetAgentRuntimeResponse {
     detectedStacks: [],
     discoveryScannedAt: undefined,
     recommendedTemplates: [],
+    lifecycleStatus: '',
+    staleSince: undefined,
   };
 }
 
@@ -842,6 +846,15 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
     }
     for (const v of message.recommendedTemplates) {
       RecommendedTemplateRef.encode(v!, writer.uint32(170).fork()).join();
+    }
+    if (message.lifecycleStatus !== '') {
+      writer.uint32(178).string(message.lifecycleStatus);
+    }
+    if (message.staleSince !== undefined) {
+      Timestamp.encode(
+        toTimestamp(message.staleSince),
+        writer.uint32(186).fork(),
+      ).join();
     }
     return writer;
   },
@@ -1040,6 +1053,24 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
           );
           continue;
         }
+        case 22: {
+          if (tag !== 178) {
+            break;
+          }
+
+          message.lifecycleStatus = reader.string();
+          continue;
+        }
+        case 23: {
+          if (tag !== 186) {
+            break;
+          }
+
+          message.staleSince = fromTimestamp(
+            Timestamp.decode(reader, reader.uint32()),
+          );
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1114,6 +1145,12 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
             RecommendedTemplateRef.fromJSON(e),
           )
         : [],
+      lifecycleStatus: isSet(object.lifecycleStatus)
+        ? globalThis.String(object.lifecycleStatus)
+        : '',
+      staleSince: isSet(object.staleSince)
+        ? fromJsonTimestamp(object.staleSince)
+        : undefined,
     };
   },
 
@@ -1194,6 +1231,12 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
         RecommendedTemplateRef.toJSON(e),
       );
     }
+    if (message.lifecycleStatus !== '') {
+      obj.lifecycleStatus = message.lifecycleStatus;
+    }
+    if (message.staleSince !== undefined) {
+      obj.staleSince = message.staleSince.toISOString();
+    }
     return obj;
   },
 
@@ -1243,6 +1286,8 @@ export const GetAgentRuntimeResponse: MessageFns<GetAgentRuntimeResponse> = {
       object.recommendedTemplates?.map((e) =>
         RecommendedTemplateRef.fromPartial(e),
       ) || [];
+    message.lifecycleStatus = object.lifecycleStatus ?? '';
+    message.staleSince = object.staleSince ?? undefined;
     return message;
   },
 };
