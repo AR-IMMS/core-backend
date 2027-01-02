@@ -61,10 +61,10 @@ export class MaintenanceWindowWorkflow implements RestateDefinitionProvider {
     const initialNow = await ctx.date.now();
     if (startMs > initialNow) {
       await ctx.sleep({ milliseconds: startMs - initialNow });
-      await ctx.run('activate-window', () =>
-        this.windows.activate(input.windowId),
-      );
     }
+    await ctx.run('activate-window', () =>
+      this.windows.activate(input.windowId),
+    );
 
     let targetEndMs = new Date(input.endsAtUtc).getTime();
 
