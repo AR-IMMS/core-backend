@@ -1,4 +1,5 @@
 import type { AssetRef } from '@modules/asset-topology';
+import type { UnitOfWorkContext } from '@platform/events';
 
 /**
  * Inbound port evaluated by MonitoringModule when ingesting alerts to check
@@ -27,4 +28,9 @@ export interface AlertSuppressionWindowEvaluatorPort {
   evaluateSuppression(
     input: EvaluateSuppressionInput,
   ): Promise<EvaluateSuppressionResult>;
+  recordSuppressedAlerts?(
+    windowId: string,
+    count: number,
+    context?: UnitOfWorkContext,
+  ): Promise<void>;
 }

@@ -117,6 +117,11 @@ export interface SchedulingStorePort {
     readonly rackId: string | null;
     readonly evaluatedAtUtc: Date;
   }): Promise<readonly MaintenanceWindowRecord[]>;
+  incrementSuppressedAlertCount(
+    windowId: string,
+    delta: number,
+    context?: UnitOfWorkContext,
+  ): Promise<void>;
 
   // PM Schedules & Occurrences
   findPmScheduleById(

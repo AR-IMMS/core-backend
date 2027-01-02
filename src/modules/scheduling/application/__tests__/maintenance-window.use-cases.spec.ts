@@ -102,6 +102,7 @@ describe('MaintenanceWindowUseCases', () => {
         [Date, Date, UnitOfWorkContext?]
       >(() => Promise.resolve([...windows.values()])),
       findActiveWindowsCoveringTarget: jest.fn().mockResolvedValue([]),
+      incrementSuppressedAlertCount: jest.fn().mockResolvedValue(undefined),
       findPmScheduleById: jest.fn(),
       savePmSchedule: jest.fn(),
       listPmSchedules: jest.fn(),

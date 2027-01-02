@@ -292,6 +292,27 @@ export class MongoSchedulingStore implements SchedulingStorePort {
     return toWindowRecord(saved);
   }
 
+  async incrementSuppressedAlertCount(
+    windowId: string,
+    delta: number,
+    context?: UnitOfWorkContext,
+  ): Promise<void> {
+    if (delta <= 0) {
+      return;
+    }
+    const session = context as unknown as ClientSession | undefined;
+    await this.windows
+      .findOneAndUpdate(
+        { windowId },
+        {
+          $inc: { suppressedAlertCount: delta },
+          $set: { updatedAtUtc: new Date() },
+        },
+        { session },
+      )
+      .exec();
+  }
+
   async listWindows(filter: ListMaintenanceWindowsFilter) {
     const andConditions: Record<string, unknown>[] = [];
     if (filter.afterWindowId) {

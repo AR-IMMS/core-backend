@@ -61,6 +61,7 @@ describe('ScheduleProposalUseCases', () => {
       listWindows: jest.fn(),
       findOverlappingWindows: jest.fn().mockResolvedValue([]),
       findActiveWindowsCoveringTarget: jest.fn().mockResolvedValue([]),
+      incrementSuppressedAlertCount: jest.fn().mockResolvedValue(undefined),
       findPmScheduleById: jest.fn(),
       savePmSchedule: jest.fn(),
       listPmSchedules: jest.fn(),
@@ -209,6 +210,7 @@ describe('ScheduleProposalUseCases', () => {
       listWindows: jest.fn(),
       findOverlappingWindows: jest.fn().mockResolvedValue([]),
       findActiveWindowsCoveringTarget: jest.fn().mockResolvedValue([]),
+      incrementSuppressedAlertCount: jest.fn().mockResolvedValue(undefined),
       findPmScheduleById: jest.fn().mockResolvedValue({
         scheduleId: 'pms-1',
         title: 'Monthly PDU Check',
@@ -439,6 +441,7 @@ describe('ScheduleProposalUseCases', () => {
       listWindows: jest.fn(),
       findOverlappingWindows: jest.fn(),
       findActiveWindowsCoveringTarget: jest.fn(),
+      incrementSuppressedAlertCount: jest.fn().mockResolvedValue(undefined),
       findPmScheduleById: jest.fn(),
       savePmSchedule: jest.fn(),
       listPmSchedules: jest.fn(),

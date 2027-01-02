@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { UnitOfWorkContext } from '@platform/events';
 import type {
   SchedulingEvaluateSuppressionInputV1,
   SchedulingEvaluateSuppressionResultV1,
@@ -33,5 +34,16 @@ export class SchedulingWindowQueriesAdapter implements SchedulingWindowQueriesPo
       decision: 'SUPPRESSED',
       windowId: activeWindows[0].windowId,
     };
+  }
+
+  async recordSuppressedAlerts(
+    windowId: string,
+    count: number,
+    context?: UnitOfWorkContext,
+  ): Promise<void> {
+    if (count <= 0) {
+      return;
+    }
+    await this.store.incrementSuppressedAlertCount(windowId, count, context);
   }
 }
