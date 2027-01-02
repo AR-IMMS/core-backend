@@ -16,12 +16,6 @@ export type {
   MaintenanceStepStatus,
   MaintenanceTicketLinksPort,
 } from './v1/maintenance-activity.v1';
-export { MAINTENANCE_WINDOW_QUERIES_PORT } from './maintenance-window-queries.port';
-export type {
-  MaintenanceWindowMatch,
-  MaintenanceWindowQueriesPort,
-  MaintenanceWindowScopeType,
-} from './maintenance-window-queries.port';
 export { MAINTENANCE_TICKET_ACCESS_PORT } from './maintenance-ticket-access.port';
 export type {
   MaintenanceTicketAccessCheck,

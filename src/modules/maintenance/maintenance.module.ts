@@ -7,20 +7,9 @@ import { MAINTENANCE_ASSET_LOCK_QUERIES_PORT } from '@modules/asset-topology';
 import {
   MAINTENANCE_ACTIVITY_COMMANDS_PORT,
   MAINTENANCE_TICKET_LINKS_PORT,
-  MAINTENANCE_WINDOW_QUERIES_PORT,
 } from './contracts';
 import { MaintenanceActivityCommandsAdapter } from './application/maintenance-activity-commands.adapter';
 import { MaintenanceActivityUseCases } from './application/maintenance-activity.use-cases';
-import {
-  MAINTENANCE_WINDOW_STORE,
-  MaintenanceWindowUseCases,
-} from './application/maintenance-window.use-cases';
-import {
-  MAINTENANCE_WINDOW_MODEL,
-  MaintenanceWindowSchema,
-} from './infrastructure/mongodb/maintenance-window.schema';
-import { MongoMaintenanceWindowStore } from './infrastructure/mongodb/mongo-maintenance-window.store';
-import { MaintenanceWindowsController } from './presentation/maintenance-windows.controller';
 import {
   MAINTENANCE_CLOCK,
   MAINTENANCE_ID_GENERATOR,
@@ -51,29 +40,12 @@ import { MaintenanceSreTokenGuard } from './presentation/maintenance-sre-token.g
         name: MAINTENANCE_IDEMPOTENCY_MODEL,
         schema: MaintenanceIdempotencySchema,
       },
-      {
-        name: MAINTENANCE_WINDOW_MODEL,
-        schema: MaintenanceWindowSchema,
-      },
     ]),
   ],
-  controllers: [
-    MaintenanceController,
-    MaintenanceWindowsController,
-    MaintenanceSreReadController,
-  ],
+  controllers: [MaintenanceController, MaintenanceSreReadController],
   providers: [
     MongoMaintenanceStore,
     { provide: MAINTENANCE_STORE, useExisting: MongoMaintenanceStore },
-    MongoMaintenanceWindowStore,
-    {
-      provide: MAINTENANCE_WINDOW_STORE,
-      useExisting: MongoMaintenanceWindowStore,
-    },
-    {
-      provide: MAINTENANCE_WINDOW_QUERIES_PORT,
-      useExisting: MongoMaintenanceWindowStore,
-    },
     {
       provide: MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
       useExisting: MongoMaintenanceStore,
@@ -87,7 +59,6 @@ import { MaintenanceSreTokenGuard } from './presentation/maintenance-sre-token.g
       provide: MAINTENANCE_ACTIVITY_COMMANDS_PORT,
       useExisting: MaintenanceActivityCommandsAdapter,
     },
-    MaintenanceWindowUseCases,
     MaintenanceTicketLinksAdapter,
     {
       provide: MAINTENANCE_TICKET_LINKS_PORT,
@@ -97,7 +68,6 @@ import { MaintenanceSreTokenGuard } from './presentation/maintenance-sre-token.g
   exports: [
     MAINTENANCE_ACTIVITY_COMMANDS_PORT,
     MAINTENANCE_TICKET_LINKS_PORT,
-    MAINTENANCE_WINDOW_QUERIES_PORT,
     MAINTENANCE_ASSET_LOCK_QUERIES_PORT,
   ],
 })
