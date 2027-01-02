@@ -31,31 +31,39 @@ RUN node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('pa
 RUN --mount=type=cache,target=/root/.cache/node/corepack \
     HUSKY=0 corepack pnpm install --prod --frozen-lockfile
 
-# Temporary Debian security overlay for CVE-2026-136270 (DSA-6693-1).
-# Remove this stage and its runtime COPY when the pinned Distroless image
-# includes libc6 >= 2.41-12+deb13u6.
+# Temporary Debian security overlays:
+# - libc6=2.41-12+deb13u6 for CVE-2026-136270 (DSA-6693-1)
+# - libssl3t64=3.5.10-1~deb13u1 for CVE-2026-107494 & CVE-2026-124709
+# Remove the corresponding entry and stage when the pinned Distroless image
+# includes these versions.
 FROM ${RUNTIME_IMAGE} AS runtime-base
 
-FROM ${BUILD_IMAGE} AS glibc-security
+FROM ${BUILD_IMAGE} AS debian-security
 
-WORKDIR /tmp/glibc-security
+WORKDIR /tmp/debian-security
 COPY --from=runtime-base /var/lib/dpkg/status.d/libc6 /tmp/runtime-libc6-status
+COPY --from=runtime-base /var/lib/dpkg/status.d/libssl3t64 /tmp/runtime-libssl3t64-status
 
 RUN set -eux; \
     grep -Fx 'Version: 2.41-12+deb13u5' /tmp/runtime-libc6-status; \
+    grep -Fx 'Version: 3.5.9-1~deb13u1' /tmp/runtime-libssl3t64-status; \
     apt-get update; \
-    apt-get download libc6=2.41-12+deb13u6; \
-    set -- libc6_*.deb; \
-    test "$#" -eq 1; \
-    test "$(dpkg-deb --field "$1" Version)" = '2.41-12+deb13u6'; \
-    dpkg-deb --extract "$1" /glibc-patch; \
-    mkdir -p /glibc-patch/var/lib/dpkg/status.d; \
-    { dpkg-deb --field "$1"; printf 'Status: install ok installed\n'; } \
-        > /glibc-patch/var/lib/dpkg/status.d/libc6
+    apt-get download libc6=2.41-12+deb13u6 libssl3t64=3.5.10-1~deb13u1; \
+    mkdir -p /security-patch/var/lib/dpkg/status.d; \
+    for spec in "libc6:2.41-12+deb13u6" "libssl3t64:3.5.10-1~deb13u1"; do \
+      pkg="${spec%%:*}"; \
+      expected="${spec#*:}"; \
+      set -- "${pkg}"_*.deb; \
+      test "$#" -eq 1; \
+      test "$(dpkg-deb --field "$1" Version)" = "$expected"; \
+      dpkg-deb --extract "$1" /security-patch; \
+      { dpkg-deb --field "$1"; printf 'Status: install ok installed\n'; } \
+          > "/security-patch/var/lib/dpkg/status.d/${pkg}"; \
+    done
 
 FROM runtime-base AS runtime
 
-COPY --from=glibc-security /glibc-patch/ /
+COPY --from=debian-security /security-patch/ /
 
 ENV NODE_ENV=production
 WORKDIR /app
