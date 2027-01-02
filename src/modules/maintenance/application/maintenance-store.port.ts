@@ -12,6 +12,8 @@ export interface ListMaintenanceFilter {
   readonly assetId?: string;
   readonly scheduleId?: string;
   readonly maintenanceWindowId?: string;
+  readonly updatedFrom?: Date;
+  readonly updatedTo?: Date;
 }
 
 /** Cursor-paginated list of Maintenance Activities. */

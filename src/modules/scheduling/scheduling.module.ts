@@ -49,6 +49,7 @@ import { SchedulingOrchestrationIngressService } from './presentation/restate/sc
 import { ScheduleProposalController } from './presentation/schedule-proposal.controller';
 import { SchedulingAgentTokenGuard } from './presentation/scheduling-agent-token.guard';
 import { SchedulingPolicyController } from './presentation/scheduling-policy.controller';
+import { SchedulingSreReadController } from './presentation/scheduling-sre-read.controller';
 
 @Module({
   imports: [
@@ -86,6 +87,7 @@ import { SchedulingPolicyController } from './presentation/scheduling-policy.con
     MaintenanceWindowController,
     PmScheduleController,
     ScheduleProposalController,
+    SchedulingSreReadController,
   ],
   providers: [
     MongoSchedulingStore,

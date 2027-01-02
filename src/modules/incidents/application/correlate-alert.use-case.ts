@@ -3,8 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import {
   ASSET_GRAPH_QUERIES_PORT,
+  ASSET_TOPOLOGY_BATCH_QUERIES_PORT,
   type AssetGraphQueriesPort,
   type AssetRef,
+  type AssetTopologyBatchQueries,
 } from '@modules/asset-topology';
 import {
   AUDIT_FACT_EVENT_TYPE,
@@ -33,6 +35,7 @@ import {
   type IncidentLinkedAlert,
   type IncidentRecord,
 } from '../domain/incident';
+import { AssetDisplayNameCache } from './asset-display-name.cache';
 import { IncidentEventBusService } from './incident-event-bus.service';
 import type { IncidentStorePort } from './incident-store.port';
 import {
@@ -61,6 +64,8 @@ function isNoDataSyntheticResolve(alert: IncidentLinkedAlert): boolean {
 
 @Injectable()
 export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
+  private readonly assetNameCache: AssetDisplayNameCache;
+
   constructor(
     @Inject(INCIDENT_STORE) private readonly store: IncidentStorePort,
     @Inject(ASSET_GRAPH_QUERIES_PORT)
@@ -76,7 +81,14 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
     private readonly now: () => Date = () => new Date(),
     @Inject(INCIDENT_ID_GENERATOR)
     private readonly generateId: () => string = randomUUID,
-  ) {}
+    @Optional()
+    @Inject(ASSET_TOPOLOGY_BATCH_QUERIES_PORT)
+    assetBatchQueries?: AssetTopologyBatchQueries,
+  ) {
+    this.assetNameCache = new AssetDisplayNameCache(assetBatchQueries, () =>
+      this.now().getTime(),
+    );
+  }
 
   async correlateAlert(
     alert: CorrelatableAlertInput,
@@ -351,11 +363,14 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
       alert.fingerprint,
     );
     const alertName = alert.labels.alertname?.trim() || alert.ruleUid;
-    const targetLabel =
-      alert.assetRef ??
+    const fallbackLabel =
       alert.labels.host_name ??
       alert.labels.service_name ??
       'unresolved-target';
+    const targetLabel = await this.assetNameCache.resolveTitleTarget(
+      alert.assetRef,
+      fallbackLabel,
+    );
 
     const incident: IncidentRecord = {
       incidentId: `inc-${this.generateId()}`,
@@ -432,7 +447,7 @@ export class CorrelateAlertUseCase implements IncidentAlertCorrelatorPort {
           event_type: 'incident.opened',
           severity: saved.severity,
           title: saved.title,
-          summary: `New incident (${saved.status}) detected on ${saved.rootAssetRef ?? saved.assetRefs[0] ?? 'unresolved target'}.`,
+          summary: `New incident (${saved.status}) detected on ${targetLabel}.`,
           incident_id: saved.incidentId,
           asset_ref: saved.rootAssetRef ?? saved.assetRefs[0] ?? null,
           site_id: saved.siteId ?? null,

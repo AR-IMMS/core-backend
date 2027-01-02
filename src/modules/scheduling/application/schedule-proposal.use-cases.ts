@@ -25,6 +25,10 @@ import {
   type UnitOfWorkPort,
 } from '@platform/events';
 import {
+  REALTIME_EVENT_PUBLISHER_PORT,
+  type PlatformRealtimePublisherPort,
+} from '@platform/realtime';
+import {
   SCHEDULING_EVENT_VERSION,
   SCHEDULING_PROPOSAL_APPROVED_EVENT_TYPE,
   type SchedulingDispatchFreezeV1,
@@ -107,6 +111,9 @@ export class ScheduleProposalUseCases {
     @Optional()
     @Inject(SCHEDULING_WORKFLOW_SIGNAL_PORT)
     private readonly workflowSignal?: SchedulingWorkflowSignalPort,
+    @Optional()
+    @Inject(REALTIME_EVENT_PUBLISHER_PORT)
+    private readonly realtime?: PlatformRealtimePublisherPort,
   ) {}
 
   async getById(proposalId: string) {
@@ -272,10 +279,14 @@ export class ScheduleProposalUseCases {
         );
         return this.store.saveProposal(next, context);
       });
-      return serializeScheduleProposal(failed);
+      const failedPayload = serializeScheduleProposal(failed);
+      await this.emitRealtime('scheduling.proposal.failed', failedPayload);
+      return failedPayload;
     }
 
-    return serializeScheduleProposal(saved);
+    const savedPayload = serializeScheduleProposal(saved);
+    await this.emitRealtime('scheduling.proposal.requested', savedPayload);
+    return savedPayload;
   }
 
   async triggerProactiveScan(
@@ -539,7 +550,7 @@ export class ScheduleProposalUseCases {
       }
     }
 
-    return this.unitOfWork.run(async (context) => {
+    const callbackResult = await this.unitOfWork.run(async (context) => {
       const existing = await this.store.findProposalById(
         input.proposal_id,
         context,
@@ -658,6 +669,14 @@ export class ScheduleProposalUseCases {
 
       return serialized;
     });
+    const cbEventType =
+      callbackResult.status === 'PROPOSED'
+        ? 'scheduling.proposal.proposed'
+        : callbackResult.status === 'ABSTAINED'
+          ? 'scheduling.proposal.abstained'
+          : 'scheduling.proposal.failed';
+    await this.emitRealtime(cbEventType, callbackResult);
+    return callbackResult;
   }
 
   async approve(
@@ -775,7 +794,7 @@ export class ScheduleProposalUseCases {
       );
     }
 
-    return this.unitOfWork.run(async (context) => {
+    const approvedResult = await this.unitOfWork.run(async (context) => {
       const latest = await this.store.findProposalById(proposalId, context);
       if (!latest) {
         throw new SchedulingNotFoundError('ScheduleProposal', proposalId);
@@ -839,6 +858,8 @@ export class ScheduleProposalUseCases {
 
       return serialized;
     });
+    await this.emitRealtime('scheduling.proposal.approved', approvedResult);
+    return approvedResult;
   }
 
   async reject(
@@ -864,7 +885,7 @@ export class ScheduleProposalUseCases {
       }
     }
 
-    return this.unitOfWork.run(async (context) => {
+    const rejectedResult = await this.unitOfWork.run(async (context) => {
       const existing = await this.store.findProposalById(proposalId, context);
       if (!existing) {
         throw new SchedulingNotFoundError('ScheduleProposal', proposalId);
@@ -901,6 +922,39 @@ export class ScheduleProposalUseCases {
 
       return serialized;
     });
+    await this.emitRealtime('scheduling.proposal.rejected', rejectedResult);
+    return rejectedResult;
+  }
+
+  private async emitRealtime(
+    type: string,
+    proposal: ReturnType<typeof serializeScheduleProposal>,
+  ): Promise<void> {
+    if (!this.realtime) {
+      return;
+    }
+    try {
+      await this.realtime.publish({
+        event_id: this.generateId(),
+        topic: 'maintenance',
+        type,
+        occurred_at: this.now().toISOString(),
+        entity_id: proposal.proposal_id,
+        payload: {
+          proposal_id: proposal.proposal_id,
+          status: proposal.status,
+          trigger_source: proposal.trigger_source,
+          urgency: proposal.urgency,
+          approved_window_id: proposal.approved_window_id,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Realtime publish failed for ${type} on ${proposal.proposal_id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   private async buildProposalDispatchPayload(input: {

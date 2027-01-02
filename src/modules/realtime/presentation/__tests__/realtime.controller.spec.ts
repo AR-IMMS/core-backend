@@ -92,4 +92,32 @@ describe('RealtimeController & RealtimeEventBusService', () => {
     expect(Date.now() - t0).toBeLessThan(1000);
     expect(first.type).toBe('heartbeat');
   });
+
+  it('emits system.resync_required when Last-Event-ID is ahead of restarted in-memory seq or evicted', async () => {
+    const bus = new RealtimeEventBusService();
+    await bus.publish({
+      event_id: 'e1',
+      topic: 'maintenance',
+      type: 'scheduling.window.created',
+      occurred_at: '2026-12-28T00:00:00.000Z',
+      payload: { window_id: 'win-1' },
+    });
+
+    const controller = new RealtimeController(bus);
+    const first = await firstValueFrom(
+      controller
+        .stream(
+          principal(['maintenance:read']),
+          { topics: 'maintenance' },
+          '999',
+        )
+        .pipe(take(1)),
+    );
+    expect(first.type).toBe('system.resync_required');
+    expect(first.data).toMatchObject({
+      topics: ['maintenance'],
+      reason: 'cursor_evicted',
+      requested_seq: 999,
+    });
+  });
 });
