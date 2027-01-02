@@ -107,6 +107,10 @@ export class FleetRuntimeGrpcAdapter
             })),
           }
         : {}),
+      ...(res.lifecycleStatus === 'ACTIVE' || res.lifecycleStatus === 'STALE'
+        ? { lifecycle_status: res.lifecycleStatus }
+        : {}),
+      ...(res.staleSince ? { stale_since: res.staleSince.toISOString() } : {}),
     };
   }
 

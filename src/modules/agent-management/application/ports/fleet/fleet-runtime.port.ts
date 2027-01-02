@@ -47,6 +47,8 @@ export interface AgentRuntimeView {
   readonly detected_stacks?: readonly DetectedStackView[];
   readonly discovery_scanned_at?: string;
   readonly recommended_templates?: readonly RecommendedTemplateView[];
+  readonly lifecycle_status?: 'ACTIVE' | 'STALE';
+  readonly stale_since?: string;
 }
 
 export interface CheckCompatibilityResult {

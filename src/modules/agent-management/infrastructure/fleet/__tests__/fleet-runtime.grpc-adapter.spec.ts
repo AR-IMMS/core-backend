@@ -60,6 +60,8 @@ describe('FleetRuntimeGrpcAdapter & FleetRuntimeService', () => {
             complete: true,
             items: [{ kind: 'receiver', type: 'otlp' }],
           },
+          lifecycleStatus: 'STALE',
+          staleSince: new Date('2027-01-02T07:00:00.000Z'),
         });
         return {} as never;
       }) as unknown as AgentRuntimeServiceClient['getAgentRuntime'],
@@ -85,6 +87,8 @@ describe('FleetRuntimeGrpcAdapter & FleetRuntimeService', () => {
     const adapter = new FleetRuntimeGrpcAdapter(makeClient(), stub);
     const runtime = await adapter.getAgentRuntime(agentId, actor);
     expect(runtime.configured_env_keys).toEqual(['API_KEY', 'REDIS_PASSWORD']);
+    expect(runtime.lifecycle_status).toBe('STALE');
+    expect(runtime.stale_since).toBe('2027-01-02T07:00:00.000Z');
 
     const configPort = {
       getRevision: jest.fn().mockResolvedValue({

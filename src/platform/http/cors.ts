@@ -23,6 +23,8 @@ export function enableCoreCors(
       'If-Match',
       'If-Match-Source',
       'Idempotency-Key',
+      'Last-Event-ID',
+      'Cache-Control',
     ],
     exposedHeaders: ['ETag', 'ETag-Source'],
   });

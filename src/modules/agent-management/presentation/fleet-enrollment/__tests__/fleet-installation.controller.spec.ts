@@ -1,5 +1,5 @@
 import { Reflector } from '@nestjs/core';
-import { PATH_METADATA } from '@nestjs/common/constants';
+import { HEADERS_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { HTTP_ROUTE_POLICY_METADATA } from '@platform/http/api/http-route-policy';
 import { FleetUnavailableError } from '../../../application/ports/fleet/fleet-errors';
@@ -27,6 +27,14 @@ describe('FleetInstallationController', () => {
       kind: 'permissions',
       permissions: ['fleet:read'],
     });
+    const listHandler = Object.getOwnPropertyDescriptor(prototype, 'list')
+      ?.value as (...args: never[]) => unknown;
+    expect(Reflect.getMetadata(HEADERS_METADATA, summaryHandler)).toEqual(
+      expect.arrayContaining([{ name: 'Cache-Control', value: 'no-store' }]),
+    );
+    expect(Reflect.getMetadata(HEADERS_METADATA, listHandler)).toEqual(
+      expect.arrayContaining([{ name: 'Cache-Control', value: 'no-store' }]),
+    );
   });
 
   it('delegates summary to GetFleetInventorySummaryUseCase and maps FleetUnavailableError to 503', async () => {
