@@ -3,7 +3,6 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { AssetTopologyModule } from '@modules/asset-topology/asset-topology.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
-import { MaintenanceModule } from '@modules/maintenance/maintenance.module';
 import {
   MONITORING_ALERT_QUERIES_PORT,
   MONITORING_WINDOW_RECONCILIATION_PORT,
@@ -35,7 +34,6 @@ import { MonitoringController } from './presentation/monitoring.controller';
   imports: [
     AssetTopologyModule,
     IncidentsModule,
-    MaintenanceModule,
     MongooseModule.forFeature([
       { name: MONITORING_ALERT_MODEL, schema: MonitoringAlertSchema },
       {

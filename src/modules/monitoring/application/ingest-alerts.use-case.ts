@@ -5,10 +5,6 @@ import {
   type AssetGraphQueriesPort,
 } from '@modules/asset-topology';
 import {
-  MAINTENANCE_WINDOW_QUERIES_PORT,
-  type MaintenanceWindowQueriesPort,
-} from '@modules/maintenance/contracts';
-import {
   INCIDENT_ALERT_CORRELATOR_PORT,
   type IncidentAlertCorrelatorPort,
   type IncidentCommittedEvent,
@@ -82,9 +78,6 @@ export class IngestAlertsUseCase {
     @Optional()
     @Inject(ALERT_SUPPRESSION_WINDOW_EVALUATOR_PORT)
     private readonly windowEvaluator?: AlertSuppressionWindowEvaluatorPort,
-    @Optional()
-    @Inject(MAINTENANCE_WINDOW_QUERIES_PORT)
-    private readonly maintenanceWindows?: MaintenanceWindowQueriesPort,
   ) {}
 
   async execute(input: IncomingAlertBatch): Promise<AlertIngestSummary> {
@@ -169,29 +162,6 @@ export class IngestAlertsUseCase {
             maintenanceWindowId = evaluation.windowId;
             suppressionState = 'SCHEDULED_WINDOW';
             suppressedByWindowId = evaluation.windowId;
-          }
-        } else if (
-          link.link_status === 'LINKED' &&
-          this.maintenanceWindows &&
-          typeof this.assetGraph.resolveLocationScope === 'function'
-        ) {
-          const scope = await this.assetGraph.resolveLocationScope(
-            link.asset_ref,
-          );
-          const matchedWindow =
-            await this.maintenanceWindows.findActiveWindowForTarget({
-              assetId: scope.asset_id,
-              rackId: scope.rack_id,
-              roomId: scope.room_id,
-              siteId: scope.site_id,
-              at: alert.startsAt,
-            });
-          if (matchedWindow) {
-            suppressed = true;
-            suppressionReason = 'SCHEDULED_MAINTENANCE_WINDOW';
-            maintenanceWindowId = matchedWindow.windowId;
-            suppressionState = 'SCHEDULED_WINDOW';
-            suppressedByWindowId = matchedWindow.windowId;
           }
         }
         const correlationScopeKey =
