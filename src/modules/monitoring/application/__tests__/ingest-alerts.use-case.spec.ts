@@ -28,7 +28,10 @@ import {
 const NOW = new Date('2026-12-12T10:15:00.000Z');
 const DUMMY_CONTEXT = {} as UnitOfWorkContext;
 
-function createHarness(windowEvaluator?: { evaluateSuppression: jest.Mock }) {
+function createHarness(windowEvaluator?: {
+  evaluateSuppression: jest.Mock;
+  recordSuppressedAlerts?: jest.Mock;
+}) {
   const upsertAlertMock = jest.fn<
     Promise<UpsertAlertResult>,
     [UpsertAlertInput, UnitOfWorkContext]
@@ -901,5 +904,93 @@ describe('IngestAlertsUseCase', () => {
       DUMMY_CONTEXT,
     );
     expect(correlateAlertMock).not.toHaveBeenCalled();
+  });
+
+  it('records suppressed alert counts per window for non-deduplicated SCHEDULED_WINDOW alerts only', async () => {
+    const evaluateSuppression = jest.fn().mockResolvedValue({
+      decision: 'SUPPRESSED' as const,
+      windowId: 'win-sched-1',
+    });
+    const recordSuppressedAlerts = jest.fn().mockResolvedValue(undefined);
+    const { useCase, upsertAlertMock } = createHarness({
+      evaluateSuppression,
+      recordSuppressedAlerts,
+    });
+
+    const toUpsertResult = (
+      input: UpsertAlertInput,
+      deduplicated: boolean,
+    ): UpsertAlertResult => ({
+      deduplicated,
+      alert: {
+        alertId: input.alertId,
+        source: input.source ?? 'grafana',
+        fingerprint: input.fingerprint,
+        ruleUid: input.ruleUid,
+        signalClass: input.signalClass,
+        assetRef: input.assetRef,
+        linkStatus: input.linkStatus,
+        suppressed: Boolean(input.suppressed),
+        suppressionReason: input.suppressionReason ?? null,
+        incidentId: input.incidentId,
+        suppressionState: input.suppressionState,
+        suppressedByWindowId: input.suppressedByWindowId,
+        siteId: input.siteId,
+        roomId: input.roomId,
+        rackId: input.rackId,
+        severity: input.severity,
+        status: input.status,
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+        lastSeenAt: input.lastSeenAt,
+        occurrenceCount: deduplicated ? 2 : 1,
+        labels: input.labels,
+        auditSequence: 1,
+      },
+    });
+    upsertAlertMock
+      .mockImplementationOnce((alert: UpsertAlertInput) =>
+        Promise.resolve(toUpsertResult(alert, false)),
+      )
+      .mockImplementationOnce((alert: UpsertAlertInput) =>
+        Promise.resolve(toUpsertResult(alert, true)),
+      );
+
+    const summary = await useCase.execute({
+      source: 'grafana',
+      alerts: [
+        {
+          fingerprint: 'fp-win-new',
+          ruleUid: 'r1',
+          signalClass: 'metric',
+          severity: 'HIGH',
+          status: 'firing',
+          startsAt: NOW,
+          endsAt: null,
+          labels: { node_id: 'node-rack-b' },
+          targetHint: { node_id: 'node-rack-b' },
+        },
+        {
+          fingerprint: 'fp-win-dup',
+          ruleUid: 'r2',
+          signalClass: 'metric',
+          severity: 'HIGH',
+          status: 'firing',
+          startsAt: NOW,
+          endsAt: null,
+          labels: { node_id: 'node-rack-b' },
+          targetHint: { node_id: 'node-rack-b' },
+        },
+      ],
+    });
+
+    expect(summary.suppressed).toBe(2);
+    expect(summary.deduplicated).toBe(1);
+    expect(recordSuppressedAlerts).toHaveBeenCalledTimes(1);
+    expect(recordSuppressedAlerts).toHaveBeenCalledWith(
+      'win-sched-1',
+      1,
+      DUMMY_CONTEXT,
+    );
   });
 });

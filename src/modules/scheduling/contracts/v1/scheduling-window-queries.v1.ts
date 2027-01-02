@@ -1,4 +1,5 @@
 import type { AssetRef } from '@modules/asset-topology';
+import type { UnitOfWorkContext } from '@platform/events';
 
 /**
  * Public query port exposed by SchedulingModule to evaluate whether an Asset
@@ -24,4 +25,9 @@ export interface SchedulingWindowQueriesPort {
   evaluateSuppression(
     input: SchedulingEvaluateSuppressionInputV1,
   ): Promise<SchedulingEvaluateSuppressionResultV1>;
+  recordSuppressedAlerts?(
+    windowId: string,
+    count: number,
+    context?: UnitOfWorkContext,
+  ): Promise<void>;
 }

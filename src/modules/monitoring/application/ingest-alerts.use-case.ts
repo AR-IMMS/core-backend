@@ -246,6 +246,7 @@ export class IngestAlertsUseCase {
           let suppressed = 0;
           let ignored = 0;
           const incidentIds = new Set<string>();
+          const suppressedWindowCounts = new Map<string, number>();
 
           for (const item of prepared) {
             if (item.status === 'resolved') {
@@ -315,6 +316,15 @@ export class IngestAlertsUseCase {
               const result = await this.store.upsertAlert(item, context);
               if (result.deduplicated) {
                 deduplicated += 1;
+              } else if (
+                item.suppressionState === 'SCHEDULED_WINDOW' &&
+                item.suppressedByWindowId
+              ) {
+                suppressedWindowCounts.set(
+                  item.suppressedByWindowId,
+                  (suppressedWindowCounts.get(item.suppressedByWindowId) ?? 0) +
+                    1,
+                );
               }
               linked += 1;
               suppressed += 1;
@@ -365,6 +375,14 @@ export class IngestAlertsUseCase {
             if (correlated.incidentId !== null) {
               incidentIds.add(correlated.incidentId);
             }
+          }
+
+          for (const [windowId, count] of suppressedWindowCounts.entries()) {
+            await this.windowEvaluator?.recordSuppressedAlerts?.(
+              windowId,
+              count,
+              context,
+            );
           }
 
           const txSummary: AlertIngestSummary = {

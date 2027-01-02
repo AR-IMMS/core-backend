@@ -67,6 +67,7 @@ describe('PmScheduleUseCases', () => {
       listWindows: jest.fn(),
       findOverlappingWindows: jest.fn().mockResolvedValue([]),
       findActiveWindowsCoveringTarget: jest.fn().mockResolvedValue([]),
+      incrementSuppressedAlertCount: jest.fn().mockResolvedValue(undefined),
       findPmScheduleById: jest.fn<
         Promise<PmScheduleRecord | null>,
         [string, UnitOfWorkContext?]
